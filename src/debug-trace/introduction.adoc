@@ -1,0 +1,327 @@
+[[intro]]
+== 引言
+
+当设计从仿真推进到硬件实现时，用户对系统当前状态的控制和了解会急剧下降。为帮助启动和调试底层软件与硬件，在硬件中内置良好的调试支持至关重要。当内核运行可靠的 OS 时，软件可处理许多调试任务。然而，在许多场景中，硬件支持必不可少。
+
+本卷概述了 RISC-V 硬件平台调试支持的标准架构。该架构支持多种实现和取舍，与多种多样的 RISC-V 实现相辅相成。同时，本规范定义了通用接口，使调试工具和组件能够面向各种基于 RISC-V ISA 的硬件平台。
+
+系统设计者可选择增加额外的硬件调试支持，但本规范为常用功能定义了标准接口。
+
+[[_terminology]]
+=== 术语
+
+*advanced feature*:: An advanced feature for advanced users. Most users will not be able to take advantage of it.
+
+*AMO*:: Atomic Memory Operation.
+
+*BYPASS*:: JTAG instruction that selects a single bit data register, also called BYPASS.
+
+*component*:: A RISC-V core, or other part of a hardware platform. Typically all components will be connected to a single system bus.
+
+*CSR*:: Control and Status Register.
+
+*DM*:: Debug Module (see <<dm>>).
+
+*DMI*:: Debug Module Interface (see <<dmi>>).
+
+*DR*:: JTAG Data Register.
+
+*DTM*:: Debug Transport Module (see <<dtm>>).
+
+*DXLEN*:: Debug XLEN, which is the widest XLEN a hart supports, ignoring the
+current value of `mxl` in `misa`.
+
+*ELP*:: Expected landing pad state, defined by the Zicfilp extension.
+
+*essential feature*:: An essential feature must be present in order for debug to work correctly.
+
+*GPR*:: General Purpose Register.
+
+*hardware platform*:: A single system consisting of one or more _components_.
+
+*hart*:: A hardware thread in a RISC-V core.
+
+*IDCODE*:: 32-bit Identification CODE, and a JTAG instruction that returns the IDCODE value.
+
+*IR*:: JTAG Instruction Register.
+
+*JTAG*:: Refers to work done by IEEE's Joint Test Action Group, described in IEEE 1149.1.
+
+*legacy feature*:: A legacy feature should only be implemented to support legacy hardware that is present in a system.
+
+*Minimal RISC-V Debug Specification*:: A subset of the full Debug Specification that allows for very small implementations. See <<dm>>.
+
+*NAPOT*:: Naturally Aligned Power-Of-Two.
+
+*NMI*:: Non-Maskable Interrupt.
+
+*physical address*:: address that is directly usable on the system bus.
+
+*recommended feature*:: A recommended feature is not required for debug to work correctly, but  it is so useful that it should not be omitted without good reason.
+
+*SBA*:: System Bus Access (see <<systembusaccess>>).
+
+*specialized feature*:: A specialized feature that only makes sense in the context of some specific hardware.
+
+*TAP*:: Test Access Port, defined in IEEE 1149.1.
+
+*TM*:: Trigger Module (see <<trigger>>).
+
+*virtual address*:: An address as a hart sees it. If the hart is using address translation this may be different from the physical address. If there is no translation then it will be the same.
+
+*xepc*:: The exception program counter CSR (e.g. `mepc`) that is appropriate for the mode being trapped to.
+
+[[_context]]
+=== 背景
+
+本规范力求支持大致截至 2023 年上半年已获批的所有 RISC-V ISA 扩展。具体而言，本规范还专门涵盖以下扩展中的特性：
+
+. A
+. C
+. D
+. F
+. H
+. Sm1p13
+. Smstateen
+. Ss1p13
+. V
+. Zawrs
+. Zcmp
+. Zicbom
+. Zicbop
+. Zicboz
+. Zicsr
+
+[[_versions]]
+==== 版本
+
+调试规范的 0.13 版已由 RISC-V 基金会董事会批准。0.13._x_ 版是该已获批规范的缺陷修复版本。
+
+0.14 版是一个工作版本，从未正式获批。
+
+1.0 版与 0.13 版几乎完全前向和后向兼容。
+
+[[_bugfixes_from_0_13_to_1_0]]
+===== 从 0.13 到 1.0 的缺陷修复
+
+修复规范中缺陷的更改：
+
+. 修正 {dm-sbdata0} 中描述的操作顺序。
+https://github.com/riscv/riscv-debug-spec/pull/392[#392]
+. 在 <<runcontrol>> 中，将恢复确认改为在恢复运行后置位。
+https://github.com/riscv/riscv-debug-spec/pull/400[#400]
+. {textra32-sselect} 适用于 {textra32-svalue}。https://github.com/riscv/riscv-debug-spec/pull/402[#402]
+. {tcontrol-mte} 仅在 action=0 时适用。
+https://github.com/riscv/riscv-debug-spec/pull/411[#411]
+. {accessmemory-aamsize} 不影响参数宽度。
+https://github.com/riscv/riscv-debug-spec/pull/420[#420]
+. 澄清若 {dmcontrol-haltreq}=1，硬件线程会在退出复位时暂停。
+https://github.com/riscv/riscv-debug-spec/pull/419[#419]
+
+[[_incompatible_changes_from_0_13_to_1_0]]
+===== 从 0.13 到 1.0 的不兼容更改
+
+不向后兼容的更改。实现 0.13 版的调试器或硬件实现若要实现 1.0 版，都应作出一些更改：
+
+. 若只有 1 个硬件线程，则将 haltsum0 改为可选。
+https://github.com/riscv/riscv-debug-spec/pull/505[#505]
+. 系统总线自动递增仅在实际发生访问时进行。（{dm-sbdata0}）https://github.com/riscv/riscv-debug-spec/pull/507[#507]
+. 将 {tinfo-version} 提升至 3。https://github.com/riscv/riscv-debug-spec/pull/512[#512]
+. 要求调试器在将 {dmcontrol-dmactive} 置低后对其进行轮询。
+https://github.com/riscv/riscv-debug-spec/pull/566[#566]
+. 在 {csr-icount} 中增加 {icount-pending}。https://github.com/riscv/riscv-debug-spec/pull/574[#574]
+. 禁用选定的触发器时，{csr-tdata2} 和 {csr-tdata3} 可写入该触发器所支持的任一类型允许的任何值。
+https://github.com/riscv/riscv-debug-spec/pull/721[#721]
+. {csr-tcontrol} 字段仅适用于断点陷阱，而非任意陷阱。
+https://github.com/riscv/riscv-debug-spec/pull/723[#723]
+. 若 {tinfo-version} 大于 0，则当触发器在匹配指令之后超过 1 条指令的位置触发时，{mcontrol6-hit0}（此前称为 {csr-mcontrol6}.``hit``）现在为 0。（该信息现由 {mcontrol6-hit1} 反映。）
+https://github.com/riscv/riscv-debug-spec/pull/795[#795]
+. 若 {tinfo-version} 大于 0，则 {csr-mcontrol6} 的第 20 位不再用于时序信息。（此前该位称为 {csr-mcontrol6}.``timing``。）
+https://github.com/riscv/riscv-debug-spec/pull/807[#807]
+. 若 {tinfo-version} 大于 0，则 {mcontrol6-size} 用于大于 64 位的尺寸时，其编码已更改。
+https://github.com/riscv/riscv-debug-spec/pull/807[#807]
+
+[[_minor_changes_from_0_13_to_1_0]]
+===== 从 0.13 到 1.0 的次要更改
+
+这些更改略微修改了已定义的行为。严格来说，这些更改不向后兼容，但通常不易察觉：
+
+. {dcsr-stopcount} 仅适用于硬件线程本地的计数器。
+https://github.com/riscv/riscv-debug-spec/pull/405[#405]
+. {dmcontrol-dmactive}=0 时，{dmstatus-version} 可能无效。
+https://github.com/riscv/riscv-debug-spec/pull/414[#414]
+. 地址触发器（{csr-mcontrol}）可在任意被访问地址上触发。
+https://github.com/riscv/riscv-debug-spec/pull/421[#421]
+. 所有触发器模块寄存器（<<norm:Sdtrig_csr_addr_tbl>>）均为可选。https://github.com/riscv/riscv-debug-spec/pull/431[#431]
+. 扩展 IR 时，{dtm-bypass} 仍全部为 1。
+https://github.com/riscv/riscv-debug-spec/pull/437[#437]
+. {dcsr-ebreaks} 和 {dcsr-ebreaku} 为 WARL。https://github.com/riscv/riscv-debug-spec/pull/458[#458]
+. {dcsr-stepie} 会禁用 NMI。
+https://github.com/riscv/riscv-debug-spec/pull/465[#465]
+. R/W1C 字段宜通过将所有位写为 1 来清零。
+https://github.com/riscv/riscv-debug-spec/pull/472[#472]
+. 在 <<norm:Sdtrig_priority_tbl>> 中规定触发器相对于异常的优先级。
+https://github.com/riscv/riscv-debug-spec/pull/478[#478]
+. 可能经过一段时间后 {dmcontrol-dmactive} 才变为高电平。
+https://github.com/riscv/riscv-debug-spec/pull/500[#500]
+. 恢复运行至较低特权模式时清除 MPRV。
+https://github.com/riscv/riscv-debug-spec/pull/503[#503]
+. 暂停状态可能无法跨复位保留。
+https://github.com/riscv/riscv-debug-spec/pull/504[#504]
+. 当 {tdata1-dmode} 清零且 action 为 1 时，硬件宜清除触发器动作。
+https://github.com/riscv/riscv-debug-spec/pull/501[#501]
+. 在 <<ac-quickaccess>> 中，将快速访问异常更改为使目标暂停。
+https://github.com/riscv/riscv-debug-spec/pull/585[#585]
+. 向 {csr-tdata1} 写入 0 会强制进入一种 {csr-tdata2} 和 {csr-tdata3} 可写的状态。
+https://github.com/riscv/riscv-debug-spec/pull/598[#598]
+. <<nativetrigger>> 中处理重入的解决方案会阻止触发器__匹配__，而不仅仅是阻止其__触发__。这主要影响 {csr-icount} 的行为。
+https://github.com/riscv/riscv-debug-spec/pull/722[#722]
+. 尝试访问未实现的 CSR 会引发非法指令异常。https://github.com/riscv/riscv-debug-spec/pull/791[#791]
+
+[[_new_features_from_0_13_to_1_0]]
+===== 从 0.13 到 1.0 的新特性
+
+新增此前不存在且向后兼容的特性：
+
+. 在 <<hrgroups>> 中增加暂停组和外部触发器。
+https://github.com/riscv/riscv-debug-spec/pull/404[#404]
+. 为非标准用途保留部分 DMI 空间。见 {dm-custom} 以及 {dm-custom0} 至 `custom15`。
+https://github.com/riscv/riscv-debug-spec/pull/406[#406]
+. 为非标准用途保留触发器 {tdata1-type} 值。
+https://github.com/riscv/riscv-debug-spec/pull/417[#417]
+. 在 {csr-itrigger} 中增加 {itrigger-nmi} 位。https://github.com/riscv/riscv-debug-spec/pull/408[#408]
+和 https://github.com/riscv/riscv-debug-spec/pull/709[#709]
+. 建议对每个被访问的地址进行匹配。
+https://github.com/riscv/riscv-debug-spec/pull/449[#449]
+. 在 <<hrgroups>> 中增加恢复组。
+https://github.com/riscv/riscv-debug-spec/pull/506[#506]
+. 增加 {abstractcs-relaxedpriv}。https://github.com/riscv/riscv-debug-spec/pull/536[#536]
+. 移动 {csr-scontext}，将原来的寄存器重命名为 {csr-mscontext}，并创建 {csr-hcontext}。
+https://github.com/riscv/riscv-debug-spec/pull/535[#535]
+. 增加 {csr-mcontrol6}，并弃用 {csr-mcontrol}。
+https://github.com/riscv/riscv-debug-spec/pull/538[#538]
+. 增加虚拟机监控器支持：{dcsr-ebreakvs}、{dcsr-ebreakvu}、{dcsr-v}、{csr-hcontext}、{csr-mcontrol}、{csr-mcontrol6} 和 {virt-priv}。
+https://github.com/riscv/riscv-debug-spec/pull/549[#549]
+. 可选择使 {dmstatus-anyunavail} 和 {dmstatus-allunavail} 具有粘滞性，由 {dmstatus-stickyunavail} 控制。
+https://github.com/riscv/riscv-debug-spec/pull/520[#520]
+. 增加 {csr-tmexttrigger}，以支持触发器模块的外部触发输入。
+https://github.com/riscv/riscv-debug-spec/pull/543[#543]
+. 描述 {csr-mcontrol} 和 {csr-mcontrol6} 在原子指令下的行为。
+https://github.com/riscv/riscv-debug-spec/pull/561[#561]
+. 触发器命中位应在触发时置位，可在匹配时置位。
+https://github.com/riscv/riscv-debug-spec/pull/593[#593]
+. 在 {csr-textra32} 和 {csr-textra64} 中分别增加 {textra32-sbytemask} 和 {textra64-sbytemask}。
+https://github.com/riscv/riscv-debug-spec/pull/588[#588]
+. 允许调试器通过 {dmcontrol-setkeepalive} 中的 keepalive 位请求硬件线程保持活动状态。
+https://github.com/riscv/riscv-debug-spec/pull/592[#592]
+. 增加 {dmstatus-ndmresetpending}，使调试器能确定 ndmreset 何时完成。
+https://github.com/riscv/riscv-debug-spec/pull/594[#594]
+. 增加 {tmexttrigger-intctl}，以支持来自中断控制器的触发。
+https://github.com/riscv/riscv-debug-spec/pull/599[#599]
+
+[[_incompatible_changes_during_1_0_stable]]
+===== 1.0 稳定版期间的不兼容更改
+
+两个均称为 1.0 稳定版的版本之间的不向后兼容更改。
+
+. {itrigger-nmi} 已从 {csr-etrigger} 移至 {csr-itrigger}，现在受该触发器中模式位的约束。
+
+. https://github.com/riscv/riscv-debug-spec/pull/728[#728] 引入了消息寄存器，后来又在
+https://github.com/riscv/riscv-debug-spec/pull/878[#878] 中将其移除。
+. 可能无法使用 `progbuf` 寄存器读取程序缓冲器的内容。
+https://github.com/riscv/riscv-debug-spec/pull/731[#731]
+. {csr-tcontrol} 字段适用于所有陷阱，而不仅是断点陷阱。此项更改撤销了
+https://github.com/riscv/riscv-debug-spec/pull/723[#723]。
+https://github.com/riscv/riscv-debug-spec/pull/880[#880]
+
+[[_incompatible_changes_between_1_0_0_rc1_and_1_0_0_rc2]]
+===== 1.0.0-rc1 与 1.0.0-rc2 之间的不兼容更改
+
+1.0.0-rc1 与 1.0.0-rc2 之间不向后兼容的更改。
+
+. https://github.com/riscv/riscv-debug-spec/pull/981[#981] 收窄了
+{csr-scontext}.{scontext-data}、{csr-mcontext}.{mcontext-hcontext}、
+{textra64-sbytemask} 和 {csr-textra64}.`svalue` 的位宽。这样可避免在 XLEN 先减小后再次增大时，对 {csr-scontext} 和 {csr-mcontext} 的内容产生混淆。
+
+[[_about_this_volume]]
+=== 关于本卷
+
+[[_structure]]
+==== 结构
+
+本卷分为两部分。主体部分为规范，由编号章节给出。第二部分为一组附录。附录中的信息旨在澄清内容并提供示例，但不属于实际规范的一部分。
+
+[[_isa_vs_non_isa]]
+==== ISA 与非 ISA
+
+本规范包含 ISA 和非 ISA 两部分。ISA 部分定义自包含的 ISA 扩展。本卷其余章节描述非 ISA 外部调试扩展。内容仅属于其中一类的章节，会在标题中作出相应标注。没有此类标注的章节同时适用于 ISA 和非 ISA。
+
+[[_register_definition_format]]
+==== 寄存器定义格式
+
+本卷中的所有寄存器定义均遵循以下格式。简明图示展示寄存器包含哪些字段。每个字段的高位索引和低位索引分别显示在其左上方和右上方。字段的总位数显示在其下方。
+
+图示之后是一个表格，针对每个字段列出其名称、描述、允许的访问方式和复位值。允许的访问方式列于 <<tab:access>>。复位值为常量或“Preset”。后者表示该值是由实现决定的合法值。
+
+寄存器中当前未使用的部分标记为数字 0。软件只应向这些字段写入 0，并在读取时忽略其值。读取这些字段时，硬件应返回 0，并忽略写入这些字段的值。
+
+[NOTE]
+====
+这种行为使我们以后能够使用这些字段，而无须增大版本字段中的值。
+====
+
+寄存器及其字段的名称均为指向其定义的超链接。
+
+include::{debug-registers}sample_registers.adoc[]
+
+[[tab:access]]
+.寄存器访问缩写
+[width=75%,align="center",float="center",cols="<,^"]
+|===
+|R | 只读。
+|R/W | 读/写。
+|R/W1C | 读/写 1 清零。向每一位写入 0 均无影响。向每一位写入 1 会将该字段清零。其他写入的结果未定义。
+|WARZ | 可写任意值，读出为零。调试器可写入任意值。读取该字段时返回 0。
+|W1 | 只写。只有写入 1 才有效。读取时，返回值宜为 0。
+|WARL | 可写任意值，读出合法值。调试器可写入任意值。若写入的值不受支持，实现会将其转换为受支持的值。
+|===
+
+[[_background_3]]
+=== 背景
+
+无论是原生调试还是外部调试，都有若干使用专用调试硬件的用例。原生调试（有时称为自托管调试）是指在 RISC-V 平台上运行的调试软件对同一平台进行调试。可选的触发器模块提供对原生调试有用的特性。外部调试是指调试软件在其他位置运行，通过 JTAG 等调试传输方式调试 RISC-V 平台。整篇文档介绍的特性均有助于外部调试。
+
+本规范涵盖下列用例。实现可选择不实现所有特性，这意味着可能不支持某些用例。
+
+* 在 CPU 无法正常工作的硬件平台上访问硬件。（外部调试。）
+* 在硬件平台中尚无可执行代码路径时，对其进行引导，以测试、配置组件并对其编程。（外部调试。）
+* 在没有 OS 或其他软件的情况下调试底层软件。（外部调试。）
+* 调试 OS 本身的问题。（外部或原生调试。）
+* 调试在 OS 上运行的进程。（原生或外部调试。）
+
+[[_supported_features]]
+=== 支持的特性
+
+本规范描述的调试接口支持以下特性：
+
+. 所有硬件线程寄存器（包括 CSR）均可读写。
+. 可从硬件线程的视角访问内存，也可直接通过系统总线访问内存，或同时支持这两种方式。
+. 支持 RV32、RV64 和未来的 RV128。
+. 硬件平台中的任何硬件线程均可独立调试。
+. 调试器几乎能自行发现其需要了解的所有信息footnote:[显著的例外包括内存映射和外设相关信息。]，无须用户配置。
+. 每个硬件线程都可从其执行的第 1 条指令开始调试。
+. 执行软件断点指令时，可暂停 RISC-V 硬件线程。
+. 硬件单步每次可执行 1 条指令。
+. 调试功能独立于所使用的调试传输方式。
+. 调试器无须了解所调试硬件线程的微体系结构。
+. 可同时暂停和恢复硬件线程的任意子集。（可选）
+. 可在已暂停的硬件线程上执行任意指令。这意味着，只要存在能将这些状态移入 GPR 的程序，当内核具有额外或自定义指令或状态时，就无须新增调试功能。（可选）
+. 无须暂停即可访问寄存器。（可选）
+. 可指示正在运行的硬件线程执行一小段指令序列，且开销很小。（可选）
+. 系统总线管理器允许在不涉及任何硬件线程的情况下访问内存。（可选）
+. 当触发器匹配 PC、读/写地址/数据或指令操作码时，可暂停 RISC-V 硬件线程。（可选）
+. 可对硬件线程分组，同一组中的任一硬件线程暂停时，组内所有硬件线程均会暂停。这些组还可响应外部触发器或向其发出通知。（可选）
+
+本卷不就硬件测试、调试或错误检测技术提出策略或实现建议。扫描、内置自测试（BIST）等不在本规范范围内，但本规范无意限制其在 RISC-V 系统中的使用。
+
+能够调试使用软件线程的代码，但没有针对这种情况的特殊调试支持。

@@ -1,0 +1,29 @@
+[[zi]]
+== 标量整数扩展
+
+NOTE: 本章目前正在重构。
+其内容具有规范性，但编排可能显得不连贯。
+
+本章介绍标量整数扩展。因此，这些扩展大多以 ext:zi[] 为前缀命名，但整数乘法和除法扩展除外，它们命名为 ext:m[] 或以 ext:zm[] 为前缀。
+
+include::zifencei.adoc[]
+include::zicsr.adoc[]
+include::zicntr.adoc[]
+include::zihpm.adoc[]
+include::m-st-ext.adoc[]
+include::zmmul.adoc[]
+include::zicond.adoc[]
+include::zibi.adoc[]
+include::zilsd.adoc[]
+include::ziccif.adoc[]
+include::ziccid.adoc[]
+include::ziccrse.adoc[]
+include::ziccamoa.adoc[]
+include::ziccamoc.adoc[]
+include::zicclsm.adoc[]
+include::zic64b.adoc[]
+include::zimop.adoc[]
+include::cfi.adoc[]
+include::zihintntl.adoc[]
+include::zihintpause.adoc[]
+include::cmo.adoc[]

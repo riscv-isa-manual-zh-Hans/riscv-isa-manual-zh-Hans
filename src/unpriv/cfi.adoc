@@ -1,0 +1,567 @@
+[[unpriv-cfi]]
+=== 控制流完整性（CFI）
+
+控制流完整性（CFI）能力有助于防御返回导向编程（ROP）和调用/跳转导向编程（COP/JOP）风格的控制流劫持攻击。这些攻击方法使用授权模块中的代码序列，且序列中至少有一条指令是控制转移指令，该指令依赖攻击者控制的数据；这些数据或位于返回栈中，或位于用于获取调用或跳转目标地址的内存中。攻击者通过修改返回栈或用于获取跳转/调用目标地址的内存，使控制流指令（例如 insn:jalr[]、insn:c.jr[]、insn:c.jalr[]）偏离其原始目标地址而转向新目标，从而将这些序列拼接在一起。
+
+RV32/RV64 提供两类控制转移指令：无条件跳转和条件分支。条件分支在指令的立即数字段中编码偏移量，因此属于直接分支，不易受到控制流劫持。使用 insn:jal[] 的无条件直接跳转将控制转移到当前 `pc` 的 {pm}qty:1[MiB] 范围内的目标。使用 insn:jalr[] 的无条件间接跳转通过将指令中编码的 12 位立即数符号扩展后加到 `rs1` 寄存器上，获得其分支目标。
+
+RV32I/RV64I 没有专用于调用过程或从过程返回的指令。可使用 insn:jal[] 或 insn:jalr[] 执行过程调用，并使用 insn:jalr[] 从过程返回。不过，RISC-V ABI 定义了如下约定：insn:jal[]/insn:jalr[] 的 `rd`（即链接寄存器）为 `x1` 或 `x5` 时，该指令是过程调用；insn:jalr[] 的 `rs1` 为常规链接寄存器（即 `x1` 或 `x5`）时，该指令是从过程返回。架构允许利用这些提示和约定支持返回地址预测（见 <<norm:jalr_ras_hints_tbl>>）。
+
+用于压缩指令的 ext:zca[] 标准扩展提供无条件跳转和条件分支指令。insn:c.j[] 和 insn:c.jal[] 指令在指令的立即数字段中编码偏移量，因此不易受到控制流劫持。insn:c.jr[] 和 insn:c.jalr[] 指令无条件将控制转移到寄存器 `rs1` 中的地址。insn:c.jalr[] 还将跳转之后那条指令的地址（`pc+2`）写入链接寄存器 `x1`，因此是一次过程调用。若 `rs1` 是常规链接寄存器（即 `x1` 或 `x5`），则 insn:c.jr[] 是从过程返回；否则是间接跳转。
+
+[[norm:cfi_call_term]]
+术语__调用__用于指以链接寄存器为目的寄存器的 insn:jal[]、insn:jalr[] 或 insn:c.jal[] 指令，即 _rd_≠`x0`。链接寄存器通常为 `x1` 或 `x5`。使用 insn:jal[] 或 insn:c.jal[] 的__调用__称为__直接调用__。insn:c.jalr[] 展开为 insn:jalr[x1,0(rs1)]，因此属于调用。使用 insn:jalr[] 或 insn:c.jalr[] 的调用称为__间接调用__。
+
+[[norm:cfi_return_term]]
+术语__返回__用于指 _rd_=`x0` 且 _rs1_=`x1` 或 _rs1_=`x5` 的 insn:jalr[] 指令。insn:c.jr[] 指令展开为 insn:jalr[x0,0(rs1)]；若 _rs1_=`x1` 或 _rs1_=`x5`，则该指令是返回。
+
+[[norm:cfi_indirect_jump_term]]
+术语__间接跳转__用于指 _rd_=`x0` 且 _rs1_ 既不是 `x1` 也不是 `x5`（即不是返回）的 insn:jalr[] 指令。_rs1_ 既不是 `x1` 也不是 `x5`（即不是返回）的 insn:c.jr[] 指令是间接跳转。
+
+ext:zicfiss[] 和 ext:zicfilp[] 扩展以这些约定和提示为基础，分别提供后向边 CFI 和前向边 CFI。
+
+ext:zicfilp[] 扩展的非特权 ISA 在 <<ext:zicfilp>> 中规定，ext:zicfiss[] 扩展的非特权 ISA 在 <<ext:zicfiss>> 中规定。ext:zicfilp[] 扩展的特权 ISA 在 <<priv-forward>> 中规定，ext:zicfiss[] 扩展的特权 ISA 在 <<priv-backward>> 中规定。
+
+[[ext:zicfilp]]
+==== ext:zicfilp[] 着陆垫扩展
+
+为实施前向边 CFI，ext:zicfilp[] 扩展引入了一条着陆垫（insn:lpad[]）指令。insn:lpad[] 指令应放置在程序中可作为间接跳转或调用有效目标的位置。
+[#norm:Zicfilp_lpad_enc]##insn:lpad[] 指令（见 <<LP_INST>>）使用 insn:auipc[] 主操作码编码，且 _rd_=`x0`。##
+
+编译器为地址被获取的函数生成一条着陆垫指令作为其第一条指令，并在所有间接跳转目标处生成该指令。只通过直接调用或直接跳转到达的函数不需要着陆垫指令。
+
+着陆垫旨在为使用间接调用和跳转执行的控制转移提供完整性，这称为前向边保护。ext:zicfilp[] 处于活动状态时，硬件线程会跟踪预期着陆垫（csr::[elp]）状态；间接调用或间接跳转更新此状态，要求分支目标处有一条着陆垫指令。如果目标处的指令不是着陆垫，则引发软件检查异常。
+
+着陆垫可选择关联一个 20 位标签。启用标签功能后，可通过基于编程语言的策略，定义能够从间接调用点或跳转点到达的着陆垫数量。为着陆垫添加标签，使软件能够更精确地将间接调用/跳转点与有效目标配对。使用着陆垫标签时，间接调用或间接跳转点可指定着陆垫的预期标签，从而限制程序中每个间接调用或间接跳转点可到达的着陆垫集合。
+
+在最简单的形式中，程序可使用单一标签值构建，以实现粗粒度的前向边 CFI。通过要求代码片段之前有一条着陆垫指令，并由该指令标记间接可调用函数的起始位置，程序可显著减少可用的代码片段空间。第二种标签生成形式可根据函数原型生成 MAC 之类的签名。采用这种方法的程序会进一步将从调用点可访问的代码片段限制为仅可间接调用且与被调用函数原型匹配的函数。另一种标签生成方法涉及分析程序的控制流图（CFG），这能够对可到达的代码片段集合施加更严格的约束。这类程序还可为每个函数使用多个标签；这样，若某个函数由两个或更多调用点调用，就可将该函数标记为可从其中每个调用点到达。例如，考虑两个调用点 A 和 B，其中 A 调用函数 X 和 Y，B 调用函数 Y 和 Z。在单一标签方案中，需要为函数 X、Y 和 Z 分配相同标签，以便调用点 A 和 B 都能调用公共函数 Y。这种方案会允许调用点 A 也调用函数 Z，并允许调用点 B 也调用函数 X。但是，若为函数 Y 分配两个标签，一个对应调用点 A，另一个对应调用点 B，则 Y 可由这两个调用点调用，而 X 只能由调用点 A 调用，Z 只能由调用点 B 调用。为支持多个标签，编译器可为共享函数生成调用点专用的入口点，每个入口点都有自己的着陆垫指令，后接一条直接分支指令，跳转至函数起点。这样便可以为函数设置多个标签，每个标签对应一个特定调用点。可将标签空间的一部分专用于带标签的着陆垫，此类着陆垫仅作为间接跳转（而非间接调用）的有效目标。
+
+insn:lpad[] 指令使用为 insn:auipc[] 操作码定义的 HINT 编码点。当 ext:zicfilp[] 在某个特权级未处于活动状态或未实现该扩展时，着陆垫指令按空操作执行。因此，在不支持 ext:zicfilp[] 扩展的处理器上，或在 ext:zicfilp[] 扩展未处于活动状态时，使用 insn:lpad[] 指令构建的程序仍可继续正确运行，但不具备前向边 CFI。
+
+编译器和链接器宜提供一个属性标志，用于指示程序是否已使用 ext:zicfilp[] 扩展编译，并据此确定是否启用 ext:zicfilp[] 扩展。仅当应用程序使用的所有可执行文件（应用程序本身及其依赖的动态链接库）均使用 ext:zicfilp[] 扩展时，动态加载器才宜为该应用程序启用 ext:zicfilp[] 扩展。
+
+当 ext:zicfilp[] 扩展未处于活动状态或未实现时，硬件线程不要求间接调用/跳转的目标处具有着陆垫指令，着陆垫指令恢复为空操作。这样，使用着陆垫指令编译的程序仍可正确运行，但不具备前向边 CFI。
+
+ext:zicfilp[] 扩展可针对每种特权模式单独启用，且彼此独立。
+
+ext:zicfilp[] 扩展依赖于 extlink:zicsr[] 扩展。
+
+[[_landing_pad_enforcement]]
+===== 着陆垫强制检查
+
+为强制要求间接调用或间接跳转的目标必须是有效的着陆垫指令，硬件线程会维护预期着陆垫（csr::[elp]）状态，用于确定间接调用或间接跳转的目标处是否需要着陆垫指令。csr::[elp] 状态可以是以下值之一：
+
+* 0 - `NO_LP_EXPECTED`
+* 1 - `LP_EXPECTED`
+
+复位时，硬件线程将 csr::[elp] 状态初始化为 `NO_LP_EXPECTED`。
+
+[[norm:Zicfilp_lpad_expected]]
+ext:zicfilp[] 扩展启用时，会按 <<IND_CALL_JMP>> 的规定，确定间接调用或间接跳转是否应落在着陆垫上。若 `is_lp_expected` 为 1，硬件线程会将 csr::[elp] 更新为 `LP_EXPECTED`。
+
+[[IND_CALL_JMP]]
+.Landing pad expected determination
+[listing]
+----
+
+  is_lp_expected = ( (JALR || C.JR || C.JALR) &&
+                     (rs1 != x1) && (rs1 != x5) && (rs1 != x7) ) ? 1 : 0;
+----
+
+[[norm:Zicfilp_indirect_branch_lpad]]
+使用 insn:jalr[]、insn:c.jalr[] 或 insn:c.jr[]，且以 `x7` 作为 `rs1` 的间接分支称为__软件防护分支__。此类分支无须落在 insn:lpad[] 指令上，因此不会将 csr::[elp] 设置为 `LP_EXPECTED`。
+
+[NOTE]
+====
+当源寄存器是链接寄存器且目标寄存器为 `x0` 时，该操作是从过程返回，目标处不需要着陆垫。
+
+当源寄存器和目标寄存器均为链接寄存器时，该操作是__语义直接调用__。例如，insn:call[offset] 伪指令可展开为由两条指令组成的序列：insn:lui[ra,imm20] 或 insn:auipc[ra,imm20] 指令，后接 insn:jalr[ra,imm12(ra)] 指令，其中 `ra` 是链接寄存器（`x1` 或 `x5`）。由于未显式获取过程地址，且计算所得地址并非取自可变内存，此类语义直接调用无须在目标处放置着陆垫。仅当 `rs1` 是按符号的 PC 相对偏移或绝对偏移计算得出时，编译器和 JIT 编译器才应使用语义直接调用。
+
+用于尾调用远端过程的 insn:tail[offset] 伪指令也可展开为由两条指令组成的序列：insn:lui[x7,imm20] 或 insn:auipc[x7,imm20]，后接 insn:jalr[x0,x7]。由于未显式获取过程地址，且计算所得地址并非取自可变内存，此类语义直接尾调用无须在目标处放置着陆垫。
+
+编译器还可使用软件防护分支，为 switch-case 等结构生成代码。使用软件防护分支时，编译器应确保完全掌控可能的跳转目标（例如，从内存中的只读表获取目标，并对表索引进行边界检查等）。
+====
+
+着陆垫可带有标签。ext:zicfilp[] 扩展指定寄存器 `x7` 用作着陆垫标签寄存器。[#norm:Zicfilp_lpad_label]##为支持带标签的着陆垫，间接调用/跳转点在 `x7` 寄存器的位 31:12 中设置预期的着陆垫标签（例如使用 insn:lui[] 指令）。##[#norm:Zicfilp_lpad_imm_enc]##insn:lpad[] 指令编码中包含一个称为着陆垫标签（`LPL`）的 20 位立即数，该立即数用于与预期的着陆垫标签进行匹配。当 `LPL` 编码为零时，insn:lpad[] 指令不执行标签检查；在采用这种单标签操作模式构建的程序中，间接调用/跳转点不必在 `x7` 中设置预期的着陆垫标签值。##
+
+[[norm:Zicfilp_elp_lpad_expected]]
+当 csr::[elp] 设置为 `LP_EXPECTED` 时，若指令流中的下一条指令未按 4 字节对齐，或该指令不是 insn:lpad[]，或 insn:lpad[] 中编码的着陆垫标签不为零且与 `x7` 寄存器的位 31:12 中预期的着陆垫标签不匹配，则引发软件检查异常（cause=18），并将 `__x__tval` 设置为“着陆垫错误（code=2）”；否则，将 csr::[elp] 更新为 `NO_LP_EXPECTED`。
+
+[NOTE]
+====
+对 csr::[elp] 的跟踪，以及间接调用和跳转的目标处必须有着陆垫指令的要求，使处理器实现能大幅减少或防止向非着陆垫指令的推测执行。利用此技术约束推测执行，可大幅缩小代码片段空间，并增加利用分支目标注入等技术的难度。分支目标注入亦称 Spectre cite:[spectre] 变体 2，此类技术利用推测执行通过侧信道泄露数据。
+
+insn:lpad[] 要求按 4 字节对齐，用于解决程序中两条指令 insn:a[] 和 insn:b[] 拼接后意外形成非预期着陆垫的问题。例如，考虑一条 32 位指令，其字节 3 和字节 2 具有 `0x?017` 模式（例如 insn:lui[]、insn:auipc[] 或 insn:jal[] 指令的立即数字段），其后紧跟一条 16 位或 32 位指令。检测到可能意外形成有效着陆垫的模式时，汇编器或链接器可强制将指令 insn:a[] 对齐到 4 字节边界，使非预期的 insn:lpad[] 模式变为非对齐，因而不构成有效着陆垫；也可改用其他寄存器分配，防止意外形成着陆垫。
+====
+
+<<<
+
+[[LP_INST]]
+===== 着陆垫指令
+
+[#norm:Zicfilp_lpad_enabled_instr_allowed]##启用 ext:zicfilp[] 后，当 csr::[elp] 状态为 `LP_EXPECTED` 时，仅允许执行 insn:lpad[] 指令。若未启用 ext:zicfilp[]，则该指令为空操作。## [#norm:Zicfilp_lpad_enabled_exception]##启用 ext:zicfilp[] 后，若以下任一条件成立，insn:lpad[] 指令会引发软件检查异常，并将 `__x__tval` 设置为“着陆垫错误（code=2）”##：
+
+* [#norm:Zicfilp_lpad_alignment_exception]##`pc` 未按 4 字节对齐，且 csr::[elp] 为 `LP_EXPECTED`。##
+* [#norm:Zicfilp_lpad_label_exception]##csr::[elp] 为 `LP_EXPECTED`，`LPL` 不为零，且 `LPL` 与 `x7` 寄存器的位 31:12 中预期的着陆垫标签不匹配。##
+
+[[norm:Zicfilp_lpad_no_sw_exception]]
+若未引发软件检查异常，则将 csr::[elp] 更新为 `NO_LP_EXPECTED`。
+
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits:  7, name: 'opcode', attr:'AUIPC'},
+  {bits:  5, name: 'rd', attr:'00000'},
+  {bits: 20, name: 'LPL'},
+], config:{lanes: 1, hspace:1024}}
+....
+
+insn:lpad[] 指令的操作如下：
+
+.insn:lpad[] operation
+[listing]
+----
+if (xLPE == 1 && ELP == LP_EXPECTED)
+    // If PC not 4-byte aligned then software-check exception
+    if pc[1:0] != 0
+        raise software-check exception
+    // If landing pad label not matched -> software-check exception
+    else if (inst.LPL != x7[31:12] && inst.LPL != 0)
+        raise software-check exception
+    else
+        ELP = NO_LP_EXPECTED
+else
+    no-op
+endif
+----
+
+<<<
+
+[[ext:zicfiss]]
+==== 影子栈（ext:zicfiss[]）
+
+ext:zicfiss[] 扩展引入影子栈，以实施后向边 CFI。影子栈是第二个栈，用于在链接寄存器中的返回地址需要转存时，存储其影子副本。
+
+影子栈旨在为使用__返回__执行的控制转移提供完整性保护；这里的返回可以来自通过间接调用或直接调用激活的过程，这称为后向边保护。
+
+使用后向边 CFI 的程序有两个栈：常规栈和影子栈。非叶函数按需使用影子栈转存链接寄存器。架构中新增了一个影子栈指针（csr:ssp[]）寄存器，用于保存当前活动影子栈的栈顶地址。
+
+与常规栈类似，影子栈向下增长，即从较高地址向较低地址增长。影子栈的每个表项宽为 XLEN 位，用于保存链接寄存器的值。csr:ssp[] 指向影子栈栈顶，即影子栈上最后存入元素的地址。
+
+影子栈在架构上受到保护，可避免意外破坏和修改，详见特权级规范。
+
+ext:zicfiss[] 扩展提供了向影子栈存储链接寄存器、从影子栈加载链接寄存器以及检查返回地址完整性的指令。该扩展还提供了支持栈展开和栈切换等常见栈维护操作的指令。
+
+启用 ext:zicfiss[] 后，每个需要转存链接寄存器的函数（通常为非叶函数）在进入时（序言），会将链接寄存器的值存储到常规栈，并将该值的影子副本存储到影子栈。此类函数返回时（尾声），会从常规栈加载链接寄存器，并从影子栈加载链接寄存器的影子副本。随后，比较来自常规栈的链接寄存器值和来自影子栈的影子链接寄存器值。两个值不匹配表明返回地址控制变量已遭篡改，并会引发软件检查异常。
+
+[#norm:Zicfiss_enc]##ext:zicfiss[] 指令（insn:ssamoswap.w[] 和 insn:ssamoswap.d[] 除外）采用 ext:zimop[] 和 ext:zcmop[] 扩展定义的 May-Be-Operation 指令子集进行编码。##未实现 ext:zicfiss[] 扩展或该扩展尚未激活时，这个指令子集会恢复为 ext:zimop[] 或 ext:zcmop[] 定义的行为。因此，使用 ext:zicfiss[] 指令构建的程序，在不支持 ext:zicfiss[] 扩展的处理器上或 ext:zicfiss[] 扩展未激活时，仍能继续正确运行，但不具备后向边 CFI。ext:zicfiss[] 扩展可针对每种特权模式分别独立激活使用。
+
+编译器宜标记每个目标文件（例如使用 ELF 属性中的标志），以表明该目标文件是否使用 ext:zicfiss[] 指令编译。仅当所有被链接的目标文件均具有相同的 ext:zicfiss[] 属性时，链接器才宜将通过链接这些目标文件生成的二进制文件/可执行文件标记为使用 ext:zicfiss[] 指令编译（例如使用 ELF 属性中的标志）。
+
+仅当应用程序使用的所有可执行文件（应用程序本身及其依赖的动态链接库）均使用 ext:zicfiss[] 扩展时，动态加载器才宜为该应用程序激活 ext:zicfiss[] 扩展。
+
+<<<
+
+已激活 ext:zicfiss[] 扩展的应用程序，可在运行时请求动态加载器加载新的动态共享对象（例如使用 `dlopen()`）。若所请求的对象不具有 ext:zicfiss[] 属性，动态加载器可根据其策略配置（例如由操作系统或管理员制定的配置），拒绝该请求或为应用程序停用 ext:zicfiss[] 扩展。强烈建议策略采用严格的安全立场并拒绝该请求。
+
+ext:zicfiss[] 扩展依赖于 ext:zicsr[]、ext:zimop[] 和 ext:zaamo[] 扩展。此外，若实现了 ext:zcmop[] 扩展，ext:zicfiss[] 扩展还会提供 insn:c.sspush[] 和 insn:c.sspopchk[] 指令。另外，在 U 模式下使用 ext:zicfiss[] 需要实现 S 模式。不支持在 M 模式下使用 ext:zicfiss[]。
+
+[[_extzicfiss_instructions_summary]]
+===== ext:zicfiss[] 指令摘要
+
+ext:zicfiss[] 扩展引入了以下指令：
+
+* 压入影子栈（见 <<SS_PUSH>>）
+** [#norm:Zicfiss_sspush_enc]##insn:sspush[x1] 和 insn:sspush[x5] - 使用 insn:mop.rr.7[] 编码##
+** [#norm:Zicfiss_c-sspush_enc]##insn:c.sspush[x1] - 使用 insn:c.mop.1[] 编码##
+
+* 从影子栈弹出（见 <<SS_POP>>）
+** [#norm:Zicfiss_sspopchk_enc]##insn:sspopchk[x1] 和 insn:sspopchk[x5] - 使用 insn:mop.r.28[] 编码##
+** [#norm:Zicfiss_c-sspopchk_enc]##insn:c.sspopchk[x5] - 使用 insn:c.mop.5[] 编码##
+
+* 将 csr:ssp[] 的值读入寄存器（见 <<SSP_READ>>）
+** [#norm:Zicfiss_ssrdp_enc]##insn:ssrdp[] - 使用 insn:mop.r.28[] 编码##
+
+* 对影子栈中的存储位置执行原子交换（见 <<SSAMOSWAP>>）
+** insn:ssamoswap.w[] 和 insn:ssamoswap.d[]
+
+ext:zicfiss[] 并未使用 insn:mop.rr.7[] 或 insn:mop.r.28[] 的全部编码。当 ext:zicfiss[] 扩展未使用某个 insn:mop.rr.7[] 或 insn:mop.r.28[] 编码时，相应指令遵循其 ext:zimop[] 定义的行为，除非另有扩展重新定义。
+
+[[_shadow_stack_pointer_csrssp]]
+===== 影子栈指针（csr:ssp[]）
+
+[#norm:ssp_op]##csr:ssp[] CSR 是非特权读写（URW）CSR，可对影子栈指针的低 `XLEN` 位进行读写。##[#norm:ssp_addr]##该 CSR 的地址为 0x011。##[#norm:ssp_sz]##未定义高位 CSR，因为 csr:ssp[] 始终与当前特权模式的 `XLEN` 等宽。##[#norm:ssp_field_1_0]##csr:ssp[] 的位 1:0 只读为零。若 UXLEN 和 SXLEN 均不可能为 32，则位 2 也只读为零。##
+
+<<<
+
+[[_extzicfiss_instructions]]
+===== ext:zicfiss[] 指令
+
+[[SS_PUSH]]
+===== 压入影子栈
+[[norm:ss_push]]
+影子栈压入操作定义为：先将 csr:ssp[] 减去 `XLEN/8`，再将链接寄存器中的值存储到新的影子栈栈顶所指向的内存中。
+
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits:  7, name: 'opcode', attr:'SYSTEM'},
+  {bits:  5, name: 'rd', attr:['00000']},
+  {bits:  3, name: 'funct3', attr:['100']},
+  {bits:  5, name: 'rs1', attr:['00000']},
+  {bits:  5, name: 'rs2', attr:['00001', '00101']},
+  {bits:  7, name: '1100111', attr:['SSPUSH x1','SSPUSH x5']},
+], config:{lanes: 1, hspace:1024}}
+....
+
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits:  2, name: 'op', attr:'C1'},
+  {bits:  5, name: '00000'},
+  {bits:  1, name: '1'},
+  {bits:  3, name: 'n[3:1]', attr:['000']},
+  {bits:  1, name: '0'},
+  {bits:  1, name: '0'},
+  {bits:  3, name: '011', attr:['C.SSPUSH x1']},
+], config:{lanes: 1, hspace:1024}}
+....
+
+insn:sspush[] 仅支持将 `x1` 和 `x5` 寄存器用作 `rs2`。ext:zicfiss[] 使用 ext:zcmop[] 定义的 insn:c.mop.1[] 编码，提供 insn:sspush[x1] 指令的 16 位版本。insn:c.sspush[x1] 展开为 insn:sspush[x1]。
+
+[[norm:sspush_c-sspush_instr]]
+insn:sspush[] 指令及其压缩形式 insn:c.sspush[] 可用于将链接寄存器压入影子栈。insn:sspush[] 和 insn:c.sspush[] 指令执行与现有存储指令相同的存储操作，不同之处在于基址隐式为 csr:ssp[]，宽度隐式为 `XLEN` 位。
+
+insn:sspush[] 和 insn:c.sspush[] 指令的操作如下：
+
+.insn:sspush[] and insn:c.sspush[] operation
+[listing]
+----
+if (xSSE == 1)
+    mem[ssp - (XLEN/8)] = X(src)  # Store src value to ssp - XLEN/8
+    ssp = ssp - (XLEN/8)          # decrement ssp by XLEN/8
+endif
+----
+[[norm:sspush_c-sspush_decrement]]
+仅当向影子栈的存储成功完成时，insn:sspush[] 和 insn:c.sspush[] 才会减小 csr:ssp[]。
+
+<<<
+
+[[SS_POP]]
+===== 从影子栈弹出
+[[norm:ss_pop]]
+影子栈弹出操作定义为：先从当前影子栈栈顶读取一个 XLEN 位宽的数据，然后将 csr:ssp[] 增加 XLEN/8。
+
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits:  7, name: 'opcode', attr:'SYSTEM'},
+  {bits:  5, name: 'rd',  attr:['00000','00000']},
+  {bits:  3, name: 'funct3', attr:['100']},
+  {bits:  5, name: 'rs1', attr:['00001','00101']},
+  {bits: 12, name: '110011011100', attr:['SSPOPCHK x1','SSPOPCHK x5']},
+], config:{lanes: 1, hspace:1024}}
+....
+
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits:  2, name: 'op', attr:'C1'},
+  {bits:  5, name: '00000'},
+  {bits:  1, name: '1'},
+  {bits:  3, name: 'n[3:1]', attr:['010']},
+  {bits:  1, name: '0'},
+  {bits:  1, name: '0'},
+  {bits:  3, name: '011', attr:['C.SSPOPCHK x5']},
+], config:{lanes: 1, hspace:1024}}
+....
+
+insn:sspopchk[] 仅支持将 `x1` 和 `x5` 寄存器用作 `rs1`。ext:zicfiss[] 使用 ext:zcmop[] 定义的 ext:c.mop.5[] 编码，提供 insn:sspopchk[x5] 的 16 位版本。insn:c.sspopchk[x5] 展开为 insn:sspopchk[x5]。
+
+使用影子栈的程序会在非叶函数的序言中，将返回地址同时压入常规栈和影子栈。从这些非叶函数返回时，此类程序会从常规栈弹出链接寄存器，并从影子栈弹出链接寄存器的影子副本，然后比较这两个值。若两值不匹配，表明常规栈上的返回地址变量已遭破坏。
+
+[[norm:sspopchk_shadow_return_pop]]
+insn:sspopchk[] 指令及其压缩形式 insn:c.sspopchk[] 可用于从影子栈弹出影子返回地址值，并检查该值是否与链接寄存器的内容匹配；若不匹配，则引发软件检查异常，并将 `__x__tval` 设置为“影子栈错误（code=3）”。
+
+虽然任何寄存器均可用作链接寄存器，但通常使用 `x1` 或 `x5` 寄存器。以 `x1` 和 `x5` 寄存器作为链接寄存器时，影子栈指令的执行效率最高。
+
+[NOTE]
+====
+返回地址预测栈是高性能取指单元的常见特性，但要有效发挥作用，需准确检测用于过程调用和返回的指令。在 RISC-V 中，这类指令用途的提示通过所使用的寄存器编号隐式编码。从 RAS 弹出、向 RAS 压入或两种操作兼有的 RAS 操作，按 <<norm:jalr_ras_hints_tbl>> 的规定执行。
+
+使用 `x1` 或 `x5` 作为链接寄存器，可使程序利用返回地址预测栈。此外，由于影子栈指令是围绕使用 `x1` 或 `x5` 作为链接寄存器而设计的，使用任何其他寄存器作为链接寄存器都会增加寄存器间传送的开销。
+
+生成具有后向边 CFI 的代码时，编译器应通过不生成不安全的代码序列，保护链接寄存器（例如 `x1` 和/或 `x5`）免遭任意修改。
+====
+
+<<<
+
+[NOTE]
+====
+将返回地址存储在两个栈上，既保留调用栈布局和 ABI，又能检测常规栈上的返回地址是否遭破坏。使用影子栈的非叶函数的序言和尾声如下：
+
+[listing]
+----
+    function_entry:
+        addi sp,sp,-16 # 将链接寄存器 x1 压入
+        sd x1,8(sp)    # 常规栈
+        sspush x1      # 将链接寄存器 x1 压入影子栈
+         :
+        ld x1,8(sp)    # 从常规栈弹出链接寄存器 x1
+        addi sp,sp,16
+        sspopchk x1    # 若 x1 不等于影子返回地址
+                       # 则出错
+        ret
+----
+
+本例展示了使用 `x1` 寄存器作为链接寄存器。或者，也可使用 `x5` 寄存器作为链接寄存器。
+
+叶函数本身不进行函数调用，无须转存链接寄存器。因此，在叶函数执行期间，返回值可一直保存在链接寄存器本身中。
+====
+
+[[norm:sspopchk_load_op]]
+insn:sspopchk[] 和 insn:c.sspopchk[] 指令执行与现有加载指令相同的加载操作，不同之处在于基址隐式为 csr:ssp[]，宽度隐式为 XLEN 位。
+
+insn:sspopchk[] 和 insn:c.sspopchk[] 指令的操作如下：
+
+.insn:sspopchk[] and insn:c.sspopchk[] operation
+[listing]
+----
+if (xSSE == 1)
+    temp = mem[ssp]            # Load temp from address in ssp and
+    if temp != X(src)          # Compare temp to value in src and
+                               # cause a software-check exception
+                               # if they are not bitwise equal.
+                               # Only x1 and x5 may be used as src
+       raise software-check exception
+    else
+       ssp = ssp + (XLEN/8)    # increment ssp by XLEN/8.
+    endif
+endif
+----
+
+[[norm:sspop_exception]]
+若从 csr:ssp[] 中的地址加载的值与 `rs1` 中的值不匹配，则引发软件检查异常（cause=18），并将 `__x__tval` 设置为“影子栈错误（code=3）”。insn:sspopchk[] 或 insn:c.sspopchk[] 引发的软件检查异常，其优先级低于加载/存储/AMO 访问错误异常。
+
+[[norm:sspop_increment]]
+仅当从影子栈的加载成功完成且未引发软件检查异常时，insn:sspopchk[] 和 insn:c.sspopchk[] 才会增大 csr:ssp[]。
+
+<<<
+
+[NOTE]
+====
+当 ABI 使用 `x1` 作为链接寄存器时，使用压缩指令 insn:c.sspush[x1] 压入影子栈的效率最高，因为此时无须在函数序言中进行寄存器间传送，即可压入链接寄存器。要使用压缩指令 insn:c.sspopchk[x5]，函数需将返回地址从常规栈弹出到备用链接寄存器 `x5`，并使用 insn:c.sspopchk[x5] 将返回地址与影子栈上存储的影子副本进行比较。随后，函数使用 insn:c.jr[x5] 跳转到返回地址。
+
+[listing]
+----
+    function_entry:
+        c.addi sp,-16    # 将链接寄存器 x1 压入
+        c.sdsp x1,8(sp)  # 常规栈
+        c.sspush x1      # 将链接寄存器 x1 压入影子栈
+         :
+        c.ldsp x5,8(sp)  # 从常规栈弹出链接寄存器 x5
+        c.addi sp,16
+        c.sspopchk x5    # 若 x5 不等于影子返回地址则出错
+        c.jr x5
+----
+
+====
+
+[NOTE]
+====
+存储到加载前递是高性能处理器实现常用的一种技术。ext:zicfiss[] 实现可阻止从非影子栈存储到 insn:sspopchk[] 或 insn:c.sspopchk[] 的前递。向映射为影子栈的页面执行非影子栈存储会导致错误。但是，可能要到检查 PTE 后才能作出此判定，因此仍可能在瞬态执行中将此类存储的数据前递给 insn:sspopchk[] 或 insn:c.sspopchk[]。
+====
+
+<<<
+
+[[SSP_READ]]
+===== 将 csr:ssp[] 读入寄存器
+
+[[norm:ssrdp_read]]
+提供 insn:ssrdp[] 指令，用于将 csr:ssp[] 的内容传送至目标寄存器。
+
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits:  7, name: 'opcode', attr:'SYSTEM'},
+  {bits:  5, name: 'rd', attr:['dst']},
+  {bits:  3, name: 'funct3', attr:['100']},
+  {bits:  5, name: '00000'},
+  {bits: 12, name: '110011011100', attr:['SSRDP']},
+], config:{lanes: 1, hspace:1024}}
+....
+
+insn:ssrdp[] 不支持将 __rd__ 编码为 `x0`。
+
+insn:ssrdp[] 指令的操作如下：
+
+.insn:ssrdp[] operation
+[listing]
+----
+if (xSSE == 1)
+    X(dst) = ssp
+else
+    X(dst) = 0
+endif
+----
+
+[NOTE]
+====
+当使用 insn:zimop[] 的扩展未实现或未激活时，insn:zimop[] 会向 `rd` 写入 0；可利用这一特性确定 insn:zicfiss[] 扩展是否已激活。例如，展开影子栈的函数可通过动态检测 insn:zicfiss[] 扩展是否已激活，跳过展开操作。
+
+可使用如下示例序列：
+
+[listing]
+    ssrdp t0                      # 将 ssp 传送到 t0
+    beqz t0, zicfiss_not_active   # 按约定，零不是有效的影子栈
+                                  # 指针
+    # Zicfiss 已激活
+    :
+    :
+zicfiss_not_active:
+
+为便于使用此类代码序列，操作系统和运行时不得将影子栈置于地址 0。
+====
+
+<<<
+
+[NOTE]
+====
+对栈的常见操作是栈展开，以支持 `setjmp`/`longjmp`、C++ 异常处理等结构。使用影子栈的程序除展开用于存储数据的栈外，还应展开影子栈。展开函数应确认不会意外展开越过影子栈的边界。影子栈两端预期使用保护页限定边界。栈的保护页是指拥有该栈的进程无法访问的页面。为检测展开是否越过影子栈的边界，可按每次至多 4 KiB 的步长展开，并测试 csr:ssp[] 是否仍指向影子栈页面，或是否已展开到保护页中。以下示例说明了如何使用影子栈指令展开影子栈。本示例假定 `setjmp` 函数本身不向影子栈压入数据（作为叶函数，它无须这样做）。
+
+[source,c]
+----
+setjmp() {
+    :
+    :
+    // 读取影子栈指针并保存到 jmp_buf
+    asm("ssrdp %0" : "=r"(cur_ssp):);
+    jmp_buf->saved_ssp = cur_ssp;
+    :
+    :
+}
+longjmp() {
+    :
+    // 读取当前影子栈指针并
+    // 计算需展开的调用帧数
+    asm("ssrdp %0" : "=r"(cur_ssp):);
+    // 若后向边 CFI 未激活，则跳过展开
+    asm("beqz %0, back_cfi_not_active" : "=r"(cur_ssp):);
+    // 循环展开各帧
+    while ( jmp_buf->saved_ssp > cur_ssp ) {
+        // 每次最多前进 4K，以避免
+        // 展开越过影子栈的边界
+        cur_ssp = ( (jmp_buf->saved_ssp - cur_ssp) >= 4096 ) ?
+                  (cur_ssp + 4096) : jmp_buf->saved_ssp;
+        asm("csrw ssp, %0" : :  "r" (cur_ssp));
+        // 测试是否已展开越过影子栈的边界
+        asm("sspush x5");
+        asm("sspopchk x5");
+    }
+back_cfi_not_active:
+    :
+}
+----
+====
+
+<<<
+
+[[SSAMOSWAP]]
+===== 对影子栈存储位置执行原子交换
+
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits:  7, name: 'opcode', attr:'AMO'},
+  {bits:  5, name: 'rd', attr:'dest'},
+  {bits:  3, name: 'funct3', attr:['010', '011']},
+  {bits:  5, name: 'rs1', attr:'addr'},
+  {bits:  5, name: 'rs2', attr:'src'},
+  {bits:  1, name: 'rl'},
+  {bits:  1, name: 'aq'},
+  {bits:  5, name: '01001', attr:['SSAMOSWAP.W', 'SSAMOSWAP.D']},
+], config:{lanes: 1, hspace:1024}}
+....
+
+[[norm:rv32_ssamoswap-w_op]]
+对于 RV32，insn:ssamoswap.w[] 以原子方式从 `rs1` 中地址所指向的影子栈存储位置加载 32 位数据值，将加载的值放入寄存器 `rd`，并将 `rs2` 中保存的 32 位值存储到 `rs1` 中的原地址。insn:ssamoswap.d[]（仅 RV64）与 insn:ssamoswap.w[] 类似，但操作的是 64 位数据值。
+
+.insn:ssamoswap.w[] for RV32 and insn:ssamoswap.d[] (RV64 only) operation
+[listing]
+----
+  if privilege_mode != M && menvcfg.SSE == 0
+      raise illegal-instruction exception
+  else if S-mode not implemented
+      raise illegal-instruction exception
+  else if privilege_mode == U && senvcfg.SSE == 0
+      raise illegal-instruction exception
+  else if privilege_mode == VS && henvcfg.SSE == 0
+      raise virtual-instruction exception
+  else if privilege_mode == VU && senvcfg.SSE == 0
+      raise virtual-instruction exception
+  else
+      temp = mem[X(rs1)]
+      mem[X(rs1)] = X(rs2)
+      X(rd) = temp
+  endif
+----
+
+[[norm:rv64_ssamoswap-w_op]]
+对于 RV64，insn:ssamoswap.w[] 以原子方式从 `rs1` 中地址所指向的影子栈存储位置加载 32 位数据值，对加载的值进行符号扩展后将其放入 `rd`，并将 `rs2` 中所保存值的低 32 位存储到 `rs1` 中的原地址。
+
+.insn:ssamoswap.w[] for RV64
+[listing]
+----
+  if privilege_mode != M && menvcfg.SSE == 0
+      raise illegal-instruction exception
+  else if S-mode not implemented
+      raise illegal-instruction exception
+  else if privilege_mode == U && senvcfg.SSE == 0
+      raise illegal-instruction exception
+  else if privilege_mode == VS && henvcfg.SSE == 0
+      raise virtual-instruction exception
+  else if privilege_mode == VU && senvcfg.SSE == 0
+      raise virtual-instruction exception
+  else
+      temp[31:0] = mem[X(rs1)]
+      mem[X(rs1)] = X(rs2)[31:0]
+      X(rd) = SignExtend(temp[31:0])
+  endif
+----
+
+[[norm:ssamoswap_address]]
+与 ext:a[] 扩展中的 AMO 一样，insn:ssamoswap.w[] 或 insn:ssamoswap.d[] 要求 `rs1` 中保存的地址按操作数大小自然对齐（即双字按 8 字节对齐，字按 4 字节对齐）。地址非自然对齐时，可采用相同的异常处理选项。
+
+与 ext:zaamo[] 扩展中的 AMO 一样，insn:ssamoswap.w[] 或 insn:ssamoswap.d[] 可选用 `aq` 和 `rl` 位提供释放一致性语义，以帮助实现多处理器同步。`aq=1` 时，insn:ssamoswap.w[] 或 insn:ssamoswap.d[] 操作具有获取语义；`rl=1` 时，具有释放语义。
+
+[NOTE]
+====
+栈切换是用户程序和监管级程序中的常见操作。执行栈切换时，会将当前活动栈的栈指针保存到上下文数据结构中，并从上下文数据结构加载新的栈指针，使新栈成为活动栈。
+
+为程序激活影子栈后，程序还需切换影子栈指针。若将已停用影子栈的栈顶指针保存在上下文数据结构中，该指针可能容易受到内存破坏漏洞的影响。为保护该指针值，程序可将其存储在已停用影子栈自身的栈顶，从而创建检查点。合法检查点定义为保存值 `X` 的检查点，其中 `X` 是该检查点在影子栈上所处的地址。
+====
+
+[NOTE]
+====
+以下示例序列从新影子栈恢复影子栈指针，并将旧影子栈指针保存到旧影子栈上：
+
+[listing]
+----
+# a0 保存要切换到的新影子栈的栈顶指针
+stack_switch:
+   ssrdp ra
+   beqz ra, 2f                    # 若 Zicfiss 未激活则跳过
+   ssamoswap.d ra, x0,  (a0)      # ra=*[a0]，且 *[a0]=0
+   beq         ra, a0,  1f        # [a0] 必须 == [ra]
+   unimp                          # 否则崩溃
+1: addi        ra, ra,  XLEN/8    # 弹出检查点
+   csrrw       ra, ssp, ra        # 交换 ssp：ra=ssp，ssp=ra
+   addi        ra, ra,  -(XLEN/8) # 检查点 = “旧 ssp - XLEN/8”
+   ssamoswap.d x0, ra,  (ra)      # 在“旧 ssp - XLEN/8”处保存检查点
+2:
+----
+
+此序列使用 `ra` 寄存器。若执行此序列所在的特权模式可能被中断，则陷阱处理程序需将 `ra` 保存在影子栈上。这样可防止其遭篡改，并可在从陷阱返回前将其恢复。
+
+监管级软件创建新影子栈时，需要在该栈的最高地址处存储一个检查点。这样便可按本注所述过程切换影子栈指针。可使用 insn:ssamoswap.w[] 或 insn:ssamoswap.d[] 指令存储此检查点。当不需要 insn:ssamoswap.w[] 或 insn:ssamoswap.d[] 所操作内存位置中的旧值时，可将 `rd` 设置为 `x0`。
+====

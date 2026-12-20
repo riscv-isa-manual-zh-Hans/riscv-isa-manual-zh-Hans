@@ -1,0 +1,13 @@
+[[sh]]
+== ext:sh[] 虚拟机监控器扩展
+
+NOTE: 本章目前正在重构。
+其内容具有规范性，但编排可能显得不连贯。
+
+include::shvstvecd.adoc[]
+include::shcounterenw.adoc[]
+include::shvstvala.adoc[]
+include::shtvala.adoc[]
+include::shvsatpa.adoc[]
+include::shgatpa.adoc[]
+include::sha.adoc[]

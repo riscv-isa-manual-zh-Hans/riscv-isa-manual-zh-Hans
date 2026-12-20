@@ -1,0 +1,72 @@
+= RISC-V 指令集手册
+:doctype: book
+:description: RISC-V 指令集手册
+:colophon:
+:preface-title: 前言
+:appendix-caption: 附录
+:title-logo-image: image:risc-v_logo.svg["RISC-V International Logo",pdfwidth=3.25in,align=center]
+ifdef::draft-watermark[]
+:page-background-image: image:draft.svg[opacity=20%]
+endif::[]
+:back-cover-image: image:riscv-horizontal-color.svg[opacity=25%]
+:experimental:
+:reproducible:
+:imagesoutdir: {docdir}/../build/images-out
+// Default output format for asciidoctor-diagram blocks (wavedrom, etc.) that do
+// not specify one; without it wavedrom would fall back to PNG.
+:diagram-format: svg
+:bibtex-file: src/resources/riscv-spec.bib
+:bibtex-order: alphabetical
+:bibtex-style: apa
+:bibtex-format: asciidoc
+:bibtex-throw: false
+:icons: font
+:lang: zh-Hans
+:toc-title: 目录
+:note-caption: 注
+:tip-caption: 提示
+:important-caption: 重要
+:warning-caption: 警告
+:caution-caption: 注意
+:version-label: 版本
+:last-update-label: 最后更新
+:example-caption: 示例
+:listing-caption: 代码清单
+:sectnums:
+:partnums:
+:part-signifier!:
+:chapter-signifier!:
+:sectnumlevels: 4
+:sectlinks:
+:toc: left
+:toclevels: 2
+:source-highlighter: rouge
+:table-caption: 表
+:figure-caption: 图
+:xrefstyle: short
+:chapter-refsig: 章
+:section-refsig: 节
+:appendix-refsig: 附录
+:data-uri:
+:hide-uri-scheme:
+:footnote:
+:imagesdir: ../docs-resources/images
+
+include::symbols.adoc[]
+include::contributors.adoc[]
+include::license.adoc[]
+
+:imagesdir: unpriv/images
+include::unpriv/unpriv.adoc[]
+:imagesdir: priv/images
+include::priv/priv.adoc[]
+:imagesdir: profiles/images
+include::profiles/profiles.adoc[]
+:imagesdir: debug-trace/images
+include::debug-trace/debug-trace.adoc[]
+
+:imagesdir: ../docs-resources/images
+include::index.adoc[]
+// this is generated from index markers.
+include::bibliography.adoc[]
+// this references the riscv-spec.bib file that has been copied into the resources directory

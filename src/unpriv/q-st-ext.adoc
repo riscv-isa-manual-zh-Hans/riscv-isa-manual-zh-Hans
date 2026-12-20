@@ -1,0 +1,83 @@
+[[ext:q]]
+=== 用于四倍精度浮点的 ext:q[] 扩展
+
+本章介绍用于__四倍精度__浮点的 ext:q[] 标准扩展，该扩展新增了符合 IEEE 754-2008 算术标准中 binary128 格式及运算规定的运算指令。ext:q[] 扩展依赖于 ext:d[] 扩展。
+
+[#norm:Q_flen_128]##浮点寄存器现扩展为可保存单精度、双精度或四倍精度浮点值，即 FLEN=128##。<<nanboxing>> 所述的 NaN 装箱方案现递归扩展，允许将单精度值在双精度值内进行 NaN 装箱，而该双精度值本身又在四倍精度值内进行 NaN 装箱。
+
+[[norm:Q_canonical_nan]]
+(((NaN, 规范, 四倍精度)))
+对于四倍精度浮点，规范 NaN 对应的位模式为 `0x7fff8000000000000000000000000000`。
+
+[[_quad_precision_load_and_store_instructions]]
+==== 四倍精度加载与存储指令
+
+[[norm:fsq_flq_op]]
+新增 LOAD-FP 和 STORE-FP 指令的 128 位变体，通过 funct3 宽度字段的新值进行编码。
+
+include::images/wavedrom/quad-ls.edn[]
+[[quad-ls]]
+//.Quad-precision load and store
+
+[[norm:fsq_flq_atomic_align]]
+仅当有效地址自然对齐且 XLEN=128 时，才能保证 insn:flq[] 和 insn:fsq[] 以原子方式执行。
+
+[[norm:fsq_flq_bits_maintained]]
+insn:flq[] 和 insn:fsq[] 不会修改所传送的位；尤其是，会保留非规范 NaN 的有效载荷。
+
+[[_quad_precision_computational_instructions]]
+==== 四倍精度运算指令
+
+ext:q[] 扩展中指令的 __fmt__ 字段按 <<norm:fp_fmt_enc>> 中的定义设为 __Q__（11）。
+
+[[norm:Q_computational_instrs]]
+四倍精度浮点运算指令的定义与其双精度对应指令类似，但使用四倍精度操作数并产生四倍精度结果。
+
+include::images/wavedrom/quad-compute.edn[]
+[[quad-compute]]
+//.Quad-precision computational
+
+[[quad-compute]]
+==== 四倍精度转换与传送指令
+
+新增浮点转整数和整数转浮点的转换指令。这些指令的定义与双精度转整数和整数转双精度的转换指令类似。[#norm:fcvt-w-q_fcvt-l-q_op]##insn:fcvt.w.q[] 或 insn:fcvt.l.q[] 分别将四倍精度浮点数转换为有符号 32 位或 64 位整数##。[#norm:fcvt-q-w_fcvt-q-l_op]##insn:fcvt.q.w[] 或 insn:fcvt.q.l[] 分别将 32 位或 64 位有符号整数转换为四倍精度浮点数##。[#norm:fcvt-wu-q_fcvt-lu-q_fcvt-q-wu_fcvt-q-lu_op]##insn:fcvt.wu.q[]、insn:fcvt.lu.q[]、insn:fcvt.q.wu[] 和 insn:fcvt.q.lu[] 变体用于转换为无符号整数值或从无符号整数值进行转换##。[#norm:fcvt_long_quad_rv64_only]##insn:fcvt.l.q[]、insn:fcvt.lu.q[]、insn:fcvt.q.l[] 和 insn:fcvt.q.lu[] 是 RV64 专用指令##。[#norm:fcvt_int_quad_valid_input]##insn:fcvt.w.q[]、insn:fcvt.wu.q[]、insn:fcvt.l.q[] 和 insn:fcvt.lu.q[] 的有效输入范围及对无效输入的行为，分别与 insn:fcvt.w.s[]、insn:fcvt.wu.s[]、insn:fcvt.l.s[] 和 insn:fcvt.lu.s[] 相同##。
+注意，insn:fcvt.q.l[] 和 insn:fcvt.q.lu[] 始终产生精确结果，不受舍入模式影响。
+
+include::images/wavedrom/quad-cnvrt-mv.edn[]
+[[quad-cnvrt-mv]]
+//.Quad-precision convert and move
+
+新增浮点之间的转换指令。这些指令的定义与双精度浮点之间的转换指令类似。[#norm:fcvt-s-q_fcvt-q-s_op]##insn:fcvt.s.q[] 或 insn:fcvt.q.s[] 分别将四倍精度浮点数转换为单精度浮点数，或进行反向转换##。[#norm:fcvt-d-q_fcvt-q-d_op]##insn:fcvt.d.q[] 或 insn:fcvt.q.d[] 分别将四倍精度浮点数转换为双精度浮点数，或进行反向转换##。
+
+include::images/wavedrom/quad-cnvt-interchange.edn[]
+[[quad-convert-interchange]]
+//.Quad-precision convert and move interchangeably
+
+[[norm:fsgnj-q_fsgnjn-q_fsgnjx-q_op]]
+浮点到浮点的符号注入指令 insn:fsgnj.q[]、insn:fsgnjn.q[] 和 insn:fsgnjx.q[] 的定义与双精度符号注入指令类似。
+
+include::images/wavedrom/quad-cnvrt-intch-xqqx.edn[]
+[[quad-cnvrt-intch-xqqx]]
+//.Quad-precision convert and move interchangeably XQ-QX
+
+RV32 和 RV64 不提供 insn:fmv.x.q[] 和 insn:fmv.q.x[] 指令，因此四倍精度位模式必须经由内存传送到整数寄存器。
+
+[[_quad_precision_floating_point_compare_instructions]]
+==== 四倍精度浮点比较指令
+
+[[norm:Q_compare_instrs]]
+四倍精度浮点比较指令的定义与其双精度对应指令类似，但使用四倍精度操作数。
+
+include::images/wavedrom/quad-float-compare.edn[]
+[[quad-float-compare]]
+//.Quad-precision floatinf-point compare
+
+[[quad-float-compare]]
+==== 四倍精度浮点分类指令
+
+[[norm:fclass-q_op]]
+四倍精度浮点分类指令 insn:fclass.q[] 的定义与其双精度对应指令类似，但使用四倍精度操作数。
+
+include::images/wavedrom/quad-float-clssfy.edn[]
+[[quad-float-clssfy]]
+//.Quad-precision floating point classify

@@ -1,0 +1,42 @@
+[[zf]]
+== 标量浮点扩展
+
+NOTE: 本章目前正在重构。
+其内容具有规范性，但编排可能显得不连贯。
+
+本章介绍标量浮点扩展。extlink:f[] 扩展增加了浮点寄存器以及用于对单精度浮点值进行运算的指令。extlink:d[] 和 extlink:q[] 扩展分别将这些寄存器加宽，以保存双精度和四倍精度浮点值，并增加用于对这些格式进行运算的指令。我们使用术语 ((FLEN)) 表示浮点寄存器的宽度。[#norm:flen_def]##FLEN 可取 32、64 或 128，具体取决于支持 ext:f[]、ext:d[] 和 ext:q[] 扩展中的哪些扩展。##此外，多个以 ext:zf[] 为前缀的扩展提供其他格式和运算指令。
+
+extlink:zfinx[] 和 extlink:zdinx[] 扩展增加了与 ext:f[] 和 ext:d[] 扩展中指令类似的运算指令，但它们改为对 `x` 寄存器中的浮点数进行运算。[#norm:Zfinx_Zdinx_incompatible_F_D]##这些扩展面向低成本系统，与 ext:f[] 和 ext:d[] 扩展不兼容。##
+
+:sectnums!:
+[discrete]
+[[_floating_point_formats]]
+=== 浮点格式
+:sectnums:
+
+本规范包含多种浮点格式，其中一些格式由 <<ieee754-2008, IEEE 754-2008 算术标准>> 规定。本规范中的浮点格式汇总见 <<fp-format-table>>。
+
+[[fp-format-table]]
+.浮点格式
+[%autowidth,float="center",align="center",cols="^,<,<,>",options="header"]
+|===
+|简称 |IEEE 754-2008 名称 |同义名称 |位宽
+|FP16 |binary16 |半精度 |16 位
+|FP32 |binary32 |单精度 |32 位
+|FP64 |binary64 |双精度 |64 位
+|FP128 |binary128 |四倍精度 |128 位
+|BF16 |__不适用__ |bfloat16 |16 位
+|E4M3 |__不适用__ | |8 位
+|E5M2 |__不适用__ | |8 位
+|===
+
+尽管 BF16 cite:[bfloat16]、E4M3 和 E5M2 格式未在 IEEE 754-2008 中定义，但这些格式的结构和运算均与该标准兼容。E4M3 和 E5M2 是由开放计算项目（OCP）规定的 OCP FP8（OFP8）格式 cite:[ocp-fp8]。
+
+include::f-st-ext.adoc[]
+include::d-st-ext.adoc[]
+include::q-st-ext.adoc[]
+include::zfh.adoc[]
+include::zfhmin.adoc[]
+include::zfa.adoc[]
+include::zfbfmin.adoc[]
+include::zfinx.adoc[]

@@ -1,0 +1,50 @@
+[[ext:svinval]]
+=== ext:svinval[] 细粒度地址转换缓存无效化扩展
+
+Svinval 扩展将 SFENCE.VMA、HFENCE.VVMA 和 HFENCE.GVMA 指令拆分为粒度更细的无效化操作和排序操作，在某些类型的高性能实现中，可以更高效地对这些操作进行批处理或流水执行。
+
+include::images/wavedrom/sinvalvma.edn[]
+
+SINVAL.VMA 指令会使相应地址转换缓存项无效，其范围与使用相同 _rs1_ 和 _rs2_ 值的 SFENCE.VMA 指令相同。
+[#norm:Svinval_sinval_vma_invalidates_same_as_sfence_vma]##但与 SFENCE.VMA 不同，SINVAL.VMA 指令仅按下文规定与 SFENCE.VMA、SFENCE.W.INVAL 和 SFENCE.INVAL.IR 指令排序。##
+
+include::images/wavedrom/sfencewinval.edn[]
+
+include::images/wavedrom/sfenceinvalir.edn[]
+
+SFENCE.W.INVAL 指令保证，当前 RISC-V 硬件线程已可见的任何先前存储，均排序在同一硬件线程随后执行的 SINVAL.VMA 指令之前。
+[#norm:Svinval_sfence_w_inval_orders_before_sinval_vma]##SFENCE.INVAL.IR 指令保证，当前硬件线程先前执行的任何 SINVAL.VMA 指令，均排序在该硬件线程随后对内存管理数据结构的隐式引用之前。##
+
+当单个硬件线程按顺序（但不必连续）执行 SFENCE.W.INVAL、SINVAL.VMA 和 SFENCE.INVAL.IR 序列时，其效果等同于一条假想的 SFENCE.VMA 指令，且该指令满足以下条件：
+
+* [#norm:Svinval_sequence_rs1_rs2]##SFENCE.VMA 的 _rs1_ 和 _rs2_ 值与 SINVAL.VMA 中使用的值相同##；
+* [#norm:Svinval_sequence_reads_writes_before]##SFENCE.W.INVAL 之前的读取和写入视为位于 SFENCE.VMA 之前##；
+* [#norm:Svinval_sequence_reads_writes_after]##SFENCE.INVAL.IR 之后的读取和写入视为位于 SFENCE.VMA 之后##。
+
+include::images/wavedrom/hinvalvvma.edn[]
+
+include::images/wavedrom/hinvalgvma.edn[]
+
+若实现虚拟机监控器扩展，Svinval 扩展还提供另外两条指令：HINVAL.VVMA 和 HINVAL.GVMA。
+[#norm:Svinval_hinval_vvma_gvma]##这两条指令的语义与 SINVAL.VMA 相同，但它们分别与 SFENCE.W.INVAL 及 SFENCE.INVAL.IR 组合，用于替代 HFENCE.VVMA 和 HFENCE.GVMA，而不是替代 SFENCE.VMA。##此外，[#norm:Svinval_hinval_gvma_uses_vmid]##HINVAL.GVMA 使用 VMID 而非 ASID。##
+
+SINVAL.VMA、HINVAL.VVMA 和 HINVAL.GVMA 分别需要与 SFENCE.VMA、HFENCE.VVMA 和 HFENCE.GVMA 相同的权限，并触发相同的异常。
+[#norm:Svinval_illegal_instruction_u_mode]##尤其是，尝试在 U 模式执行其中任一指令总会触发非法指令异常。##
+[#norm:Svinval_illegal_instruction_tvm]##当 `mstatus`.TVM=1 时，尝试在 S 模式或 HS 模式执行 SINVAL.VMA 或 HINVAL.GVMA 也会触发非法指令异常。##
+[#norm:Svinval_virtual_instruction_vu_vs]##尝试在 VS 模式或 VU 模式执行 HINVAL.VVMA 或 HINVAL.GVMA，或在 VU 模式执行 SINVAL.VMA，会触发虚拟指令异常。##
+[#norm:Svinval_virtual_instruction_vtvms]##当 `hstatus`.VTVM=1 时，尝试在 VS 模式执行 SINVAL.VMA 也会触发虚拟指令异常。##
+
+尝试在 U 模式执行 SFENCE.W.INVAL 或 SFENCE.INVAL.IR [#norm:Svinval_sfence_w_inval_inval_u_mode]##会触发非法指令异常##。
+在 VU 模式这样做[#norm:Svinval_sfence_w_inval_inval_vu_mode]##会触发虚拟指令异常##。
+[#norm:Svinval_sfence_w_inval_inval_s_vs_mode]##SFENCE.W.INVAL 和 SFENCE.INVAL.IR 不受 `mstatus`.TVM 和 `hstatus`.VTVM 字段影响，因此始终可在 S 模式和 VS 模式下执行。##
+
+[NOTE]
+====
+当 `mstatus`.TVM=1 或 `hstatus`.VTVM=1 时，无须使 SFENCE.W.INVAL 和 SFENCE.INVAL.IR 指令陷入，因为它们只有排序效果而没有可见副作用。对 SINVAL.VMA 指令进行陷入处理，足以支持对预期整体 TLB 维护功能进行模拟。
+
+在典型用法中，软件会先执行一条 SFENCE.W.INVAL 指令，再针对相关地址（以及可选的 ASID 或 VMID）执行一系列 SINVAL.VMA、HINVAL.VVMA 或 HINVAL.GVMA 指令，使地址转换缓存中的一个虚拟地址范围无效，最后执行一条 SFENCE.INVAL.IR 指令。
+
+高性能实现能够将地址转换缓存无效化操作流水化，并会将任何流水线停顿或其他内存排序强制操作推迟到执行 SFENCE.W.INVAL、SFENCE.INVAL.IR、SFENCE.VMA、HFENCE.GVMA 或 HFENCE.VVMA 指令时。
+
+较简单的实现可分别将 SINVAL.VMA、HINVAL.VVMA 和 HINVAL.GVMA 实现为与 SFENCE.VMA、HFENCE.VVMA 和 HFENCE.GVMA 完全相同，同时将 SFENCE.W.INVAL 和 SFENCE.INVAL.IR 指令实现为空操作。
+====

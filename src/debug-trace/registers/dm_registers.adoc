@@ -1,0 +1,1532 @@
+// Frozen from the RISC-V Debug Specification v1.0 (Ratified, 2025-02-21),
+// generated from xml/dm_registers.xml in riscv/riscv-debug-spec. Do not regenerate;
+// edit this file directly if an erratum requires a change.
+
+[[tab:dm-registers]]
+.调试模块调试总线寄存器
+[cols="1,6,2",options="header"]
+|===
+|地址 |名称 |章节
+|0x04 |抽象数据 0（{dm-data0}）| xref:dm-data0[]
+|0x05 |抽象数据 1（{dm-data1}）|
+|0x06 |抽象数据 2（{dm-data2}）|
+|0x07 |抽象数据 3（{dm-data3}）|
+|0x08 |抽象数据 4（{dm-data4}）|
+|0x09 |抽象数据 5（{dm-data5}）|
+|0x0a |抽象数据 6（{dm-data6}）|
+|0x0b |抽象数据 7（{dm-data7}）|
+|0x0c |抽象数据 8（{dm-data8}）|
+|0x0d |抽象数据 9（{dm-data9}）|
+|0x0e |抽象数据 10（{dm-data10}）|
+|0x0f |抽象数据 11（{dm-data11}）|
+|0x10 |调试模块控制（{dm-dmcontrol}）| xref:dm-dmcontrol[]
+|0x11 |调试模块状态（{dm-dmstatus}）| xref:dm-dmstatus[]
+|0x12 |硬件线程信息（{dm-hartinfo}）| xref:dm-hartinfo[]
+|0x13 |暂停摘要 1（{dm-haltsum1}）| xref:dm-haltsum1[]
+|0x14 |硬件线程阵列窗口选择（{dm-hawindowsel}）| xref:dm-hawindowsel[]
+|0x15 |硬件线程阵列窗口（{dm-hawindow}）| xref:dm-hawindow[]
+|0x16 |抽象控制与状态（{dm-abstractcs}）| xref:dm-abstractcs[]
+|0x17 |抽象命令（{dm-command}）| xref:dm-command[]
+|0x18 |抽象命令自动执行（{dm-abstractauto}）| xref:dm-abstractauto[]
+|0x19 |配置结构指针 0（{dm-confstrptr0}）| xref:dm-confstrptr0[]
+|0x1a |配置结构指针 1（{dm-confstrptr1}）| xref:dm-confstrptr1[]
+|0x1b |配置结构指针 2（{dm-confstrptr2}）| xref:dm-confstrptr2[]
+|0x1c |配置结构指针 3（{dm-confstrptr3}）| xref:dm-confstrptr3[]
+|0x1d |下一个调试模块（{dm-nextdm}）| xref:dm-nextdm[]
+|0x1f |自定义特性（{dm-custom}）| xref:dm-custom[]
+|0x20 |程序缓冲区 0（{dm-progbuf0}）| xref:dm-progbuf0[]
+|0x21 |程序缓冲区 1（{dm-progbuf1}）|
+|0x22 |程序缓冲区 2（{dm-progbuf2}）|
+|0x23 |程序缓冲区 3（{dm-progbuf3}）|
+|0x24 |程序缓冲区 4（{dm-progbuf4}）|
+|0x25 |程序缓冲区 5（{dm-progbuf5}）|
+|0x26 |程序缓冲区 6（{dm-progbuf6}）|
+|0x27 |程序缓冲区 7（{dm-progbuf7}）|
+|0x28 |程序缓冲区 8（{dm-progbuf8}）|
+|0x29 |程序缓冲区 9（{dm-progbuf9}）|
+|0x2a |程序缓冲区 10（{dm-progbuf10}）|
+|0x2b |程序缓冲区 11（{dm-progbuf11}）|
+|0x2c |程序缓冲区 12（{dm-progbuf12}）|
+|0x2d |程序缓冲区 13（{dm-progbuf13}）|
+|0x2e |程序缓冲区 14（{dm-progbuf14}）|
+|0x2f |程序缓冲区 15（{dm-progbuf15}）|
+|0x30 |认证数据（{dm-authdata}）| xref:dm-authdata[]
+|0x32 |调试模块控制与状态 2（{dm-dmcs2}）| xref:dm-dmcs2[]
+|0x34 |暂停摘要 2（{dm-haltsum2}）| xref:dm-haltsum2[]
+|0x35 |暂停摘要 3（{dm-haltsum3}）| xref:dm-haltsum3[]
+|0x37 |系统总线地址 127:96（{dm-sbaddress3}）| xref:dm-sbaddress3[]
+|0x38 |系统总线访问控制与状态（{dm-sbcs}）| xref:dm-sbcs[]
+|0x39 |系统总线地址 31:0（{dm-sbaddress0}）| xref:dm-sbaddress0[]
+|0x3a |系统总线地址 63:32（{dm-sbaddress1}）| xref:dm-sbaddress1[]
+|0x3b |系统总线地址 95:64（{dm-sbaddress2}）| xref:dm-sbaddress2[]
+|0x3c |系统总线数据 31:0（{dm-sbdata0}）| xref:dm-sbdata0[]
+|0x3d |系统总线数据 63:32（{dm-sbdata1}）| xref:dm-sbdata1[]
+|0x3e |系统总线数据 95:64（{dm-sbdata2}）| xref:dm-sbdata2[]
+|0x3f |系统总线数据 127:96（{dm-sbdata3}）| xref:dm-sbdata3[]
+|0x40 |暂停摘要 0（{dm-haltsum0}）| xref:dm-haltsum0[]
+|0x70 |自定义特性 0（{dm-custom0}）| xref:dm-custom0[]
+|0x71 |自定义特性 1（{dm-custom1}）|
+|0x72 |自定义特性 2（{dm-custom2}）|
+|0x73 |自定义特性 3（{dm-custom3}）|
+|0x74 |自定义特性 4（{dm-custom4}）|
+|0x75 |自定义特性 5（{dm-custom5}）|
+|0x76 |自定义特性 6（{dm-custom6}）|
+|0x77 |自定义特性 7（{dm-custom7}）|
+|0x78 |自定义特性 8（{dm-custom8}）|
+|0x79 |自定义特性 9（{dm-custom9}）|
+|0x7a |自定义特性 10（{dm-custom10}）|
+|0x7b |自定义特性 11（{dm-custom11}）|
+|0x7c |自定义特性 12（{dm-custom12}）|
+|0x7d |自定义特性 13（{dm-custom13}）|
+|0x7e |自定义特性 14（{dm-custom14}）|
+|0x7f |自定义特性 15（{dm-custom15}）|
+|===
+[[dm-dmstatus]]
+==== 调试模块状态（((dmstatus))，地址为 0x11）
+
+此寄存器报告整个调试模块以及 {dmcontrol-hasel} 所定义的当前选定硬件线程的状态。由于该寄存器包含 {dmstatus-version}，其地址将来不会改变。
+
+整个寄存器均为只读。
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 31)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "25" "" "" "24" "" "" "" "" "23" "" "" "" "22" "" "21" "" "20" "" "" "19" "" "" "" "" "18" "" ""]})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "ndmresetpending" {:font-size 20}) {:span 5})
+(draw-box (text "stickyunavail" {:font-size 20}) {:span 5})
+(draw-box (text "impebreak" {:font-size 20}) {:span 3})
+(draw-box (text "0" {:font-size 20}) {:span 3})
+(draw-box (text "allhavereset" {:font-size 20}) {:span 5})
+(draw-box (text "anyhavereset" {:font-size 20}) {:span 5})
+(draw-box "7" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "2" {:span 3 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+----
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 35)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "" "17" "" "" "" "" "16" "" "" "" "" "15" "" "" "" "" "14" "" "" "" "" "13" "" "" "" "" "12" "" "" "" "" "11" "" ""]})
+(draw-box (text "allresumeack" {:font-size 20}) {:span 5})
+(draw-box (text "anyresumeack" {:font-size 20}) {:span 5})
+(draw-box (text "allnonexistent" {:font-size 20}) {:span 5})
+(draw-box (text "anynonexistent" {:font-size 20}) {:span 5})
+(draw-box (text "allunavail" {:font-size 20}) {:span 5})
+(draw-box (text "anyunavail" {:font-size 20}) {:span 5})
+(draw-box (text "allrunning" {:font-size 20}) {:span 5})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+----
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 34)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "" "10" "" "" "" "9" "" "" "8" "" "" "" "7" "" "" "" "6" "" "" "" "5" "" "" "" "" "4" "" "" "3" "" "" "" "0"]})
+(draw-box (text "anyrunning" {:font-size 20}) {:span 5})
+(draw-box (text "allhalted" {:font-size 20}) {:span 3})
+(draw-box (text "anyhalted" {:font-size 20}) {:span 3})
+(draw-box (text "authenticated" {:font-size 20}) {:span 5})
+(draw-box (text "authbusy" {:font-size 20}) {:span 3})
+(draw-box (text "hasresethaltreq" {:font-size 20}) {:span 5})
+(draw-box (text "confstrptrvalid" {:font-size 20}) {:span 5})
+(draw-box (text "version" {:font-size 20}) {:span 5})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[dmstatus-ndmresetpending]] `((ndmresetpending))`
+a|
+
+0（假）：未实现，或 {dmcontrol-ndmreset} 为 0，且当前未进行 ndmreset。
+
+
+1（真）：{dmcontrol-ndmreset} 当前非 0，或正在执行 ndmreset。
+a|*R*
+a|-
+|[[dmstatus-stickyunavail]] `((stickyunavail))`
+a|
+
+0（当前）：每个硬件线程的 `unavail` 位反映该硬件线程的当前状态。
+
+
+1（粘滞）：每个硬件线程的 `unavail` 位具有粘滞性。置位后，在调试器使用 {dmcontrol-ackunavail} 确认之前不会清零。
+a|*R*
+a|预置
+|[[dmstatus-impebreak]] `((impebreak))`
+a|若为 1，则在程序缓冲区之后紧邻的一个不存在的字处，有一条隐式 `ebreak` 指令。这使调试器无须自行写入 `ebreak`，并可使程序缓冲区减少一个字。
+
+当 {abstractcs-progbufsize} 为 1 时，此位应为 1。
+a|*R*
+a|预置
+|[[dmstatus-allhavereset]] `((allhavereset))`
+a|当所有当前选定的硬件线程均已复位，且尚未对其中任何一个确认复位时，此字段为 1。
+a|*R*
+a|-
+|[[dmstatus-anyhavereset]] `((anyhavereset))`
+a|当至少一个当前选定的硬件线程已复位，且该硬件线程的复位尚未得到确认时，此字段为 1。
+a|*R*
+a|-
+|[[dmstatus-allresumeack]] `((allresumeack))`
+a|当所有当前选定硬件线程的 ((resume ack bit)) 均已置位时，此字段为 1。
+a|*R*
+a|-
+|[[dmstatus-anyresumeack]] `((anyresumeack))`
+a|当任一当前选定硬件线程的 ((resume ack bit)) 已置位时，此字段为 1。
+a|*R*
+a|-
+|[[dmstatus-allnonexistent]] `((allnonexistent))`
+a|当所有当前选定的硬件线程在此硬件平台上均不存在时，此字段为 1。
+a|*R*
+a|-
+|[[dmstatus-anynonexistent]] `((anynonexistent))`
+a|当任一当前选定的硬件线程在此硬件平台上不存在时，此字段为 1。
+a|*R*
+a|-
+|[[dmstatus-allunavail]] `((allunavail))`
+a|当所有当前选定的硬件线程均不可用，或（若 {dmstatus-stickyunavail} 为 1）曾经不可用且该状态尚未得到确认时，此字段为 1。
+a|*R*
+a|-
+|[[dmstatus-anyunavail]] `((anyunavail))`
+a|当任一当前选定的硬件线程不可用，或（若 {dmstatus-stickyunavail} 为 1）曾经不可用且该状态尚未得到确认时，此字段为 1。
+a|*R*
+a|-
+|[[dmstatus-allrunning]] `((allrunning))`
+a|当所有当前选定的硬件线程均在运行时，此字段为 1。
+a|*R*
+a|-
+|[[dmstatus-anyrunning]] `((anyrunning))`
+a|当任一当前选定的硬件线程正在运行时，此字段为 1。
+a|*R*
+a|-
+|[[dmstatus-allhalted]] `((allhalted))`
+a|当所有当前选定的硬件线程均已暂停时，此字段为 1。
+a|*R*
+a|-
+|[[dmstatus-anyhalted]] `((anyhalted))`
+a|当任一当前选定的硬件线程已暂停时，此字段为 1。
+a|*R*
+a|-
+|[[dmstatus-authenticated]] `((authenticated))`
+a|
+
+0（假）：使用 DM 前需要进行认证。
+
+
+1（真）：认证检查已通过。
+
+在不实现认证的组件上，此位应预置为 1。
+a|*R*
+a|预置
+|[[dmstatus-authbusy]] `((authbusy))`
+a|
+
+0（就绪）：认证模块已准备好处理对 {dm-authdata} 的下一次读/写。
+
+
+1（忙）：认证模块忙。访问 {dm-authdata} 会产生未规定的行为。
+
+{dmstatus-authbusy} 仅会因为访问 {dm-authdata} 而立即置位。
+a|*R*
+a|0
+|[[dmstatus-hasresethaltreq]] `((hasresethaltreq))`
+a|若此调试模块支持可由 {dmcontrol-setresethaltreq} 和 {dmcontrol-clrresethaltreq} 位控制的复位即暂停功能，则为 1；否则为 0。
+a|*R*
+a|预置
+|[[dmstatus-confstrptrvalid]] `((confstrptrvalid))`
+a|
+
+0（无效）：{dm-confstrptr0}--{dm-confstrptr3} 中保存的信息与配置结构无关。
+
+
+1（有效）：{dm-confstrptr0}--{dm-confstrptr3} 中保存配置结构的地址。
+a|*R*
+a|预置
+|[[dmstatus-version]] `((version))`
+a|
+
+0（无）：不存在调试模块。
+
+
+1（0.11）：存在调试模块，且符合本规范 0.11 版。
+
+
+2（0.13）：存在调试模块，且符合本规范 0.13 版。
+
+
+3（1.0）：存在调试模块，且符合本规范 1.0 版。
+
+
+15（自定义）：存在调试模块，但不符合本规范的任何可用版本。
+a|*R*
+a|3
+|===
+
+[[dm-dmcontrol]]
+==== 调试模块控制（((dmcontrol))，地址为 0x10）
+
+此寄存器控制整个调试模块以及 {dmcontrol-hasel} 所定义的当前选定硬件线程。
+
+[[hartsel]]
+(((hartsel)))
+本文通篇使用 {hartsel} 指代 {dmcontrol-hartselhi} 与 {dmcontrol-hartsello} 的组合。虽然规范允许 {hartsel} 为 20 位，但实现可选择实现较少的位数。{hartsel} 的实际宽度称为 `HARTSELLEN`。其值应至少为 0，且至多为 20。调试器宜通过向 {hartsel} 写入全 1（假设采用最大宽度）并读回该值来探测 `HARTSELLEN`，以查看哪些位实际置位。抽象命令执行期间，调试器不得更改 {hartsel}。硬件宜通过在 {abstractcs-busy} 置位时忽略对 {hartsel} 的更改来保证遵守此限制。
+
+[NOTE]
+====
+设置独立的 {dmcontrol-setresethaltreq} 和 {dmcontrol-clrresethaltreq} 位，是为了在所有选定硬件线程的配置不尽相同时，仍能写入 {dm-dmcontrol} 而不改变每个选定硬件线程的复位即暂停请求位。
+====
+
+在任意一次写入中，调试器至多只能将以下位之一写为 1：{dmcontrol-resumereq}、{dmcontrol-hartreset}、{dmcontrol-ackhavereset}、{dmcontrol-setresethaltreq} 和 {dmcontrol-clrresethaltreq}。其余各位应写为 0。
+
+[[resethaltreq]]
+(((resethaltreq)))
+{resethaltreq} 是每个硬件线程各自状态中的可选内部位，不可读取，但可通过 {dmcontrol-setresethaltreq} 和 {dmcontrol-clrresethaltreq} 写入。
+
+[[keepalive]]
+(((keepalive)))
+{keepalive} 是每个硬件线程各自状态中的可选内部位。置位时，它建议硬件尝试使硬件线程保持对调试器可用，例如在上电后防止其进入低功耗状态。即使实现了该位，硬件也可能无法使硬件线程保持可用。该位通过 {dmcontrol-setkeepalive} 和 {dmcontrol-clrkeepalive} 写入。
+
+为保持向前兼容，当位 1（{dmcontrol-ndmreset}）为 0 且位 0（{dmcontrol-dmactive}）为 1 时，{dmstatus-version} 始终可读。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 29)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "31" "" "" "30" "" "" "29" "" "" "" "28" "" "" "" "" "27" "" "" "" "26" "" "25" "" "" "" "" "" "16"]})
+(draw-box (text "haltreq" {:font-size 20}) {:span 3})
+(draw-box (text "resumereq" {:font-size 20}) {:span 3})
+(draw-box (text "hartreset" {:font-size 20}) {:span 3})
+(draw-box (text "ackhavereset" {:font-size 20}) {:span 5})
+(draw-box (text "ackunavail" {:font-size 20}) {:span 5})
+(draw-box (text "hasel" {:font-size 20}) {:span 3})
+(draw-box (text "hartsello" {:font-size 20}) {:span 7})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "10" {:span 7 :borders {}})
+----
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 33)
+(draw-column-headers {:font-size 15 :height 17 :labels ["15" "" "" "" "" "" "6" "" "" "5" "" "" "" "" "4" "" "" "" "" "3" "" "" "" "" "2" "" "" "" "1" "" "" "0" ""]})
+(draw-box (text "hartselhi" {:font-size 20}) {:span 7})
+(draw-box (text "setkeepalive" {:font-size 20}) {:span 5})
+(draw-box (text "clrkeepalive" {:font-size 20}) {:span 5})
+(draw-box (text "setresethaltreq" {:font-size 20}) {:span 5})
+(draw-box (text "clrresethaltreq" {:font-size 20}) {:span 5})
+(draw-box (text "ndmreset" {:font-size 20}) {:span 3})
+(draw-box (text "dmactive" {:font-size 20}) {:span 3})
+(draw-box "10" {:span 7 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[dmcontrol-haltreq]] `((haltreq))`
+a|写入 0 会清零所有当前选定硬件线程的暂停请求位。这可能会取消这些硬件线程尚未处理的暂停请求。
+
+写入 1 会置位所有当前选定硬件线程的暂停请求位。正在运行的硬件线程会在其暂停请求位置位时暂停。
+
+写入时使用 {hartsel} 和 {dmcontrol-hasel} 的新值。
+
+抽象命令执行期间，宜忽略对此位的写入。
+a|*WARZ*
+a|-
+|[[dmcontrol-resumereq]] `((resumereq))`
+a|写入 1 时，如果当前选定的硬件线程在写入发生时处于暂停状态，则使其恢复运行一次。这还会清零这些硬件线程的恢复确认位。
+
+若 {dmcontrol-haltreq} 已置位，则忽略 {dmcontrol-resumereq}。
+
+写入时使用 {hartsel} 和 {dmcontrol-hasel} 的新值。
+
+抽象命令执行期间，宜忽略对此位的写入。
+a|*W1*
+a|-
+|[[dmcontrol-hartreset]] `((hartreset))`
+a|此可选字段用于写入所有当前选定硬件线程的复位位。要执行复位，调试器先写入 1，再写入 0 以将复位信号置无效。
+
+此位为 1 期间，调试器不得更改选定的硬件线程。
+
+若未实现此特性，此位始终保持 0，因此调试器可在写入 1 后读回该寄存器，以检查是否支持此特性。
+
+写入时使用 {hartsel} 和 {dmcontrol-hasel} 的新值。
+a|*WARL*
+a|0
+|[[dmcontrol-ackhavereset]] `((ackhavereset))`
+a|
+
+0（无操作）：无影响。
+
+
+1（确认）：将选定硬件线程的 `havereset` 清零。
+
+写入时使用 {hartsel} 和 {dmcontrol-hasel} 的新值。
+
+抽象命令执行期间，宜忽略对此位的写入。
+a|*W1*
+a|-
+|[[dmcontrol-ackunavail]] `((ackunavail))`
+a|
+
+0（无操作）：无影响。
+
+
+1（确认）：将当前可用的选定硬件线程的 `unavail` 清零。
+
+写入时使用 {hartsel} 和 {dmcontrol-hasel} 的新值。
+a|*W1*
+a|-
+|[[dmcontrol-hasel]] `((hasel))`
+a|选择“当前选定硬件线程”的定义。
+
+0（单个）：只有一个当前选定的硬件线程，由 {hartsel} 选择。
+
+
+1（多个）：当前选定的硬件线程可能有多个，即 {hartsel} 选择的硬件线程，加上硬件线程阵列掩码寄存器选择的硬件线程。
+
+若未实现硬件线程阵列掩码寄存器，则应将此字段固定为 0。希望使用硬件线程阵列掩码寄存器功能的调试器，宜将此位置位并读回，以检查是否支持该功能。
+a|*WARL*
+a|0
+|[[dmcontrol-hartsello]] `((hartsello))`
+a|{hartsel} 的低 10 位：要选择的硬件线程的 DM 专用索引。此硬件线程始终包含在当前选定的硬件线程中。
+a|*WARL*
+a|0
+|[[dmcontrol-hartselhi]] `((hartselhi))`
+a|{hartsel} 的高 10 位：要选择的硬件线程的 DM 专用索引。此硬件线程始终包含在当前选定的硬件线程中。
+a|*WARL*
+a|0
+|[[dmcontrol-setkeepalive]] `((setkeepalive))`
+a|此可选字段将所有当前选定硬件线程的 {keepalive} 置位，除非同时将 {dmcontrol-clrkeepalive} 置为 1。
+
+写入时使用 {hartsel} 和 {dmcontrol-hasel} 的新值。
+a|*W1*
+a|-
+|[[dmcontrol-clrkeepalive]] `((clrkeepalive))`
+a|此可选字段将所有当前选定硬件线程的 {keepalive} 清零。
+
+写入时使用 {hartsel} 和 {dmcontrol-hasel} 的新值。
+a|*W1*
+a|-
+|[[dmcontrol-setresethaltreq]] `((setresethaltreq))`
+a|此可选字段写入所有当前选定硬件线程的复位即暂停请求位，除非同时将 {dmcontrol-clrresethaltreq} 置为 1。置为 1 后，每个选定的硬件线程都将在其复位信号下一次置无效时暂停。复位即暂停请求位不会自动清零。调试器应通过写入 {dmcontrol-clrresethaltreq} 将其清零。
+
+写入时使用 {hartsel} 和 {dmcontrol-hasel} 的新值。
+
+若 {dmstatus-hasresethaltreq} 为 0，则未实现此字段。
+
+抽象命令执行期间，宜忽略对此位的写入。
+a|*W1*
+a|-
+|[[dmcontrol-clrresethaltreq]] `((clrresethaltreq))`
+a|此可选字段将所有当前选定硬件线程的复位即暂停请求位清零。
+
+写入时使用 {hartsel} 和 {dmcontrol-hasel} 的新值。
+
+抽象命令执行期间，宜忽略对此位的写入。
+a|*W1*
+a|-
+|[[dmcontrol-ndmreset]] `((ndmreset))`
+a|此位控制从 DM 发往硬件平台其余部分的复位信号。除 DM 及访问 DM 所需的逻辑外，该信号宜使硬件平台的每个部分（包括每个硬件线程）复位。要对硬件平台复位，调试器先写入 1，再写入 0 以将复位置无效。
+a|*R/W*
+a|0
+|[[dmcontrol-dmactive]] `((dmactive))`
+a|此位用作调试模块自身的复位信号。更改此位的值后，调试器应轮询 {dm-dmcontrol}，直至 {dmcontrol-dmactive} 变为所请求的值，然后再执行任何以所请求的 {dmcontrol-dmactive} 状态更改已完成为前提的操作。硬件可能耗费任意长的时间完成激活或停用，并通过将 {dmcontrol-dmactive} 设置为所请求的值来指示完成。在此期间，DM 可忽略任何寄存器写入。
+
+0（非活动）：模块的状态（包括认证机制）采用复位值（{dmcontrol-dmactive} 位是唯一可写入非复位值的位）。对模块的任何访问都可能失败。具体而言，{dmstatus-version} 可能不返回正确数据。
+
+写入此值时，DM 可忽略同一次写操作中对 {dmcontrol} 其他位的写入。
+
+
+1（活动）：模块正常工作。
+
+上电后，不宜存在其他可能使调试模块复位的机制。
+
+要将调试模块置于已知状态，调试器宜向 {dmcontrol-dmactive} 写入 0，轮询直至观测到 {dmcontrol-dmactive} 为 0，再向 {dmcontrol-dmactive} 写入 1，并轮询直至观测到 {dmcontrol-dmactive} 为 1。
+
+实现可监测此位，以进一步辅助调试，例如在调试处于活动状态时防止调试模块进入电源门控状态。
+a|*R/W*
+a|0
+|===
+
+[[dm-hartinfo]]
+==== 硬件线程信息（((hartinfo))，地址为 0x12）
+
+此寄存器提供有关 {hartsel} 当前所选硬件线程的信息。
+
+此寄存器可选。若不存在，读取时宜返回全 0。
+
+若包含此寄存器，调试器可编写显式访问 `data` 寄存器、`dscratch` 寄存器或这两类寄存器的程序，从而利用程序缓冲区完成更多操作。
+
+整个寄存器均为只读。
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 32)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "24" "23" "" "" "" "20" "19" "" "" "" "17" "" "" "16" "" "" "15" "" "" "" "12" "11" "" "" "" "" "" "0"]})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "nscratch" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "dataaccess" {:font-size 20}) {:span 5})
+(draw-box (text "datasize" {:font-size 20}) {:span 5})
+(draw-box (text "dataaddr" {:font-size 20}) {:span 7})
+(draw-box "8" {:span 5 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "12" {:span 7 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[hartinfo-nscratch]] `((nscratch))`
+a|程序缓冲区执行期间，从 {csr-dscratch0} 开始可供调试器使用的 `dscratch` 寄存器数量。调试器不能对两次命令之间这些寄存器的内容作任何假设。
+a|*R*
+a|预置
+|[[hartinfo-dataaccess]] `((dataaccess))`
+a|
+
+0（CSR）：`data` 寄存器在硬件线程中由 CSR 提供影子副本。每个 CSR 均为 DXLEN 位，且每个 CSR 对应一个参数，见 <<tab:datareg>>。
+
+
+1（内存）：`data` 寄存器在硬件线程的内存映射中具有影子副本。每个寄存器在内存映射中占用 4 字节。
+a|*R*
+a|预置
+|[[hartinfo-datasize]] `((datasize))`
+a|若 {hartinfo-dataaccess} 为 0：专用于保存 `data` 寄存器影子副本的 CSR 数量。
+
+若 {hartinfo-dataaccess} 为 1：内存映射中专用于保存 `data` 寄存器影子副本的 32 位字数量。
+
+由于最多有 12 个 `data` 寄存器，此寄存器中的值应小于或等于 12。
+a|*R*
+a|预置
+|[[hartinfo-dataaddr]] `((dataaddr))`
+a|若 {hartinfo-dataaccess} 为 0：第一个专用于保存 `data` 寄存器影子副本的 CSR 编号。
+
+若 {hartinfo-dataaccess} 为 1：`data` 寄存器影子副本所在的 RAM 地址。此地址经符号扩展后，范围为 -2048 至 2047，可方便地通过以 `x0` 作为地址寄存器的加载或存储指令进行寻址。
+a|*R*
+a|预置
+|===
+
+[[dm-hawindowsel]]
+==== 硬件线程阵列窗口选择 (((hawindowsel))，地址为 0x14)
+
+此寄存器选择硬件线程阵列掩码寄存器（见 xref:hartarraymask[]）的哪个 32 位部分可通过 {dm-hawindow} 访问。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "15" "14" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "0" {:font-size 20}) {:span 7})
+(draw-box (text "hawindowsel" {:font-size 20}) {:span 7})
+(draw-box "" {:span 10 :borders {}})
+(draw-box "17" {:span 7 :borders {}})
+(draw-box "15" {:span 7 :borders {}})
+(draw-box "" {:span 10 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[hawindowsel-hawindowsel]] `((hawindowsel))`
+a|此字段的高位可硬连线为 0，具体取决于阵列掩码寄存器的大小。例如，在具有 48 个硬件线程的硬件平台上，此字段可能只有位 0 实际可写。
+a|*WARL*
+a|0
+|===
+
+[[dm-hawindow]]
+==== 硬件线程阵列窗口 (((hawindow))，地址为 0x15)
+
+此寄存器提供对硬件线程阵列掩码寄存器（见 xref:hartarraymask[]）中一个 32 位部分的读写访问。窗口位置由 {dm-hawindowsel} 确定。即位 0 对应硬件线程 {dm-hawindowsel} × 32，而位 31 对应硬件线程 {dm-hawindowsel} × 32 + 31。
+
+由于硬件线程阵列掩码寄存器中的某些位可能恒为 0，此寄存器中的某些位也可能恒为 0，具体取决于 {dm-hawindowsel} 的当前值。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "maskdata" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[dm-abstractcs]]
+==== 抽象控制与状态 (((abstractcs))，地址为 0x16)
+
+在抽象命令正在执行时写入此寄存器，会使 {abstractcs-cmderr} 在该命令完成后（{abstractcs-busy} 变为 0）变为 1（忙）。
+
+[NOTE]
+====
+为支持 RV32 硬件线程，{abstractcs-datacount} 应至少为 1；为支持 RV64 硬件线程，应至少为 2；为支持 RV128 硬件线程，应至少为 4。
+====
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 40)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "29" "28" "" "" "" "24" "23" "" "" "" "" "" "13" "" "12" "" "" "" "11" "" "" "10" "" "" "" "8" "7" "" "" "" "4" "3" "" "" "" "0"]})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "progbufsize" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 7})
+(draw-box (text "busy" {:font-size 20}) {:span 3})
+(draw-box (text "relaxedpriv" {:font-size 20}) {:span 5})
+(draw-box (text "cmderr" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "datacount" {:font-size 20}) {:span 5})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "5" {:span 5 :borders {}})
+(draw-box "11" {:span 7 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[abstractcs-progbufsize]] `((progbufsize))`
+a|程序缓冲区的大小，以 32 位字计。有效大小为 0 至 16。
+a|*R*
+a|预置
+|[[abstractcs-busy]] `((busy))`
+a|
+
+0（就绪）：当前没有正在执行的抽象命令。
+
+
+1（忙）：当前正在执行抽象命令。
+
+一旦写入 {dm-command}，此位即置位，直到该命令完成后才清零。
+a|*R*
+a|0
+|[[abstractcs-relaxedpriv]] `((relaxedpriv))`
+a|此可选位控制程序缓冲区访问和抽象内存访问的权限检查方式：是根据执行访问的硬件线程的当前架构状态，精确、完整地执行所有适用的权限检查，还是执行宽松的权限检查（例如忽略 PMP 限制）。后者的细节由实现定义。
+
+0（完整检查）：执行完整权限检查。
+
+
+1（宽松检查）：执行宽松权限检查。
+a|*WARL*
+a|预置
+|[[abstractcs-cmderr]] `((cmderr))`
+a|抽象命令失败时，此字段置位。此字段中的位保持置位状态，直到向其写入 1 将其清零。在此值复位为 0 之前，不启动任何抽象命令。
+
+仅当 {abstractcs-busy} 为 0 时，此字段才包含有效值。
+
+0（无）：无错误。
+
+
+1（忙）：在抽象命令执行期间，写入了 {dm-command}、{dm-abstractcs} 或 {dm-abstractauto}，或者读取或写入了某个 `data` 或 `progbuf` 寄存器。仅当 {abstractcs-cmderr} 为 0 时才写入此状态。
+
+
+2（不支持）：{dm-command} 中的命令不受支持。设置不同的选项后，该命令可能受支持，但不会因以后硬件线程或系统状态不同而变为受支持。
+
+
+3（异常）：执行命令期间发生异常（例如在执行程序缓冲区中的代码时）。
+
+
+4（暂停/恢复）：由于硬件线程未处于所需状态（运行/暂停）或不可用，抽象命令无法执行。
+
+
+5（总线）：抽象命令因总线错误（例如对齐、访问大小或超时）而失败。
+
+
+6（保留）：保留供将来使用。
+
+
+7（其他）：命令因其他原因失败。
+a|*R/W1C*
+a|0
+|[[abstractcs-datacount]] `((datacount))`
+a|作为抽象命令接口一部分实现的 `data` 寄存器数量。有效值为 1 至 12。
+a|*R*
+a|预置
+|===
+
+[[dm-command]]
+==== 抽象命令 (((command))，地址为 0x17)
+
+写入此寄存器会执行相应的抽象命令。
+
+在抽象命令正在执行时写入此寄存器，会使 {abstractcs-cmderr} 在该命令完成后（busy 变为 0）变为 1（忙）。
+
+若 {abstractcs-cmderr} 非零，则忽略对此寄存器的写入。
+
+[NOTE]
+====
+{abstractcs-cmderr} 会阻止启动新命令，以兼顾这类调试器：出于性能考虑，它们会连续发送多条命令执行，而不在各命令之间检查 {abstractcs-cmderr}。这些调试器可以安全地这样做，并在末尾检查 {abstractcs-cmderr}，不必担心出现一条命令失败、而后面的命令（可能依赖前一条命令成功）却通过的情况。
+====
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "24" "23" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "cmdtype" {:font-size 20}) {:span 5})
+(draw-box (text "control" {:font-size 20}) {:span 7})
+(draw-box "" {:span 12 :borders {}})
+(draw-box "8" {:span 5 :borders {}})
+(draw-box "24" {:span 7 :borders {}})
+(draw-box "" {:span 12 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[command-cmdtype]] `((cmdtype))`
+a|此类型确定该抽象命令的总体功能。
+a|*WARZ*
+a|0
+|[[command-control]] `((control))`
+a|此字段的解释方式因命令而异，具体见各抽象命令的描述。
+a|*WARZ*
+a|0
+|===
+
+[[dm-abstractauto]]
+==== 抽象命令自动执行 (((abstractauto))，地址为 0x18)
+
+此寄存器是可选的。实现此寄存器可使突发访问更高效。调试器可通过将某些位置位并读回来检测是否支持此寄存器。
+
+若实现此寄存器，则与已实现的 progbuf 和 data 寄存器对应的位应可写。其他位应硬连线为 0。
+
+若在抽象命令执行期间写入此寄存器，则忽略该写入，并在该命令完成后（busy 变为 0）将 {abstractcs-cmderr} 置为 1（忙）。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "16" "15" "" "" "" "12" "11" "" "" "" "" "" "0" "" "" "" "" ""]})
+(draw-box (text "autoexecprogbuf" {:font-size 20}) {:span 7})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "autoexecdata" {:font-size 20}) {:span 7})
+(draw-box "" {:span 5 :borders {}})
+(draw-box "16" {:span 7 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "12" {:span 7 :borders {}})
+(draw-box "" {:span 5 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[abstractauto-autoexecprogbuf]] `((autoexecprogbuf))`
+a|当此字段中的某位为 1 时，对相应 `progbuf` 字的读或写访问会使 DM 的行为等同于：在访问 `progbuf` 完成后，再次将 {dm-command} 的当前值写入 {dm-command}。
+a|*WARL*
+a|0
+|[[abstractauto-autoexecdata]] `((autoexecdata))`
+a|当此字段中的某位为 1 时，对相应 `data` 字的读或写访问会使 DM 的行为等同于：在访问 `data` 完成后，再次将 {dm-command} 的当前值写入 {dm-command}。
+a|*WARL*
+a|0
+|===
+
+[[dm-confstrptr0]]
+==== 配置结构指针 0 (((confstrptr0))，地址为 0x19)
+
+当 {dmstatus-confstrptrvalid} 置位时，读取此寄存器会返回配置结构指针的位 31:0。读取其他 `confstrptr` 寄存器会返回该地址的高位。
+
+若实现了系统总线访问，此地址应能由系统总线访问模块使用。否则，此地址应能用于从 ID 为 0 的硬件线程访问配置结构。
+
+若 {dmstatus-confstrptrvalid} 为 0，则 `confstrptr` 寄存器保存标识符信息，本文档未对其作进一步规定。
+
+配置结构本身是一种数据结构，其格式与特权规范中描述的 `mconfigptr` 所指向的数据结构相同。
+
+整个寄存器均为只读。
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "addr" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[dm-confstrptr1]]
+==== 配置结构指针 1 (((confstrptr1))，地址为 0x1a)
+
+当 {dmstatus-confstrptrvalid} 置位时，读取此寄存器会返回配置结构指针的位 63:32。更多细节见 {dm-confstrptr0}。
+
+整个寄存器均为只读。
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "addr" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[dm-confstrptr2]]
+==== 配置结构指针 2 (((confstrptr2))，地址为 0x1b)
+
+当 {dmstatus-confstrptrvalid} 置位时，读取此寄存器会返回配置结构指针的位 95:64。更多细节见 {dm-confstrptr0}。
+
+整个寄存器均为只读。
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "addr" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[dm-confstrptr3]]
+==== 配置结构指针 3 (((confstrptr3))，地址为 0x1c)
+
+当 {dmstatus-confstrptrvalid} 置位时，读取此寄存器会返回配置结构指针的位 127:96。更多细节见 {dm-confstrptr0}。
+
+整个寄存器均为只读。
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "addr" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[dm-nextdm]]
+==== 下一个调试模块 (((nextdm))，地址为 0x1d)
+
+若通过此 DMI 可访问多个 DM，此寄存器包含链中下一个 DM 的基地址；若这是链中的最后一个 DM，则包含 0。
+
+整个寄存器均为只读。
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "addr" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[dm-data0]]
+==== 抽象数据 0 (((data0))，地址为 0x04)
+
+{dm-data0} 至 {dm-data11} 是可由抽象命令读取或修改的寄存器。{abstractcs-datacount} 指示从 {dm-data0} 开始、按编号递增连续实现了多少个此类寄存器。<<tab:datareg>> 展示了抽象命令如何使用这些寄存器。
+
+在抽象命令执行期间访问这些寄存器时，若 {abstractcs-cmderr} 为 0，则将其置为 1（忙）。
+
+当 {abstractcs-busy} 置位时，尝试写入这些寄存器不会改变其值。
+
+执行抽象命令后，这些寄存器中的值可能不保留。其内容仅具有相关命令所提供的保证。若命令失败，则不能对这些寄存器的内容作任何假设。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "data" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[dm-progbuf0]]
+==== 程序缓冲区 0 (((progbuf0))，地址为 0x20)
+
+{dm-progbuf0} 至 {dm-progbuf15} 应提供对可选程序缓冲区的写访问。这些寄存器还可能支持调试器读取程序缓冲区。若不支持读取，则所有读取均返回 0。
+
+{abstractcs-progbufsize} 指示从 {dm-progbuf0} 开始、按编号递增连续实现了多少个 `progbuf` 寄存器。
+
+在抽象命令执行期间访问这些寄存器时，若 {abstractcs-cmderr} 为 0，则将其置为 1（忙）。
+
+当 {abstractcs-busy} 置位时，尝试写入这些寄存器不会改变其值。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "data" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[dm-authdata]]
+==== 认证数据 (((authdata))，地址为 0x30)
+
+此寄存器用作与认证模块双向通信的 32 位串行端口。
+
+当 {dmstatus-authbusy} 清零时，调试器可通过读取或写入此寄存器与认证模块通信。没有单独的机制来指示上溢/下溢。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "data" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[dm-dmcs2]]
+==== 调试模块控制与状态 2 (((dmcs2))，地址为 0x32)
+
+此寄存器包含不便放入 {dm-dmcontrol} 和 {dm-dmstatus} 的 DM 控制位和状态位。所有这些位均为可选。
+
+若未实现暂停组，则当 {dmcs2-grouptype} 为 0 时，{dmcs2-group} 始终为 0。
+
+若未实现恢复组，则即使向 {dmcs2-grouptype} 写入 1，它也会保持为 0。
+
+可加入暂停组的 DM 外部触发器与可加入恢复组的 DM 外部触发器可相同，也可不同。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 26)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "12" "" "11" "" "10" "" "" "" "7" "6" "" "" "" "2" "" "1" "" "" "0" ""]})
+(draw-box (text "0" {:font-size 20}) {:span 7})
+(draw-box (text "grouptype" {:font-size 20}) {:span 3})
+(draw-box (text "dmexttrigger" {:font-size 20}) {:span 5})
+(draw-box (text "group" {:font-size 20}) {:span 5})
+(draw-box (text "hgwrite" {:font-size 20}) {:span 3})
+(draw-box (text "hgselect" {:font-size 20}) {:span 3})
+(draw-box "20" {:span 7 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "5" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[dmcs2-grouptype]] `((grouptype))`
+a|
+
+0（暂停）：此寄存器中的其余字段配置暂停组。
+
+
+1（恢复）：此寄存器中的其余字段配置恢复组。
+a|*WARL*
+a|0
+|[[dmcs2-dmexttrigger]] `((dmexttrigger))`
+a|此字段包含当前选择的 DM 外部触发器。
+
+若向此字段写入不存在的触发器值，硬件会将其更改为有效值；若不存在 DM 外部触发器，则更改为 0。
+a|*WARL*
+a|0
+|[[dmcs2-group]] `((group))`
+a|当 {dmcs2-hgselect} 为 0 时，包含 {hartsel} 指定的硬件线程所属的组。
+
+当 {dmcs2-hgselect} 为 1 时，包含 {dmcs2-dmexttrigger} 选择的 DM 外部触发器所属的组。
+
+除非同时还向 {dmcs2-hgwrite} 写入 1，否则忽略写入此字段的值。
+
+组编号从 0 开始连续编号，最大编号由实现决定，并且不同组类型的最大编号可能不同。调试器宜在写入后读回此字段，以确认所用的硬件线程组受支持。
+
+若未实现组，则整个字段为 0。
+a|*WARL*
+a|预置
+|[[dmcs2-hgwrite]] `((hgwrite))`
+a|当写入 1 且 {dmcs2-hgselect} 为 0 时，对于每个选定的硬件线程，若硬件支持该硬件线程使用所指定的组，DM 会将其组更改为写入 {dmcs2-group} 的值。若硬件限制使得有必要这样做，实现也可按同样方式更改数量最少的一组未选定硬件线程的组。
+
+当写入 1 且 {dmcs2-hgselect} 为 1 时，若硬件支持 {dmcs2-dmexttrigger} 选择的 DM 外部触发器使用所指定的组，DM 会将该触发器的组更改为写入 {dmcs2-group} 的值。
+
+写入 0 无影响。
+a|*W1*
+a|-
+|[[dmcs2-hgselect]] `((hgselect))`
+a|
+
+0（硬件线程）：对硬件线程进行操作。
+
+
+1（触发器）：对 DM 外部触发器进行操作。
+
+若不存在 DM 外部触发器，此字段应硬连线为 0。
+a|*WARL*
+a|0
+|===
+
+[[dm-haltsum0]]
+==== 暂停摘要 0 (((haltsum0))，地址为 0x40)
+
+此只读寄存器中的每一位指示某个特定硬件线程是否暂停。不可用或不存在的硬件线程不视为已暂停。
+
+若连接到此 DM 的硬件线程少于 2 个，此寄存器可能不存在。
+
+最低有效位反映硬件线程 {hartsel[19:5],5'h0} 的暂停状态，最高有效位反映硬件线程 {hartsel[19:5],5'h1f} 的暂停状态。
+
+整个寄存器均为只读。
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "haltsum0" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[dm-haltsum1]]
+==== 暂停摘要 1 (((haltsum1))，地址为 0x13)
+
+此只读寄存器中的每一位指示一组硬件线程中是否有任何一个处于暂停状态。不可用或不存在的硬件线程不视为已暂停。
+
+若连接到此 DM 的硬件线程少于 33 个，此寄存器可能不存在。
+
+最低有效位反映硬件线程 {hartsel[19:10],10'h0} 至 {hartsel[19:10],10'h1f} 的暂停状态。最高有效位反映硬件线程 {hartsel[19:10],10'h3e0} 至 {hartsel[19:10],10'h3ff} 的暂停状态。
+
+整个寄存器均为只读。
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "haltsum1" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[dm-haltsum2]]
+==== 暂停摘要 2 (((haltsum2))，地址为 0x34)
+
+此只读寄存器中的每一位指示一组硬件线程中是否有任何一个处于暂停状态。不可用或不存在的硬件线程不视为已暂停。
+
+若连接到此 DM 的硬件线程少于 1025 个，此寄存器可能不存在。
+
+最低有效位反映硬件线程 {hartsel[19:15],15'h0} 至 {hartsel[19:15],15'h3ff} 的暂停状态。最高有效位反映硬件线程 {hartsel[19:15],15'h7c00} 至 {hartsel[19:15],15'h7fff} 的暂停状态。
+
+整个寄存器均为只读。
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "haltsum2" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[dm-haltsum3]]
+==== 暂停摘要 3 (((haltsum3))，地址为 0x35)
+
+此只读寄存器中的每一位指示一组硬件线程中是否有任何一个处于暂停状态。不可用或不存在的硬件线程不视为已暂停。
+
+若连接到此 DM 的硬件线程少于 32769 个，此寄存器可能不存在。
+
+最低有效位反映硬件线程 20'h0 至 20'h7fff 的暂停状态。最高有效位反映硬件线程 20'hf8000 至 20'hfffff 的暂停状态。
+
+整个寄存器均为只读。
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "haltsum3" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[dm-sbcs]]
+==== 系统总线访问控制与状态 (((sbcs))，地址为 0x38)
+
+
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 33)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "29" "28" "" "" "" "23" "" "" "22" "" "" "" "21" "" "" "" "20" "" "" "19" "" "" "" "17" "" "" "16" "" ""]})
+(draw-box (text "sbversion" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "sbbusyerror" {:font-size 20}) {:span 5})
+(draw-box (text "sbbusy" {:font-size 20}) {:span 3})
+(draw-box (text "sbreadonaddr" {:font-size 20}) {:span 5})
+(draw-box (text "sbaccess" {:font-size 20}) {:span 5})
+(draw-box (text "sbautoincrement" {:font-size 20}) {:span 5})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "6" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+----
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 38)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "" "15" "" "" "14" "" "" "" "12" "11" "" "" "" "5" "" "" "4" "" "" "" "" "3" "" "" "" "" "2" "" "" "" "" "1" "" "" "" "0" ""]})
+(draw-box (text "sbreadondata" {:font-size 20}) {:span 5})
+(draw-box (text "sberror" {:font-size 20}) {:span 5})
+(draw-box (text "sbasize" {:font-size 20}) {:span 5})
+(draw-box (text "sbaccess128" {:font-size 20}) {:span 5})
+(draw-box (text "sbaccess64" {:font-size 20}) {:span 5})
+(draw-box (text "sbaccess32" {:font-size 20}) {:span 5})
+(draw-box (text "sbaccess16" {:font-size 20}) {:span 5})
+(draw-box (text "sbaccess8" {:font-size 20}) {:span 3})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "7" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[sbcs-sbversion]] `((sbversion))`
+a|
+
+0（旧版）：系统总线接口符合本规范 2018 年 1 月 1 日之前的主线草案。
+
+
+1（1.0）：系统总线接口符合本规范的这一版本。
+
+其他值保留供未来版本使用。
+a|*R*
+a|1
+|[[sbcs-sbbusyerror]] `((sbbusyerror))`
+a|当调试器试图在读操作进行期间读取数据，或试图在另一次访问已在进行时（{sbcs-sbbusy} 置位时）发起新访问时，此位置位。此位保持置位状态，直到调试器显式将其清零。
+
+此字段置位期间，调试模块无法再发起系统总线访问。
+a|*R/W1C*
+a|0
+|[[sbcs-sbbusy]] `((sbbusy))`
+a|为 1 时，表示系统总线管理器忙。（系统总线本身是否忙与此相关，但并不相同。）无论出于何种原因，一旦请求读或写，此位都会立即变高，直到访问完全完成后才变低。
+
+{sbcs-sbbusy} 为高时写入 {dm-sbcs} 会导致未定义行为。在读到 {sbcs-sbbusy} 为 0 之前，调试器不应写入 {dm-sbcs}。
+a|*R*
+a|0
+|[[sbcs-sbreadonaddr]] `((sbreadonaddr))`
+a|为 1 时，每次写入 {dm-sbaddress0} 都会自动在新地址触发一次系统总线读取。
+a|*R/W*
+a|0
+|[[sbcs-sbaccess]] `((sbaccess))`
+a|选择系统总线访问所使用的访问大小。
+
+0（8bit）：8 位
+
+
+1（16bit）：16 位
+
+
+2（32bit）：32 位
+
+
+3（64bit）：64 位
+
+
+4（128bit）：128 位
+
+若 DM 开始总线访问时 {sbcs-sbaccess} 含有不支持的值，则不执行该访问，并将 {sbcs-sberror} 置为 4。
+a|*R/W*
+a|2
+|[[sbcs-sbautoincrement]] `((sbautoincrement))`
+a|为 1 时，每次系统总线访问后，`sbaddress` 增加 {sbcs-sbaccess} 所选的访问大小（以字节计）。
+a|*R/W*
+a|0
+|[[sbcs-sbreadondata]] `((sbreadondata))`
+a|为 1 时，每次读取 {dm-sbdata0} 都会在可能已自动递增的地址处自动触发一次系统总线读取。
+a|*R/W*
+a|0
+|[[sbcs-sberror]] `((sberror))`
+a|调试模块的系统总线管理器遇到错误时，此字段置位。此字段中的位保持置位状态，直到向其写入 1 将其清零。当此字段非零时，调试模块无法再发起系统总线访问。
+
+对于任何错误情况，实现均可报告“其他”（7）。
+
+0（无）：无总线错误。
+
+
+1（超时）：发生超时。
+
+
+2（地址）：访问了无效地址。
+
+
+3（对齐）：发生对齐错误。
+
+
+4（大小）：请求了访问大小不受支持的访问。
+
+
+7（其他）：其他。
+a|*R/W1C*
+a|0
+|[[sbcs-sbasize]] `((sbasize))`
+a|系统总线地址的宽度，以位计。（0 表示不支持总线访问。）
+a|*R*
+a|预置
+|[[sbcs-sbaccess128]] `((sbaccess128))`
+a|支持 128 位系统总线访问时为 1。
+a|*R*
+a|预置
+|[[sbcs-sbaccess64]] `((sbaccess64))`
+a|支持 64 位系统总线访问时为 1。
+a|*R*
+a|预置
+|[[sbcs-sbaccess32]] `((sbaccess32))`
+a|支持 32 位系统总线访问时为 1。
+a|*R*
+a|预置
+|[[sbcs-sbaccess16]] `((sbaccess16))`
+a|支持 16 位系统总线访问时为 1。
+a|*R*
+a|预置
+|[[sbcs-sbaccess8]] `((sbaccess8))`
+a|支持 8 位系统总线访问时为 1。
+a|*R*
+a|预置
+|===
+
+[[dm-sbaddress0]]
+==== 系统总线地址 31:0 (((sbaddress0))，地址为 0x39)
+
+若 {sbcs-sbasize} 为 0，则此寄存器不存在。
+
+系统总线管理器忙时，写入此寄存器会将 {sbcs-sbbusyerror} 置位，而不会执行其他任何操作。
+
+若 {sbcs-sberror} 为 0、{sbcs-sbbusyerror} 为 0 且 {sbcs-sbreadonaddr} 置位，则写入此寄存器会启动以下操作：
+
+. 将 {sbcs-sbbusy} 置位。
+. 从 `sbaddress` 的新值指定的地址执行总线读取。
+. 若读取成功且 {sbcs-sbautoincrement} 置位，则递增 `sbaddress`。
+. 将 {sbcs-sbbusy} 清零。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "address" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[sbaddress0-address]] `((address))`
+a|访问 `sbaddress` 中物理地址的位 31:0。
+a|*R/W*
+a|0
+|===
+
+[[dm-sbaddress1]]
+==== 系统总线地址 63:32 (((sbaddress1))，地址为 0x3a)
+
+若 {sbcs-sbasize} 小于 33，则此寄存器不存在。
+
+系统总线管理器忙时，写入此寄存器会将 {sbcs-sbbusyerror} 置位，而不会执行其他任何操作。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "address" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[sbaddress1-address]] `((address))`
+a|访问 `sbaddress` 中物理地址的位 63:32（若系统地址总线达到该宽度）。
+a|*R/W*
+a|0
+|===
+
+[[dm-sbaddress2]]
+==== 系统总线地址 95:64 (((sbaddress2))，地址为 0x3b)
+
+若 {sbcs-sbasize} 小于 65，则此寄存器不存在。
+
+系统总线管理器忙时，写入此寄存器会将 {sbcs-sbbusyerror} 置位，而不会执行其他任何操作。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "address" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[sbaddress2-address]] `((address))`
+a|访问 `sbaddress` 中物理地址的位 95:64（若系统地址总线达到该宽度）。
+a|*R/W*
+a|0
+|===
+
+[[dm-sbaddress3]]
+==== 系统总线地址 127:96 (((sbaddress3))，地址为 0x37)
+
+若 {sbcs-sbasize} 小于 97，则此寄存器不存在。
+
+系统总线管理器忙时，写入此寄存器会将 {sbcs-sbbusyerror} 置位，而不会执行其他任何操作。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "address" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[sbaddress3-address]] `((address))`
+a|访问 `sbaddress` 中物理地址的位 127:96（若系统地址总线达到该宽度）。
+a|*R/W*
+a|0
+|===
+
+[[dm-sbdata0]]
+==== 系统总线数据 31:0 (((sbdata0))，地址为 0x3c)
+
+若 {dm-sbcs} 中的所有 `sbaccess` 位均为 0，则此寄存器不存在。
+
+任何成功的系统总线读取都会更新 `sbdata`。若读访问的宽度小于 `sbdata` 的宽度，其余高位的内容可为任意值。
+
+若 {sbcs-sberror} 或 {sbcs-sbbusyerror} 中任一个不为 0，则访问不执行任何操作。
+
+若总线管理器忙，则访问会将 {sbcs-sbbusyerror} 置位，而不会执行其他任何操作。
+
+写入此寄存器会启动以下操作：
+
+. 将 {sbcs-sbbusy} 置位。
+. 执行总线写操作，将 `sbdata` 的新值写入 `sbaddress`。
+. 若写入成功且 {sbcs-sbautoincrement} 置位，则递增 `sbaddress`。
+. 将 {sbcs-sbbusy} 清零。
+
+读取此寄存器会启动以下操作：
+
+. “返回”数据。
+. 将 {sbcs-sbbusy} 置位。
+. 若 {sbcs-sbreadondata} 置位：
+// TODO: 这不能正常工作，但在 asciidoclive 中可以正常工作
+.. 从 `sbaddress` 中包含的地址执行系统总线读取，并将结果放入 `sbdata`。
+.. 若 {sbcs-sbautoincrement} 置位且读取成功，则递增 `sbaddress`。
+. 将 {sbcs-sbbusy} 清零。
+
+只有 {dm-sbdata0} 具有此行为。其他 `sbdata` 寄存器没有副作用。在总线宽度大于 32 位的系统上，调试器宜在访问其他 `sbdata` 寄存器之后访问 {dm-sbdata0}。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "data" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[sbdata0-data]] `((data))`
+a|访问 `sbdata` 的位 31:0。
+a|*R/W*
+a|0
+|===
+
+[[dm-sbdata1]]
+==== 系统总线数据 63:32 (((sbdata1))，地址为 0x3d)
+
+若 {sbcs-sbaccess64} 和 {sbcs-sbaccess128} 均为 0，则此寄存器不存在。
+
+若总线管理器忙，则访问会将 {sbcs-sbbusyerror} 置位，而不会执行其他任何操作。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "data" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[sbdata1-data]] `((data))`
+a|访问 `sbdata` 的位 63:32（若系统总线达到该宽度）。
+a|*R/W*
+a|0
+|===
+
+[[dm-sbdata2]]
+==== 系统总线数据 95:64 (((sbdata2))，地址为 0x3e)
+
+仅当 {sbcs-sbaccess128} 为 1 时，此寄存器才存在。
+
+若总线管理器忙，则访问会将 {sbcs-sbbusyerror} 置位，而不会执行其他任何操作。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "data" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[sbdata2-data]] `((data))`
+a|访问 `sbdata` 的位 95:64（若系统总线达到该宽度）。
+a|*R/W*
+a|0
+|===
+
+[[dm-sbdata3]]
+==== 系统总线数据 127:96 (((sbdata3))，地址为 0x3f)
+
+仅当 {sbcs-sbaccess128} 为 1 时，此寄存器才存在。
+
+若总线管理器忙，则访问会将 {sbcs-sbbusyerror} 置位，而不会执行其他任何操作。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "data" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[sbdata3-data]] `((data))`
+a|访问 `sbdata` 的位 127:96（若系统总线达到该宽度）。
+a|*R/W*
+a|0
+|===
+
+[[dm-custom]]
+==== 自定义特性 (((custom))，地址为 0x1f)
+
+此可选寄存器可用于非标准特性。调试规范的未来版本不会使用此地址。
+
+
+[[dm-custom0]]
+==== 自定义特性 0 (((custom0))，地址为 0x70)
+
+可选的 {dm-custom0} 至 {dm-custom15} 寄存器可用于非标准特性。调试规范的未来版本不会使用这些地址。

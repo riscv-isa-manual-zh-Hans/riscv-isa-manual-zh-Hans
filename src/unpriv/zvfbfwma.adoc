@@ -1,0 +1,93 @@
+[[ext:zvfbfwma]]
+=== ext:zvfbfwma[] BF16 加宽乘累加向量扩展
+
+该扩展新增向量指令，用于将 BF16 数相乘并以 FP32 进行累加。
+
+[[norm:Zvfbfwma_depends]]
+该扩展依赖于 ext:zvfbfmin[] 和 ext:zfbfmin[] 扩展。
+
+[[_insnvfwmaccbf16]]
+==== insn:vfwmaccbf16[]
+
+Synopsis::
+Vector BF16 widening multiply-accumulate
+
+Mnemonic::
+insn:vfwmaccbf16.vv[vd,vs1,vs2,vm]
+insn:vfwmaccbf16.vf[vd,rs1,vs2,vm]
+
+Encoding (Vector-Vector)::
+[[norm:vfwmaccbf16_encoding_vv]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: '1010111', attr:['OP-V']},
+{bits: 5, name: 'vd'},
+{bits: 3, name: '001', attr:['OPFVV']},
+{bits: 5, name: 'vs1'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: 'vm'},
+{bits: 6, name: '111011', attr:['vfwmaccbf16']},
+]}
+....
+
+编码（向量-标量）::
+[[norm:vfwmaccbf16_encoding_vf]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: '1010111', attr:['OP-V']},
+{bits: 5, name: 'vd'},
+{bits: 3, name: '101', attr:['OPFVF']},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: 'vm'},
+{bits: 6, name: '111011', attr:['vfwmaccbf16']},
+]}
+....
+
+Reserved Encodings::
+[[norm:vfwmaccbf16_sew_rsv]]
+* `SEW` is any value other than 16
+
+Arguments::
+[%autowidth]
+[%header,cols="4,2,2,2"]
+|===
+|寄存器
+|方向
+|EEW
+|定义
+
+| Vd      | 输入 | 32  | FP32 累加值
+| Vs1/rs1 | 输入 | 16  | BF16 源操作数
+| Vs2     | 输入 | 16  | BF16 源操作数
+| Vd      | 输出 | 32  | FP32 结果
+|===
+
+说明::
+
+[[norm:vfwmaccbf16_op]]
+该指令执行加宽融合乘累加操作：将每对 BF16 值相乘，再把未经舍入的乘积加到相应的 FP32 累加值上。所得和根据 __frm__ 寄存器进行舍入。
+
+[[norm:vfwmaccbf16-vv]]
+在向量-向量版本中，从 `vs1` 和 `vs2` 读取 BF16 元素，并从 `vd` 读取 FP32 累加值。FP32 结果写入目标寄存器 `vd`。
+
+[[norm:vfwmaccbf16-vf]]
+向量-标量版本与之相似，但不从 `vs1` 读取元素，而是从 FPU 寄存器 `rs1` 读取一个标量 BF16 值。
+
+
+异常：上溢、下溢、不精确、无效操作
+
+Operation::
+
+For each active element `i`, the BF16 multiplicands are widened exactly to FP32, multiplied and
+added to the FP32 accumulator as insn:fmadd.s[] does: the product is exact, even when its exponent
+is outside the FP32 range, and the sum is rounded once according to csr:frm[]:
+
+----
+vfwmaccbf16.vv vd, vs1, vs2, vm    # vd[i] = (vs1[i] * vs2[i]) + vd[i]
+vfwmaccbf16.vf vd, rs1, vs2, vm    # vd[i] = (f[rs1] * vs2[i]) + vd[i]
+----
+
+//

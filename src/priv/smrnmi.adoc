@@ -1,0 +1,110 @@
+[[rnmi]]
+=== ext:smrnmi[] 可恢复不可屏蔽中断扩展
+
+基础机器级架构仅支持不可恢复不可屏蔽中断（UNMI）。发生 NMI 时，会跳转到机器模式下的处理程序，并覆盖 `mepc` 和 `mcause` 寄存器的当前值。若硬件线程此前正在陷阱处理程序中执行机器模式代码，则无法恢复 `mepc` 和 `mcause` 中原来的值，因此通常不能恢复执行。
+
+Smrnmi 扩展为 RISC-V 增加了对可恢复不可屏蔽中断（RNMI）的支持。[#norm:Smrnmi_csrs]##该扩展新增 4 个 CSR（`mnepc`、`mncause`、`mnstatus` 和 `mnscratch`），用于保存被中断时的状态##，并[#norm:mnret_exist]##新增 1 条指令 MNRET，用于从 RNMI 处理程序恢复执行##。
+
+[[_rnmi_interrupt_signals]]
+==== RNMI 中断信号
+
+`rnmi` 中断信号是硬件线程的输入。[#norm:rnmi_priority]##这些中断的优先级高于该硬件线程的任何其他中断或异常##，且[#norm:rnmi_not_disabled]##软件不能禁用这些中断。具体而言，将 `mstatus`.MIE 寄存器清零并不会禁用这些中断##。
+
+[[_rnmi_handler_addresses]]
+==== RNMI 处理程序地址
+
+[#norm:rnmi_trap_addr]##RNMI 中断陷阱处理程序地址由实现定义##。
+
+[#norm:rnmi_exc_trap_addr]##RNMI 还具有关联的异常陷阱处理程序地址，该地址由实现定义##。
+
+NOTE: 例如，某些实现可能将 `mtvec` 中指定的地址用作 RNMI 异常陷阱处理程序地址。
+
+[[_rnmi_csrs]]
+==== RNMI CSR
+
+本扩展新增了 M 模式 CSR，以支持可恢复不可屏蔽中断（RNMI）。
+
+.Resumable NMI scratch register `mnscratch`
+include::images/bytefield/mnscratch.edn[]
+
+[#norm:mnscratch_sz_acc_op]##`mnscratch` CSR 包含一个 MXLEN 位读写寄存器，RNMI 陷阱处理程序可用其保存和恢复被中断的上下文##。
+
+.Resumable NMI program counter `mnepc`.
+include::images/bytefield/mnepc.edn[]
+
+[#norm:mnepc_sz_acc_op]##`mnepc` CSR 是一个 MXLEN 位读写寄存器，进入 RNMI 陷阱处理程序时，其中保存被中断指令的 PC##。
+
+[#norm:mnepc_bit0]##`mnepc` 的最低位（`mnepc[0]`）始终为 0##。[#norm:mnepc_ialign32]##在仅支持 IALIGN=32 的实现中，低 2 位（`mnepc[1:0]`）始终为 0##。
+
+[#norm:mnepc_ialign_mask]##若实现允许 IALIGN 取 16 或 32（例如通过更改 CSR `misa`），则每当 IALIGN=32 时，读取 `mnepc[1]` 会对该位进行屏蔽，使其读出值为 0##。MNRET 指令隐式读取该位时，也会进行这种屏蔽。[#norm:mnepc_bit1_writable]##尽管受到屏蔽，IALIGN=32 时 `mnepc[1]` 仍可写##。
+
+[#norm:mnepc_warl]##`mnepc` 是 *WARL* 寄存器，应能保存所有有效的虚拟地址##。它不必能保存所有可能的无效地址。[#norm:mnepc_invalid_convert]##写入 `mnepc` 前，实现可将无效地址转换为另一个 `mnepc` 能保存的无效地址##。
+
+[[norm:mncause_img]]
+.Resumable NMI cause `mncause`.
+include::images/bytefield/mncause.edn[]
+
+[#norm:mncause_op]##`mncause` CSR 保存 RNMI 的原因##。
+[#norm:mncause_interrupt]##若该原因是中断，则将 MXLEN-1 位置为 1##，且[#norm:mncause_interrupt_code]##在最低有效位中编码 RNMI 原因##。
+[#norm:mncause_interrupt_zero]##若该原因是中断且不支持 RNMI 原因，则将 MXLEN-1 位置为 1，并向最低有效位写入 0##。
+[#norm:mncause_doubletrap]##若该原因是 M 模式内发生的异常，且该异常按 Smdbltrp 扩展的规定导致双重陷阱，则将 MXLEN-1 位置为 0，并将最低有效位设置为与引发双重陷阱的异常对应的原因代码##。
+
+[[norm:mnstatus_img]]
+.Resumable NMI status register `mnstatus`.
+include::images/bytefield/mnstatus.edn[]
+
+[#norm:mnstatus_mnpp_op]##`mnstatus` CSR 包含一个 2 位字段 MNPP，进入 RNMI 陷阱处理程序时，该字段保存被中断上下文的特权模式，其编码方式与 `mstatus`.MPP 相同##。[#norm:mnstatus_mnpv_op]##若还实现了 H 扩展，`mnstatus` 还包含一个 1 位字段 MNPV，进入 RNMI 陷阱处理程序时，该字段保存被中断上下文的虚拟化模式，其编码方式与 `mstatus`.MPV 相同##。
+
+[#norm:mnstatus_mnpelp_op]##若实现了 Zicfilp 扩展，`mnstatus` 还包含 MNPELP 字段；进入 RNMI 陷阱处理程序时，该字段保存先前的 `ELP` 状态##。
+[#norm:mnstatus_mnpelp_update]##发生 RNMI 陷阱时，将 MNPELP 置为 `ELP`，并将 `ELP` 置为 0##。
+
+`mnstatus` 还包含 NMIE 位。[#norm:mnstatus_nmie_enable]##NMIE=1 时，使能不可屏蔽中断##。[#norm:mnstatus_nmie_disable]##NMIE=0 时，禁用__所有__中断##。
+
+[#norm:mnstatus_mprv_clear]##NMIE=0 时，无论 `mstatus`.MPRV 当前如何设置，硬件线程的行为都如同 `mstatus`.MPRV 已清零##。
+
+[#norm:mnstatus_nmie_reset]##复位时，NMIE 的值为 0##。
+
+[NOTE]
+====
+RNMI 在复位后处于屏蔽状态，使软件有机会初始化数据结构和设备，以便后续处理 RNMI。
+====
+
+[#norm:mnstatus_nmie_set_clear]##软件能将 NMIE 置为 1，但尝试清零 NMIE 不起作用##。
+
+[NOTE]
+====
+通常，只有复位序列会显式将 NMIE 位置位。
+
+***
+
+NMIE 位可置位并不足以支持 RNMI 嵌套。若要直接支持此特性，就需要允许软件清零 NMIE 位，而这种设计选择会违背不可屏蔽性的概念。
+
+希望将下一次响应 RNMI 前的延迟降至最低的软件，可采用上半部/下半部模型：RNMI 处理程序本身仅将任务排入任务队列，随后返回。大部分中断服务随后再执行，此时 RNMI 已使能。
+====
+
+[#norm:mnstatus_wfi]##对于 WFI 指令而言，NMIE 是全局中断使能，这意味着 NMIE 的设置不影响本地使能哪些中断。此外，RNMI 始终视为已在本地使能；因此，当 NMIE=0 时，若有 RNMI 变为待处理，WFI 应恢复执行；当 NMIE=1 时，若有 RNMI 变为待处理，WFI 应响应中断##。
+
+[#norm:mnstatus_reserved]##`mnstatus` 中的其他位__保留__；软件宜写入 0，硬件实现宜返回 0##。
+
+[[_mnret_instruction]]
+==== MNRET 指令
+
+[#norm:mnret_mode]##MNRET 是仅限 M 模式的指令##，该指令使用 `mnepc` 和 `mnstatus` 中的值，恢复被中断上下文的程序计数器、特权模式和虚拟化模式。[#norm:mnret_restore]##该指令还将 `mnstatus`.NMIE 置位##。[#norm:mnret_mprv]##若 MNRET 将特权模式更改为特权级别低于 M 模式的模式，则还会将 `mstatus`.MPRV 置为 0##。
+[#norm:mnret_Zicfilp]##若实现了 Zicfilp 扩展，则当新的特权模式为 __y__ 时，MNRET 将 `ELP` 置为 __y__LPE（见 <<FCFIACT>>）与 `mnstatus`.MNPELP 的逻辑与结果##。
+
+[[_rnmi_operation]]
+==== RNMI 操作
+
+[#norm:rnmi_entry]##检测到 RNMI 中断时，将被中断时的 PC 写入 `mnepc` CSR##，[#norm:rnmi_entry_cause]##将 RNMI 类型写入 `mncause` CSR##，并[#norm:rnmi_entry_priv]##将被中断上下文的特权模式写入 `mnstatus` CSR##。[#norm:rnmi_entry_nmie_clear]##同时将 `mnstatus`.NMIE 位清零，从而屏蔽所有中断##。
+
+[#norm:rnmi_enter_mmode]##随后，硬件线程进入机器模式，并跳转到 RNMI 陷阱处理程序地址##。
+
+[#norm:rnmi_resume]##RNMI 处理程序能使用新增的 MNRET 指令恢复原来的执行流程，该指令从 `mnepc` 恢复 PC，从 `mnstatus` 恢复特权模式，并置位 `mnstatus`.NMIE，从而重新使能中断##。
+
+[#norm:rnmi_exception_nmie0]##未实现 Smdbltrp 扩展时，若硬件线程在 M 模式下执行期间发生异常，且 `mnstatus`.NMIE 位已清零，则采取的动作与 `mnstatus`.NMIE 置位时发生异常相同，但会将程序计数器设置为 RNMI 异常陷阱处理程序地址##。
+实现 Smdbltrp 扩展时的行为见 <<machine-double-trap>>。
+
+[NOTE]
+====
+Smrnmi 扩展不改变 MRET 和 SRET 指令的行为。具体而言，MRET 和 SRET 不受 `mnstatus`.NMIE 位影响，其执行也不会改变 `mnstatus`.NMIE 位。
+====

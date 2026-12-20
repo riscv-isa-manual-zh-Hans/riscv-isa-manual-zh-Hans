@@ -1,0 +1,189 @@
+[[_rva22_profiles]]
+== RVA22 配置集
+
+RVA22 配置集旨在用于运行功能丰富的 OS 软件栈的 64 位应用处理器。本系列仅规定用户模式（RVA22U64）和监管模式（RVA22S64）配置集。
+
+[[_rva22u64_profile]]
+=== RVA22U64 配置集
+
+RVA22U64 配置集规定 64 位应用处理器中用户模式执行环境可用的 ISA 特性。从面向该配置集的软件数量来看，它是应用处理器系列中最重要的配置集。
+
+[[_rva22u64_mandatory_base]]
+==== RVA22U64 强制基础
+
+RV64I 是 RVA22U64 的强制基础 ISA，且采用小端序。
+
+按非特权架构规范，`ecall` 指令会引发请求陷阱，从而陷入执行环境。
+
+[[_rva22u64_mandatory_extensions]]
+==== RVA22U64 强制扩展
+
+RVA20U64 中已包含以下强制扩展。
+
+- extlink:m[] 整数乘法和除法。
+- extlink:a[] 原子指令。
+- extlink:f[] 单精度浮点指令。
+- extlink:d[] 双精度浮点指令。
+- extlink:c[] 压缩指令。
+- extlink:zicsr[] CSR 指令。F 扩展的存在即意味着包含这些指令。
+- extlink:zicntr[] 基础计数器和定时器。
+
+- extlink:ziccif[] 同时具有一致性 PMA 和可缓存性 PMA 的主存区域应支持取指，并且任何自然对齐、大小为 2 的幂且不超过 min(ILEN,XLEN) 的取指（在 RVA22 中即 32 位）均为原子操作。
+
+- extlink:ziccrse[] 同时具有一致性 PMA 和可缓存性 PMA 的主存区域应支持 RsrvEventual。
+
+- extlink:ziccamoa[] 同时具有一致性 PMA 和可缓存性 PMA 的主存区域应支持 AMOArithmetic。
+
+- extlink:zicclsm[] 应支持对同时具有一致性 PMA 和可缓存性 PMA 的主存区域进行非对齐加载和存储。
+
+NOTE: 尽管非对齐加载和存储属于强制要求，其执行速度仍可能极慢。标准软件发行版通常仅出于正确性考虑而假定这些操作存在，而非出于性能考虑。
+
+RVA22U64 进一步限制了以下强制特性：
+
+- extlink:za64rs[] 保留集应连续、自然对齐，且大小至多为 64 字节。
+
+NOTE: 最大保留集大小已减小，以匹配要求的缓存块大小。最小保留集大小实际上由强制 ext:zalrsc[] 扩展中的指令确定。
+
+以下强制扩展是 RVA22U64 新增的。
+
+- extlink:b[] 位操作指令。
+
+- extlink:zihpm[] 硬件性能计数器。
+
+NOTE: ext:zihpm[] 在 RVA20U64 中为可选扩展。
+
+- extlink:zihintpause[] Pause 指令。
+
+NOTE: 尽管 insn:pause[] 指令是 HINT，可实现为 insn:nop[]，因而硬件实现者很容易支持，但将其列入强制扩展列表表明，软件应当在适合时使用该指令，并期望实现者利用此信息来优化硬件执行。
+
+- extlink:zic64b[] 缓存块大小应为 64 字节，并在地址空间中自然对齐。
+
+NOTE: 通用 RISC-V 规范不限定缓存块大小，而选择统一的缓存块大小可简化应用处理器配置集中对以下缓存块扩展的规定和使用。软件无须查询发现机制，也无须提供到相应代码的动态分派。我们选择 64 字节，因为它实际上已成行业标准。实现可使用更大的缓存块来降低标记开销，前提是使用 64 字节子块以保持兼容。实现也可使用更小的缓存块，前提是依次对构成 64 字节块的多个缓存块执行缓存操作，以保持兼容。
+
+- extlink:zicbom[] 缓存块管理操作。
+- extlink:zicbop[] 缓存块预取操作。
+
+NOTE: 与其他 HINT 一样，将预取指令纳入强制扩展集表明，软件应当在预期有用之处生成这些指令，并期望硬件利用该信息。
+
+- extlink:zicboz[] 缓存块清零操作。
+
+- extlink:zfhmin[] 标量半精度浮点传送和转换。
+
+NOTE: ext:zfhmin[] 的硬件开销较低，将其设为强制扩展可避免在配置集中增加一个选项。
+
+- extlink:zkt[] 与数据无关的执行时间。
+
+NOTE: 强制要求 ext:zkt[] 后，便可通过可移植库安全地执行基本密码运算。可以预期，应用处理器天然具备这一属性，因此，在大多数支持 RVA22 的系统中，实现开销即使不为零也很低。
+
+[[_rva22u64_optional_extensions]]
+==== RVA22U64 可选扩展
+
+RVA22U64 有 4 个配置集选项（ext:zfh[]、ext:v[]、ext:zkn[]、ext:zks[]）：
+
+- extlink:zfh[] 标量半精度浮点。
+
+NOTE: 未来的配置集可能将 ext:zfh[] 设为强制扩展。
+
+- <<vector,**V**>> 向量扩展。
+
+NOTE: 较小的向量扩展（ext:zve32f[]、ext:zve32x[]、ext:zve64d[]、ext:zve64f[]、ext:zve64x[]）不作为单独支持的配置集选项提供。完整的 V 扩展是唯一规定支持的配置集选项。
+
+- extlink:zkn[] 标量密码 NIST 算法。
+- extlink:zks[] 标量密码 ShangMi 算法。
+
+NOTE: 较小的标量密码组件扩展（ext:zbc[]、ext:zbkb[]、ext:zbkc[]、ext:zbkx[]、ext:zknd[]、ext:zkne[]、ext:zknh[]、ext:zksed[]、ext:zksh[]）不作为配置集中的独立选项提供。配置集实现者支持 ext:zkn[] 或 ext:zks[] 选项时，应当提供相应算法套件中的全部指令。
+
+NOTE: 系统中对熵源（ext:zkr[]）的访问通常受到严格控制。虽然该设计支持以非特权方式访问熵源，但这种访问方式不太可能在应用处理器中普遍使用，因此未将 ext:zkr[] 列为配置集选项。这也意味着未将汇总扩展 ext:zk[] 列为配置集选项。
+
+NOTE: ext:zfinx[]、ext:zdinx[]、ext:zhinx[]、ext:zhinxmin[] 扩展与配置集强制支持 F 和 D 扩展的要求不兼容。
+
+[[_rva22u64_recommendations]]
+==== RVA22U64 建议
+
+这些建议并非严格的强制要求，纳入它们是为了指导实现者作出设计选择。
+
+强烈建议实现在尝试执行未实现的操作码时引发非法指令异常。
+
+[[_rva22s64_profile]]
+=== RVA22S64 配置集
+
+RVA22S64 配置集规定 64 位应用处理器中监管模式执行环境可用的 ISA 特性。RVA22S64 基于 1.12 版特权架构。
+
+[[_rva22s64_mandatory_base]]
+==== RVA22S64 强制基础
+
+RV64I 是 RVA22S64 的强制基础 ISA，且采用小端序。
+
+`ecall` 指令的行为遵循非特权架构规范。用户模式下执行 `ecall` 会引发受控陷阱，陷入监管模式。监管模式下执行 `ecall` 会引发请求陷阱，陷入执行环境。
+
+[[_rva22s64_mandatory_extensions]]
+==== RVA22S64 强制扩展
+
+以下非特权扩展为强制扩展：
+
+- RVA22S64 的强制非特权扩展包括 RVA22U64 中的全部强制非特权扩展。
+
+- extlink:zifencei[] 取指屏障。
+
+NOTE: ext:zifencei[] 为强制扩展，因为它是 RVA22 应用处理器中支持指令缓存一致性的唯一标准方式。一种新的指令缓存一致性机制正在开发中，未来可能将其作为选项加入。
+
+以下特权扩展为强制扩展：
+
+- *Ss1p12* 特权架构 1.12 版。
+
+NOTE: Ss1p12 取代 Ss1p11。
+
+- <<svbare,**Svbare**>> 应支持 `satp` 的 Bare 模式。
+
+- <<sv39,**Sv39**>> 基于页的 39 位虚拟内存系统。
+
+- <<svade,**Svade**>> 在 A 位清零时访问页，或在 D 位清零时写入页，会引发页错误异常。
+
+- <<ssccptr,**Ssccptr**>> 同时具有可缓存性 PMA 和一致性 PMA 的主存区域应支持硬件页表读取。
+
+- <<sstvecd,**Sstvecd**>> `stvec.MODE` 应能保存值 0（Direct）。当 `stvec.MODE=Direct` 时，`stvec.BASE` 应能保存任意有效的 4 字节对齐地址。
+
+- <<sstvala,**Sstvala**>> 对于加载、存储和取指的页错误、访问错误及非对齐异常，以及定义为向 stval 写入地址的断点异常，应向 `stval` 写入出错虚拟地址，但执行 `EBREAK` 或 `C.EBREAK` 指令导致的断点异常除外。
+  对于虚拟指令异常和非法指令异常，应向 `stval` 写入出错指令。
+
+- <<sscounterenw,**Sscounterenw**>> 对于任何并非只读为 0 的 hpmcounter，scounteren 中的对应位应可写。
+
+- extlink:svpbmt[] 基于页的内存类型
+
+- extlink:svinval[] 细粒度地址转换缓存无效化。
+
+[[_rva22s64_optional_extensions]]
+==== RVA22S64 可选扩展
+
+RVA22S64 有来自 RVA22U64 的 4 个非特权选项（ext:zfh[]、ext:v[]、ext:zkn[]、ext:zks[]），以及 8 个特权选项（Sv48、Sv57、Svnapot、Ssu64xl、Sstc、Sscofpmf、ext:zkr[]、H）。
+
+特权可选扩展如下：
+
+- <<sv48,**Sv48**>> 基于页的 48 位虚拟内存系统。
+
+- <<sv57,**Sv57**>> 基于页的 57 位虚拟内存系统。
+
+- extlink:svnapot[] NAPOT 转换连续性。
+
+- <<ssu64xl,**Ssu64xl**>> `sstatus.UXL` 应能保存值 2（即应支持 UXLEN=64）。
+
+- <<Sstc,**Sstc**>> 监管模式定时器中断。
+
+NOTE: Sstc 未在 RVA22S64 中设为强制扩展，因为它会对系统级架构造成较大影响，实现也需要更长时间才能采用。
+
+- <<Sscofpmf,**Sscofpmf**>> 计数上溢和基于模式的过滤。
+
+NOTE: 平台可选择强制要求具备 Sscofpmf。
+
+- extlink:zkr[] 熵 CSR。
+
+NOTE: 从技术上讲，ext:zk[] 也是一种特权模式选项，表示 ext:zkr[]、ext:zkn[] 和 ext:zkt[] 均已实现。不过，明确指定各个扩展比使用 ext:zk[] 汇总扩展更能具体说明实现内容。
+
+- <<sha,**Sha**>> 增强型虚拟机监控器扩展。
+
+[[_rva22s64_recommendations]]
+==== RVA22S64 建议
+
+- 强烈建议实现在尝试执行未实现的操作码时引发非法指令异常。
+
+//

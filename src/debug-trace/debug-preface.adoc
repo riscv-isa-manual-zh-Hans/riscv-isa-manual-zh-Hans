@@ -1,0 +1,18 @@
+[[debug-preface]]
+== 前言
+
+本章介绍 RISC-V 调试架构。其中包含以下版本的 RISC-V 调试模块，这些版本均已获批：
+
+[%autowidth,float="center",align="center",cols="^,<",options="header",]
+|===
+|模块 |版本
+|调试 |1.0
+
+h|扩展 h|版本
+
+|Sdext |1.0
+|Sdtrig |1.0
+|===
+
+
+//

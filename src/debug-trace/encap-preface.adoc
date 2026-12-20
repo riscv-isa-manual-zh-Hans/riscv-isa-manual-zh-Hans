@@ -1,0 +1,23 @@
+[[encap-preface]]
+== 前言
+
+本章描述用于未格式化跟踪和诊断数据的 RISC-V 封装格式。
+其中包含以下已获批准的 RISC-V 封装模块版本：
+
+[%autowidth,float="center",align="center",cols="^,<",options="header",]
+|===
+|模块 |版本
+|未格式化跟踪与诊断数据包封装 |1.0.0
+|===
+
+以下人员直接或间接参与了本规范的编制：
+
+[%hardbreaks]
+* Iain Robertson (Siemens) - 作者
+* Paul Donahue (Ventana) - 审阅
+* Michael Schleinkofer (Lauterbach) - 审阅
+* Beeman Strong (Rivos) - 审阅
+* Robert Chyla (MIPS) - 审阅
+* Ved Shanbhogue (Rivos) - 审阅
+
+//

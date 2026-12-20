@@ -1,0 +1,8 @@
+[[ext:zvfhmin]]
+=== ext:zvfhmin[] 半精度浮点转换向量扩展
+
+ext:zvfhmin[] 扩展为 IEEE 754-2008 binary16 值向量提供最基本的支持，并增加与 binary32 相互转换的功能。实现 ext:zvfhmin[] 扩展后，当 SEW=16 时，insn:vfwcvt.f.f.v[] 和 insn:vfncvt.f.f.w[] 指令即有定义。这些指令中 EEW=16 的浮点操作数采用 binary16 格式。
+
+[#norm:Zvfhmin_dependent_Zve32f]##ext:zvfhmin[] 扩展依赖于 extlink:zve32f[] 扩展。##
+
+//

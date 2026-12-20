@@ -1,0 +1,5 @@
+[[shvstvala]]
+=== Shvstvala 陷阱值报告扩展，版本 1.0
+
+[[norm:Shvstvala_vstval_written]]
+若实现了 Shvstvala 扩展，则在 <<sstvala>> 中针对 `stval` 描述的所有情形下，均应写入 `vstval`。

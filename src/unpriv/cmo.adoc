@@ -1,0 +1,762 @@
+[[cmo]]
+=== 缓存管理操作（CMO）
+
+[#intro-cmo,reftext="Introduction"]
+==== 引言
+
+__缓存管理操作__（CMO）指令对内存层次结构中的数据副本执行操作。通常，CMO 指令对缓存中的数据副本进行操作，但在某些情况下，CMO 指令也可直接对内存位置进行操作。此外，CMO 指令按操作分为以下几类：
+
+* __管理__指令针对一组能访问该数据的代理，对缓存中的数据副本进行管理；
+* __清零__指令将某一范围内的内存位置清零，并可能在一个或多个缓存中分配数据副本；
+* __预取__指令向硬件表明，给定内存位置中的数据可能在近期被访问，并可能在一个或多个缓存中分配数据副本。
+
+本章介绍一组基础 CMO ISA 扩展，它们专门对缓存块或与缓存块对应的内存位置进行操作；这些指令称为__缓存块操作__（CBO）指令。上述每类指令在本规范中均对应一个扩展：
+
+* extlink:zicbom[] 扩展定义了一组缓存块管理指令：insn:cbo.inval[]、insn:cbo.clean[] 和 insn:cbo.flush[]；
+* extlink:zicboz[] 扩展定义了一条缓存块清零指令：insn:cbo.zero[]；
+* extlink:zicbop[] 扩展定义了一组缓存块预取指令：insn:prefetch.r[]、insn:prefetch.w[] 和 insn:prefetch.i[]。
+
+上述指令的执行行为还受本规范新增的 CSR 状态影响。
+
+本章其余部分提供 CMO 指令的一般背景信息，并介绍上述各 ISA 扩展。指令语义采用类 SAIL 语法表示。
+
+[NOTE]
+====
+术语 CMO 涵盖对缓存或缓存相关资源执行的所有操作。术语 CBO 表示仅对缓存块进行操作的 CMO 子集。首批 CMO 扩展仅定义 CBO。
+====
+
+[#background,reftext="Background"]
+==== 背景
+
+本章介绍所有 CMO 扩展共有的信息。
+
+[#memory-caches,reftext="Memory and Caches"]
+===== 内存与缓存
+
+__内存位置__是系统中由__物理地址__唯一标识的物理资源。__代理__是能够访问给定内存位置的逻辑块，例如 RISC-V 硬件线程、加速器、I/O 设备等。
+
+[NOTE]
+====
+给定代理未必能访问系统中的所有内存位置；两个不同的代理既可能都能访问同一组内存位置，也可能无法做到这一点。
+====
+
+__加载操作__（或__存储操作__）由代理执行，以使用（或修改）给定内存位置中的数据。加载和存储操作由对该内存位置的显式内存访问引发。此外，从内存进行的__读传输__会取出该内存位置中的数据，而向内存进行的__写传输__会更新该内存位置中的数据。
+
+__缓存__是一种缓冲数据副本的结构，用于降低平均内存延迟。代理与内存位置之间可分布任意数量的缓存，代理的加载和存储操作可由缓存而非内存位置来完成。
+
+[NOTE]
+====
+缓存使加载和存储操作与读传输和写传输解耦。例如，加载操作可能由缓存完成，而无须从内存执行读传输；存储操作也可能由缓存完成，但该缓存会先从内存执行读传输。
+====
+
+缓存将数据副本组织为__缓存块__，每个缓存块表示一段连续、__自然对齐的 2 的幂__（NAPOT）内存位置范围。任一底层内存位置所对应的物理地址均可标识缓存块。[#norm:cache_block_size]##缓存的容量与组织以及缓存块的大小均__因实现而异__，##[#norm:cache_block_discovery]##执行环境为软件提供获取系统中缓存和缓存块相关信息的途径。##[#norm:cache_block_size_uniform]##在首批 CMO 扩展中，整个系统的缓存块大小应统一。##
+
+[NOTE]
+====
+未来的 CMO 扩展可能会放宽缓存块大小统一的要求。
+====
+
+推测执行或硬件预取等实现技术可能导致给定缓存随时分配或解除分配缓存块副本，前提是按所支持访问类型的 PMA，相应物理地址可访问，并且按可缓存性 PMA，这些地址可缓存。分配缓存块副本会引起从另一个缓存或内存进行读传输；解除分配缓存块副本则可能向另一个缓存或内存进行写传输，具体取决于存储操作是否修改过该副本中的数据。更多细节见 <<#coherent-agents-caches>>。
+
+[[_cache_block_operations]]
+===== 缓存块操作
+
+CBO 指令会对该指令标识的缓存块执行一项或多项操作。通常，CBO 指令可标识一个或多个缓存块；但在首批 CMO 扩展中，CBO 指令仅标识单个缓存块。
+
+缓存块管理指令针对给定缓存中分配的给定缓存块副本，执行以下操作之一：
+
+* __失效操作__解除分配该缓存块副本；
+
+* 若存储操作已修改缓存块副本中的数据，__清理操作__会向另一个缓存或内存执行写传输；
+
+* __冲刷操作__以原子方式先执行清理操作，再执行失效操作。
+
+更多细节（包括给定缓存块管理指令实际执行的操作）见 extlink:zicbom[]。
+
+缓存块清零指令执行一组存储操作，将 0 写入缓存块对应的一组字节。除非另有规定，缓存块清零指令生成的存储操作具有与架构中其他存储指令相同的一般属性和行为。实现可通过单个存储操作原子地更新整组字节，也可不采用这种方式。更多细节见 extlink:zicboz[]。
+
+缓存块预取指令是一条 HINT，向硬件表明软件预计在近期执行特定类型的内存访问。更多细节见 extlink:zicbop[]。
+
+[#coherent-agents-caches,reftext="Coherent Agents and Caches"]
+==== 一致性代理与缓存
+
+对于给定内存位置，__一致性代理集合__由同时满足以下所有条件的代理组成：
+
+* 集合中所有代理发出的存储操作看起来均相互序列化；
+* 集合中所有代理发出的存储操作最终都会对集合中的所有其他代理可见；
+* 集合中某个代理的加载操作返回集合中某个代理的存储操作所写入的数据（或内存中的初始数据）。
+
+此类集合中的一致性代理应使用相同的物理地址和相同的物理内存属性访问给定内存位置；但是，若给定代理的一致性 PMA 表明给定内存位置不具有一致性，则对于该内存位置，该代理不应与任何其他代理同属一个一致性代理集合，而应作为唯一成员，单独构成一个一致性代理集合。
+
+若代理属于一致性代理集合，则称其与集合中的其他代理具有__一致性__。反之，若代理不属于该集合，则称其与集合中的代理具有__非一致性__。
+
+缓存使同一缓存块的多个副本可能同时存在于系统中。一种__因实现而异__的机制使这些副本相对于一致性代理集合中各代理的加载和存储操作保持一致。此外，若集合中的某个一致性代理执行指定该缓存块的 CBO 指令，则由此产生的操作应作用于一致性代理通过加载和存储操作能够访问的缓存中的所有副本。
+
+[NOTE]
+====
+CBO 指令产生的操作仅作用于如下缓存块副本：它们位于一致性代理集合所执行的显式内存访问能够访问的缓存中。这包括加载和存储操作只能间接访问的缓存（例如一致性指令缓存）中的缓存块副本。
+====
+
+受上述机制约束的一组缓存构成__一致性缓存集合__。假设所有操作均由一致性代理集合中的代理执行，则每个一致性缓存均具有以下行为：
+
+* 一致性缓存可分配和解除分配缓存块副本，并按 <<#memory-caches>> 所述执行读传输和写传输；
+
+* 若自最近一次对缓存块执行失效、清理或冲刷操作以来，存储操作已修改缓存块中的数据，则一致性缓存可向内存执行写传输；
+
+* 从存储操作修改缓存块中的数据开始，到对该缓存块执行下一次失效、清理或冲刷操作为止，至少有一个一致性缓存负责向内存执行写传输；此后，直到存储操作下一次修改缓存块中的数据，任何一致性缓存均不负责（也不得）向内存执行写传输；
+
+* 若自最近一次对缓存块执行失效、清理或冲刷操作以来，存储操作已修改缓存块中的数据，且下一次清理或冲刷操作要求向内存执行写传输，则一致性缓存应向内存执行写传输。
+
+[NOTE]
+====
+上述限制可确保，通过从内存读传输获取且未经存储操作修改的缓存块“干净”副本，此后不会覆盖内存中由非一致性代理向内存执行写传输而更新的缓存块副本。
+====
+
+非一致性代理可发起缓存块操作，该操作作用于一致性代理集合所访问的一致性缓存集合。执行此类操作的机制__因实现而异__。
+
+[[_memory_ordering]]
+===== 内存排序
+
+[[_preserved_program_order]]
+====== 保留程序顺序
+
+__保留程序顺序__（PPO）规则由 RVWMO 内存排序模型定义。下文描述 CMO 指令产生的操作如何纳入这些规则。
+
+对于缓存块管理指令，所产生的使无效、清理和冲刷操作在 PPO 规则中按存储操作处理，但还需遵守一条额外的地址重叠规则。具体而言，[#norm:ppo_overlap_1]##若 _a_ 在程序顺序中先于 _b_，则满足以下条件时，_a_ 在全局内存顺序中先于 _b_：##
+
+* [#norm:ppo_overlap_2]##_a_ 为使无效、清理或冲刷操作，_b_ 为加载操作，且 _a_ 和 _b_ 访问重叠的内存地址##
+
+[NOTE]
+====
+__上述规则确保，对于访问重叠地址的使无效、清理或冲刷操作，程序顺序中位于其后的加载操作在全局内存顺序中绝不会排在它之前。__
+====
+
+此外，在确定 insn:fence[] 指令的前驱集和后继集时，使无效、清理和冲刷操作会归为 W 或 O（具体取决于相应物理地址的物理内存属性）。其他用于对存储操作排序的指令（例如 insn:fence.i[] 和 insn:sfence.vma[]）__不__会对这些操作排序。
+
+对于缓存块清零指令，产生的存储操作在 PPO 规则中按存储操作处理，其他对存储操作排序的指令也会对其排序。
+
+最后，对于缓存块预取指令，PPO 规则__不__对其产生的操作排序，任何其他排序指令也不对这些操作排序。
+
+[[_load_values]]
+====== 加载值
+
+使无效操作可能改变加载操作能返回的值集合。具体而言，加载值公理增加了以下条件：
+
+* 若使无效操作 _i_ 先于加载操作 _r_，且作用于由 _r_ 返回的字节 _x_，并且无论在程序顺序还是全局内存顺序中，_i_ 和 _r_ 之间都没有对 _x_ 的存储操作，则 _r_ 可为 _x_ 返回以下任一值：
+
+. [#norm:invalidate_load_val_no_preceding_cmo]##若全局内存顺序中不存在先于 _i_ 的对 _x_ 的清理或冲刷操作，则返回 _x_ 的初始值，或任意先于 _i_ 的对 _x_ 的存储操作所写入的值##
+
+. [#norm:invalidate_load_val_no_store_before_cmo]##若对 _x_ 的清理或冲刷操作在全局内存顺序中先于 _i_，且全局内存顺序中不存在先于该操作的对 _x_ 的存储操作，则返回 _x_ 的初始值，或任意先于 _i_ 的对 _x_ 的存储操作所写入的值##
+
+. [#norm:invalidate_load_val_store_before_cmo]##若全局内存顺序中，某个对 _x_ 的存储操作先于对 _x_ 的清理或冲刷操作，且后者先于 _i_，则返回以下任一值：对 _x_ 的最近一次存储操作所写入的值，该存储操作先于对 _x_ 的最近一次清理或冲刷操作；或任意对 _x_ 的存储操作所写入的值，该存储操作既先于 _i_，又后于在 _i_ 之前对 _x_ 进行的最近一次清理或冲刷操作##
+
+. [#norm:invalidate_load_val_noncoherent_store]##无论上述条件如何，均可返回非一致性代理对 _x_ 执行的任意存储操作所写入的值##
+
+[NOTE]
+====
+前 3 个列项描述在全局内存顺序中相对于清理或冲刷操作的不同位置处，可能出现的加载值。最后一个列项意味着，非一致性代理可能随时产生加载值。
+====
+
+[[_traps]]
+===== 陷阱
+
+执行某些 CMO 指令时，可能因 <<#csr_state>> 一节所述的 CSR 状态或地址转换与保护机制而发生陷入。以下各节描述 CMO 指令的陷入行为。
+
+[[_illegal_instruction_and_virtual_instruction_exceptions]]
+====== 非法指令异常和虚拟指令异常
+
+缓存块管理指令和缓存块清零指令可能引发非法指令异常或虚拟指令异常，具体取决于当前特权模式和 <<#csr_state>> 一节所述的 CMO 控制寄存器状态。
+
+缓存块预取指令既不引发非法指令异常，也不引发虚拟指令异常。
+
+[[_page_fault_guest_page_fault_and_access_fault_exceptions]]
+====== 页错误、客户机页错误和访问错误异常
+
+与加载和存储指令类似，CMO 指令是计算有效地址的显式访存指令。有效地址最终根据特权模式和所使能的地址转换机制转换为物理地址，并且 CMO 扩展对给定缓存块内的物理地址施加以下约束：
+
+* [#norm:pmp_same]##缓存块内__所有__物理地址的 PMP 访问控制位均应相同；若 PMP 访问控制位授予写权限，则还应授予读权限##
+
+* [#norm:pma_same]##缓存块内__所有__物理地址的 PMA 均应相同；若所支持的访问类型 PMA 授予写权限，则还应授予读权限##
+
+[#norm:cbo_rsv]##若不满足上述约束，CBO 指令的行为未作规定。##
+
+[NOTE]
+====
+本规范假定，上述约束对于主存区域通常都能满足，对于某些 I/O 区域也可能满足。
+====
+
+[NOTE]
+====
+CMO 指令的访问大小等于缓存块的大小，但在某些情况下，该访问可分解为多个内存操作。每个内存操作都独立进行 PMP 检查。例如，一条跨越两个 32 字节 PMP 区域的 64 字节 insn:cbo.zero[] 指令，若分解为两个 32 字节内存操作（且两个区域中的 PMP 访问控制位相同），则会成功执行；但若作为单个 64 字节内存操作执行，则会引发访问错误。
+====
+
+ext:zicboz[] 扩展针对缓存块清零指令额外引入了一种受支持访问类型 PMA。主存区域应支持缓存块清零指令发起的访问；但是，I/O 区域可规定是否支持此类访问。
+
+[#norm:cbm_access]##只要加载指令或存储指令可访问相应的物理地址，缓存块管理指令就可访问指定的缓存块。##若加载指令和存储指令均不可访问这些物理地址，但取指可访问这些物理地址，则缓存块管理指令是否可访问该缓存块未作规定。[#norm:cbm_unperm_fault]##若不允许访问该缓存块，当地址转换不允许任何访问时，缓存块管理指令会引发存储页错误异常或存储客户机页错误异常；否则会引发存储访问错误异常。##[#norm:cbm_unperm_translate]##在地址转换期间，该指令还会检查访问位，并可按要求引发异常或将该位置位。##
+
+[NOTE]
+====
+缓存块管理指令与取指之间的交互将在未来的扩展中规定。
+
+由于此处未提及脏位，可推知缓存块管理指令不检查脏位，既不引发异常，也不将该位置位。
+====
+
+[#norm:cbz_access]##只要存储指令可访问相应的物理地址，且 PMA 表明缓存块清零指令属于受支持的访问类型，缓存块清零指令就可访问指定的缓存块。##[#norm:cbz_unperm_fault]##若不允许访问该缓存块，当地址转换不允许写访问时，缓存块清零指令会引发存储页错误异常或存储客户机页错误异常；否则会引发存储访问错误异常。##[#norm:cbz_unperm_translate]##在地址转换期间，该指令还会检查访问位和脏位，并可按要求引发异常或将这些位置位。##
+
+[#norm:cbp_access]##只要加载指令、存储指令或取指可访问相应的物理地址，缓存块预取指令就可访问指定的缓存块。##[#norm:cbp_unperm_noexcep]##若不允许访问该缓存块，缓存块预取指令不会引发任何异常，且不应访问任何缓存或内存。##[#norm:cbp_unperm_translate]##在地址转换期间，该指令__不__检查访问位和脏位，既不引发异常，也不将这些位置位。##
+
+[#norm:fault_excep_csr]##当因页错误、客户机页错误或访问错误异常而陷入时，会将出错的有效地址（即 _rs1_ 的值）写入相关的 *tval CSR。##
+
+[NOTE]
+====
+与加载或存储指令一样，CMO 指令是否可访问某个缓存块，可能取决于 csr:mstatus[] 中的 csr::[mprv]、csr::[mpv] 和 csr::[mpp] 位，以及 csr:mstatus[]、csr:sstatus[] 和 csr:vsstatus[] 中的 csr::[sum] 和 csr::[mxr] 位。
+
+本规范预期实现会像处理存储/AMO 指令一样处理缓存块管理指令，因此，无论需要何种权限，这些指令都适合使用存储/AMO 异常。
+====
+
+[[_address_misaligned_exceptions]]
+====== 地址非对齐异常
+
+[[norm:no_addr_misaligned_excep]]
+CMO 指令__不__会引发地址非对齐异常。
+
+[[_breakpoint_exceptions_and_debug_mode_entry]]
+====== 断点异常与进入调试模式
+
+除非调试架构规范另有定义，否则触发器模块针对 CMO 指令的行为未作规定。
+
+[NOTE]
+====
+对于 ext:zicbom[]、ext:zicboz[] 和 ext:zicbop[] 扩展，本规范建议采用以下通用的触发器模块行为：
+
+* 建议支持类型 6 地址匹配触发器，即 csr:tdata1[type]=6 且 csr:mcontrol6[select]=0
+
+* 建议不支持类型 2 地址/数据匹配触发器，即 csr:tdata1[type]=2
+
+* 内存访问的大小等于所访问缓存块的大小，比较值根据与包含有效地址的缓存块相对应的 NAPOT 内存区域地址确定
+
+* 除非为 csr:mcontrol6[size] 字段添加缓存块编码，否则地址触发器建议仅在 csr:mcontrol6[size]=0 时匹配 CBO 指令发起的内存访问
+
+若实现 ext:zicbom[] 扩展，本规范建议采用以下附加的触发器模块行为：
+
+* 建议将地址匹配触发器的实现设为可选
+
+* 建议不支持类型 6 数据匹配触发器，即 csr:tdata1[type]=6 且 csr:mcontrol6[select]=1
+
+* 内存访问视为存储操作，即仅当 csr:mcontrol6[store]=1 时地址触发器才匹配
+
+若实现 ext:zicboz[] 扩展，本规范建议采用以下附加的触发器模块行为：
+
+* 建议将地址匹配触发器的实现设为必选
+
+* 建议支持类型 6 数据匹配触发器，即 csr:tdata1[type]=6 且 csr:mcontrol6[select]=1，同时建议将实现这些触发器设为可选
+
+* 内存访问视为存储操作，即仅当 csr:mcontrol6[store]=1 时地址触发器才匹配
+
+若实现 ext:zicbop[] 扩展，本规范建议采用以下附加的触发器模块行为：
+
+* 建议将地址匹配触发器的实现设为可选
+
+* 建议不支持类型 6 数据匹配触发器，即 csr:tdata1[type]=6 且 csr:mcontrol6[select]=1
+
+* 内存访问可视为加载或存储，具体取决于实现；也就是说，当 csr:mcontrol6[load]=1 或 csr:mcontrol6[store]=1 时，地址触发器是否匹配这些指令__因实现而异__
+
+本规范还建议在调试架构规范 1.0 版中定义触发器模块针对 ext:zicboz[] 扩展的行为。预计触发器模块针对 ext:zicbom[] 和 ext:zicbop[] 扩展的行为将在未来的扩展中定义。
+====
+
+[[_hypervisor_extension]]
+====== 虚拟机监控器扩展
+
+缓存块管理指令或缓存块清零指令发生陷入时，写入 csr:mtinst[] 或 csr:htinst[] 的标准转换在 <<tinst-vals>> 中定义。
+
+[[_effects_on_constrained_lrsc_loops]]
+===== 对受限 LR/SC 循环的影响
+
+在 ext:Zalrsc[] 扩展定义的事件列表中新增以下事件，该列表中的事件用于满足受限 LR/SC 循环提供的最终性保证：
+
+* 其他某个硬件线程对 _H_ 的受限 LR/SC 循环中 LR 指令的保留集执行缓存块管理指令或缓存块清零指令。
+
+[NOTE]
+====
+添加上述事件是为了适应无法区分因存储操作产生的使无效和因缓存块管理操作产生的使无效的缓存一致性协议。
+
+除上述事件外，CMO 指令既不改变受限 LR/SC 循环的属性，也不修改其提供的最终性保证。例如，执行 CMO 指令可能导致任意硬件线程上的受限 LR/SC 循环周期性失败，也可能导致同一硬件线程上的非受限 LR/SC 序列始终失败。此外，执行缓存块预取指令不会影响任何硬件线程上执行的受限 LR/SC 循环所提供的最终性保证。
+====
+
+[[_software_discovery]]
+===== 软件发现
+
+初始 CMO 扩展集要求软件发现以下信息：
+
+* 管理指令和预取指令的缓存块大小
+* 清零指令的缓存块大小
+* 各特权级对 csr::[cbie] 的支持情况
+
+发现机制中还可规定其他通用缓存特性。
+
+[#csr_state,reftext="Control and Status Register State"]
+==== CMO 指令的 CSR 控制
+
+csr:envcfg[] 寄存器根据当前特权模式和相应 CSR 的状态控制 CBO 指令的执行，详情如下。
+
+[[norm:cbo-inval]]
+insn:cbo.inval[] 指令会执行，还是会引发非法指令异常或虚拟指令异常，取决于 csr:envcfg[cbie] 字段的状态：
+
+[source,sail,subs="attributes+"]
+--
+
+// illegal-instruction exceptions
+if (((priv_mode != M) && (menvcfg.CBIE == 00)) ||
+    ((priv_mode == U) && (S-mode supported) && (senvcfg.CBIE == 00)))
+{
+  <raise illegal-instruction exception>
+}
+// virtual-instruction exceptions
+else if (((priv_mode == VS) && (henvcfg.CBIE == 00)) ||
+         ((priv_mode == VU) && ((henvcfg.CBIE == 00) || (senvcfg.CBIE == 00))))
+{
+  <raise virtual-instruction exception>
+}
+// execute instruction
+else
+{
+  if (((priv_mode != M) && (menvcfg.CBIE == 01)) ||
+      ((priv_mode == U) && (S-mode supported) && (senvcfg.CBIE == 01)) ||
+      ((priv_mode == VS) && (henvcfg.CBIE == 01)) ||
+      ((priv_mode == VU) && ((henvcfg.CBIE == 01) || (senvcfg.CBIE == 01))))
+  {
+    <execute CBO.INVAL and perform flush operation>
+  }
+  else
+  {
+    <execute CBO.INVAL and perform invalidate operation>
+  }
+}
+
+
+--
+
+[NOTE]
+====
+在已修改的缓存块更新内存之前，若将 CSR 编程为执行使无效操作，insn:cbo.inval[] 指令可能会暴露内存中的陈旧数据值。如果较低特权级软件执行使无效操作并访问内存中的敏感信息，这种行为可能造成安全漏洞。
+
+为避免此类漏洞，较高特权级软件必须先对该缓存块执行清理或冲刷操作，再允许较低特权级软件对该块执行使无效操作。或者，较高特权级软件可对 CSR 进行编程，使 insn:cbo.inval[] 在较低特权级下要么发生陷入，要么执行冲刷操作。
+====
+
+[[norm:cbo-clean_cbo-flush]]
+insn:cbo.clean[] 或 insn:cbo.flush[] 指令会执行，还是会引发非法指令异常或虚拟指令异常，取决于 csr:envcfg[cbcfe] 位的状态：
+
+[source,sail,subs="attributes+"]
+--
+
+// illegal-instruction exceptions
+if (((priv_mode != M) && !menvcfg.CBCFE) ||
+    ((priv_mode == U) && (S-mode supported) && !senvcfg.CBCFE))
+{
+  <raise illegal-instruction exception>
+}
+// virtual-instruction exceptions
+else if (((priv_mode == VS) && !henvcfg.CBCFE) ||
+         ((priv_mode == VU) && !(henvcfg.CBCFE && senvcfg.CBCFE)))
+{
+  <raise virtual-instruction exception>
+}
+// execute instruction
+else
+{
+  <execute CBO.CLEAN or CBO.FLUSH>
+}
+
+--
+
+[[norm:cbo-zero_basedon_xenvcfg_cbze]]
+最后，insn:cbo.zero[] 指令会执行，还是会引发非法指令异常或虚拟指令异常，取决于 csr:envcfg[cbze] 位的状态：
+
+[source,sail,subs="attributes+"]
+--
+
+// illegal-instruction exceptions
+if (((priv_mode != M) && !menvcfg.CBZE) ||
+    ((priv_mode == U) && (S-mode supported) && !senvcfg.CBZE))
+{
+  <raise illegal-instruction exception>
+}
+// virtual-instruction exceptions
+else if (((priv_mode == VS) && !henvcfg.CBZE) ||
+         ((priv_mode == VU) && !(henvcfg.CBZE && senvcfg.CBZE)))
+{
+  <raise virtual-instruction exception>
+}
+// execute instruction
+else
+{
+  <execute CBO.ZERO>
+}
+
+--
+
+[[norm:cbxe_unaffected]]
+每个 csr:envcfg[] 寄存器中的 csr::[cbie]/csr::[cbcfe]/csr::[cbze] 字段，不影响其他 csr:envcfg[] 寄存器中同名字段的读写行为。
+
+每个 csr:envcfg[] 寄存器均为 WARL；但软件宜通过执行环境发现机制确定合法值。
+
+[[ext:zicbom]]
+==== 用于缓存块管理的 ext:zicbom[] 扩展
+
+缓存块管理指令使一组一致性代理上运行的软件能够通过执行以下操作之一，与一组非一致性代理通信：
+
+* 使无效操作在两个集合共有的某个点上，使非一致性代理集合执行存储操作所产生的数据对一致性代理集合可见，其实现方式是解除分配一致性缓存集合中截至该点的一个缓存块的所有副本
+
+* 清理操作通过将缓存块的一个副本写传输至两个集合共有的某个点，使一致性代理集合执行存储操作所产生的数据在该点对非一致性代理集合可见；前提是自上一次对该缓存块执行使无效、清理或冲刷操作以来，某个一致性代理执行了修改该缓存块中数据的存储操作
+
+* 冲刷操作以原子方式先执行清理操作，再执行使无效操作
+
+在 ext:zicbom[] 扩展中，这些指令的作用延伸至系统中__所有__代理共有的点。换言之，使无效操作确保所有非一致性代理的存储操作对一致性代理集合中的代理可见，而清理操作确保一致性代理的存储操作对所有非一致性代理可见。
+
+[NOTE]
+====
+ext:zicbom[] 扩展并不禁止存在超出上述架构定义范围的代理；但是，对于这些代理，软件不能依赖已定义的缓存操作来达到预期效果。
+
+未来的扩展可为优化性能而定义不同的代理集合。
+====
+
+这些指令作用于有效地址由 _rs1_ 指定的缓存块。相应的地址转换机制将有效地址转换为对应的物理地址。
+
+ext:zicbom[] 扩展由以下指令组成：
+
+[[norm:Zicbom_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+|{check}
+|{check}
+|insn:cbo.clean[base]
+|<<#insns-cbo_clean>>
+
+|{check}
+|{check}
+|insn:cbo.flush[base]
+|<<#insns-cbo_flush>>
+
+|{check}
+|{check}
+|insn:cbo.inval[base]
+|<<#insns-cbo_inval>>
+
+|===
+
+[NOTE]
+====
+缓存块管理指令忽略可缓存性属性，无论 PMA 的可缓存属性如何，也无论基于页的内存类型（PBMT）是否将其从可缓存降级为不可缓存，都会对缓存块执行操作。
+====
+
+[[ext:zicboz]]
+==== 用于缓存块清零的 ext:zicboz[] 扩展
+
+缓存块清零指令将零存储到与缓存块对应的字节集合中。实现可按任意顺序、以任意粒度和原子性更新这些字节，包括逐字节更新。
+
+[NOTE]
+====
+无论底层内存位置中的数据是否可缓存，缓存块清零指令都会存储零。此外，本规范不约束这些字节的写入方式。
+====
+
+[#norm:cbo-zero_specified_block]##这些指令作用于有效地址由 _rs1_ 指定的缓存块，或与该缓存块对应的内存位置。##相应的地址转换机制将有效地址转换为对应的物理地址。
+
+ext:zicboz[] 扩展由以下指令组成：
+
+[[norm:Zicboz_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+|{check}
+|{check}
+|insn:cbo.zero[base]
+|<<#insns-cbo_zero>>
+
+|===
+
+[[ext:zicbop]]
+==== 用于缓存块预取的 ext:zicbop[] 扩展
+
+缓存块预取指令是提供给硬件的 HINT，用于表明软件打算在不久的将来执行某种特定类型的内存访问。内存访问类型包括取指、数据读取（即加载）和数据写入（即存储）。
+
+[#norm:prefetch_operating_block]##这些指令作用于一个缓存块，其有效地址为 _rs1_ 中指定的基地址与 _imm[11:0]_ 中编码的符号扩展偏移量之和，其中 _imm[4:0]_ 应等于 `0b00000`。##相应的地址转换机制将有效地址转换为对应的物理地址。
+
+[NOTE]
+====
+缓存块预取指令编码为 rd 等于 `0b00000` 的 ORI 指令；但在计算有效地址时，该字段也像存储指令中那样解释为 imm[4:0]。
+====
+
+Zicbop 扩展由以下指令组成：
+
+[[norm:Zicbop_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+|{check}
+|{check}
+|insn:prefetch.i[offset(base)]
+|<<#insns-prefetch_i>>
+
+|{check}
+|{check}
+|insn:prefetch.r[offset(base)]
+|<<#insns-prefetch_r>>
+
+|{check}
+|{check}
+|insn:prefetch.w[offset(base)]
+|<<#insns-prefetch_w>>
+
+|===
+
+[#insns,reftext="Instructions"]
+==== 指令
+
+[#insns-cbo_clean,reftext="Cache Block Clean"]
+===== insn:cbo.clean[]
+
+Synopsis::
+Perform a clean operation on a cache block
+
+Mnemonic::
+insn:cbo.clean[offset(base)]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+ { bits: 7,  name: 0xF,   attr: ['MISC-MEM'] },
+ { bits: 5,  name: 0x0 },
+ { bits: 3,  name: 0x2,   attr: ['CBO'] },
+ { bits: 5,  name: 'rs1', attr: ['base'] },
+ { bits: 12, name: 0x001, attr: ['CBO.CLEAN'] },
+]}
+....
+
+Description::
+
+[#norm:cbo-clean_op]#A insn:cbo.clean[] instruction performs a clean operation on the cache block
+that contains the address specified in _rs1_.# On faults, the faulting virtual address
+is considered to be the value in _rs1_, rather than the base address of the cache
+block. The instruction operates on the set of coherent caches accessed by the
+agent executing the instruction.
+
+[NOTE]
+====
+执行 insn:cbo.clean[] 指令时，实现可改为执行冲刷操作，因为该操作的结果与先执行清理操作、紧接着解除分配该缓存块在一致性缓存集合中的所有已缓存副本的操作序列无法区分。
+====
+
+[#insns-cbo_flush,reftext="Cache Block Flush"]
+===== insn:cbo.flush[]
+
+Synopsis::
+Perform a flush operation on a cache block
+
+Mnemonic::
+insn:cbo.flush[offset(base)]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+ { bits: 7,  name: 0xF,   attr: ['MISC-MEM'] },
+ { bits: 5,  name: 0x0 },
+ { bits: 3,  name: 0x2,   attr: ['CBO'] },
+ { bits: 5,  name: 'rs1', attr: ['base'] },
+ { bits: 12, name: 0x002, attr: ['CBO.FLUSH'] },
+]}
+....
+
+Description::
+
+[#norm:cbo-flush_op]#A insn:cbo.flush[] instruction performs a flush operation on the cache block
+that contains the address specified in _rs1_.# [#norm:cbo-flush_unaligned]#It is not required that _rs1_ is
+aligned to the size of a cache block.# On faults, the faulting virtual address
+is considered to be the value in rs1, rather than the base address of the cache
+block. The instruction operates on the set of coherent caches accessed by the
+agent executing the instruction.
+
+汇编 _offset_ 操作数可省略。若未省略，则任何计算该偏移量的表达式都应求值为零。
+
+[#insns-cbo_inval,reftext="Cache Block Invalidate"]
+===== insn:cbo.inval[]
+
+Synopsis::
+Perform an invalidate operation on a cache block
+
+Mnemonic::
+insn:cbo.inval[offset(base)]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+ { bits: 7,  name: 0xF,   attr: ['MISC-MEM'] },
+ { bits: 5,  name: 0x0 },
+ { bits: 3,  name: 0x2,   attr: ['CBO'] },
+ { bits: 5,  name: 'rs1', attr: ['base'] },
+ { bits: 12, name: 0x000, attr: ['CBO.INVAL'] },
+]}
+....
+
+Description::
+
+[#norm:cbo-inval_op]#A insn:cbo.inval[] instruction performs an invalidate operation on the cache block
+that contains the address specified in _rs1_.# [#norm:cbo-inval_unaligned]#It is not required that _rs1_ is
+aligned to the size of a cache block.# On faults, the faulting virtual address
+is considered to be the value in rs1, rather than the base address of the cache
+block. The instruction operates on the set of coherent caches accessed by the
+agent executing the instruction.
+
+根据 CSR 的编程设置，该指令可执行冲刷操作，而不是使无效操作。
+
+汇编 _offset_ 操作数可省略。若未省略，则任何计算该偏移量的表达式都应求值为零。
+
+[NOTE]
+====
+执行 insn:cbo.inval[] 指令时，实现可改为执行冲刷操作，因为该操作的结果与先向内存执行写传输、紧接着执行使无效操作的操作序列无法区分。
+====
+
+[#insns-cbo_zero,reftext="Cache Block Zero"]
+===== insn:cbo.zero[]
+
+Synopsis::
+Store zeros to the full set of bytes corresponding to a cache block
+
+Mnemonic::
+insn:cbo.zero[offset(base)]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+ { bits: 7,  name: 0xF,   attr: ['MISC-MEM'] },
+ { bits: 5,  name: 0x0 },
+ { bits: 3,  name: 0x2,   attr: ['CBO'] },
+ { bits: 5,  name: 'rs1', attr: ['base'] },
+ { bits: 12, name: 0x004, attr: ['CBO.ZERO'] },
+]}
+....
+
+Description::
+
+[#norm:cbo-zero_op]#A insn:cbo.zero[] instruction performs stores of zeros to the full set of bytes
+corresponding to the cache block that contains the address specified in _rs1_.#
+[#norm:cbo-zero_unaligned]#It is not required that _rs1_ is aligned to the size of a cache block.# On
+faults, the faulting virtual address is considered to be the value in rs1,
+rather than the base address of the cache block. An implementation may or
+may not update the entire set of bytes atomically.
+
+汇编 _offset_ 操作数可省略。若未省略，则任何计算该偏移量的表达式都应求值为零。
+
+[#insns-prefetch_i,reftext="Cache Block Prefetch for Instruction Fetch"]
+===== insn:prefetch.i[]
+
+Synopsis::
+Provide a HINT to hardware that a cache block is likely to be accessed by an
+instruction fetch in the near future
+
+Mnemonic::
+insn:prefetch.i[offset(base)]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+ { bits: 7,  name: 0x13,        attr: ['OP-IMM'] },
+ { bits: 5,  name: 0x0,         attr: ['offset[4:0]'] },
+ { bits: 3,  name: 0x6,         attr: ['ORI'] },
+ { bits: 5,  name: 'rs1',       attr: ['base'] },
+ { bits: 5,  name: 0x0,         attr: ['PREFETCH.I'] },
+ { bits: 7, name: 'imm[11:5]',  attr: ['offset[11:5]'] },
+]}
+....
+
+说明::
+
+[[norm:prefetch-i_op]]
+insn:prefetch.i[] 指令向硬件表明，不久的将来很可能会在取指时访问某个缓存块。该缓存块的有效地址为 _rs1_ 中指定的基地址与 _imm[11:0]_ 中编码的符号扩展偏移量之和，其中 _imm[4:0]_ 等于 `0b00000`。
+
+[NOTE]
+====
+实现可选择将缓存块的副本缓存到取指所访问的缓存中，以降低内存访问延迟，但实现不必如此。
+====
+
+[#insns-prefetch_r,reftext="Cache Block Prefetch for Data Read"]
+===== insn:prefetch.r[]
+
+Synopsis::
+Provide a HINT to hardware that a cache block is likely to be accessed by a data
+read in the near future
+
+Mnemonic::
+insn:prefetch.r[offset(base)]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+ { bits: 7,  name: 0x13,        attr: ['OP-IMM'] },
+ { bits: 5,  name: 0x0,         attr: ['offset[4:0]'] },
+ { bits: 3,  name: 0x6,         attr: ['ORI'] },
+ { bits: 5,  name: 'rs1',       attr: ['base'] },
+ { bits: 5,  name: 0x1,         attr: ['PREFETCH.R'] },
+ { bits: 7, name: 'imm[11:5]',  attr: ['offset[11:5]'] },
+]}
+....
+
+说明::
+
+[[norm:prefetch-r_op]]
+insn:prefetch.r[] 指令向硬件表明，不久的将来很可能会在数据读取（即加载）时访问某个缓存块。该缓存块的有效地址为 _rs1_ 中指定的基地址与 _imm[11:0]_ 中编码的符号扩展偏移量之和，其中 _imm[4:0]_ 等于 `0b00000`。
+
+[NOTE]
+====
+实现可选择将缓存块的副本缓存到数据读取所访问的缓存中，以降低内存访问延迟，但实现不必如此。
+====
+
+[#insns-prefetch_w,reftext="Cache Block Prefetch for Data Write"]
+===== insn:prefetch.w[]
+
+Synopsis::
+Provide a HINT to hardware that a cache block is likely to be accessed by a data
+write in the near future
+
+Mnemonic::
+insn:prefetch.w[offset(base)]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+ { bits: 7,  name: 0x13,        attr: ['OP-IMM'] },
+ { bits: 5,  name: 0x0,         attr: ['offset[4:0]'] },
+ { bits: 3,  name: 0x6,         attr: ['ORI'] },
+ { bits: 5,  name: 'rs1',       attr: ['base'] },
+ { bits: 5,  name: 0x3,         attr: ['PREFETCH.W'] },
+ { bits: 7, name: 'imm[11:5]',  attr: ['offset[11:5]'] },
+]}
+....
+
+说明::
+
+[[norm:prefetch-w_op]]
+insn:prefetch.w[] 指令向硬件表明，不久的将来很可能会在数据写入（即存储）时访问某个缓存块。该缓存块的有效地址为 _rs1_ 中指定的基地址与 _imm[11:0]_ 中编码的符号扩展偏移量之和，其中 _imm[4:0]_ 等于 `0b00000`。
+
+[NOTE]
+====
+实现可选择将缓存块的副本缓存到数据写入所访问的缓存中，以降低内存访问延迟，但实现不必如此。
+====

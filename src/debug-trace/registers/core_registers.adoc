@@ -1,0 +1,371 @@
+// Frozen from the RISC-V Debug Specification v1.0 (Ratified, 2025-02-21),
+// generated from xml/core_registers.xml in riscv/riscv-debug-spec. Do not regenerate;
+// edit this file directly if an erratum requires a change.
+[#norm:Sdext_csr_mode]##这些寄存器只能在调试模式下访问。##
+[[norm:Sdext_csr_addr_tbl]]
+.核心调试寄存器
+[cols="1,6,2",options="header"]
+|===
+|地址 |名称 |章节
+|0x7b0 |调试控制与状态（{csr-dcsr}）| xref:csr-dcsr[]
+|0x7b1 |调试 PC（{csr-dpc}）| xref:csr-dpc[]
+|0x7b2 |调试暂存寄存器 0（{csr-dscratch0}）| xref:csr-dscratch0[]
+|0x7b3 |调试暂存寄存器 1（{csr-dscratch1}）| xref:csr-dscratch1[]
+|===
+[[csr-dcsr]]
+==== 调试控制与状态 (((dcsr))，地址为 0x7b0)
+
+[[norm:dcsr_debugger_writable_only]]
+进入调试模式时，{dcsr-v} 和 {dcsr-prv} 更新为硬件线程先前所处的特权级别，{dcsr-cause} 更新为进入调试模式的原因。除这些字段和 {dcsr-nmip} 外，{csr-dcsr} 的其他字段只能由外部调试器写入。
+
+<<tab:dcsrcausepriority>> 列出了进入调试模式各种原因的优先级。实现宜采用表中所示的优先级。为兼容本规范的旧版本，只要满足以下条件，resethaltreq 和 haltreq 的优先级位置可与表中所示不同：
+
+. resethaltreq 的优先级高于 haltreq
+. 保持其他原因的相对顺序
+
+[[tab:dcsrcausepriority]]
+.进入调试模式原因的优先级，按从高到低排列
+[%autowidth,align="center",float="center",cols="^,^",options="header"]
+|===
+| {dcsr-cause} 编码 | 原因
+| 7（{dcsr-extcause}=0） | 严重错误
+| 5 | resethaltreq
+| 6 | 暂停组
+| 3 | haltreq
+| 2 | 触发器（详细优先级见 <<norm:Sdtrig_priority_tbl>>）
+| 1 | ebreak
+| 4 | 单步执行
+|===
+
+[NOTE]
+====
+请注意，在命中触发器的指令之后触发的 mcontrol/mcontrol6 触发器，被视为下一条指令的高优先级原因。因此，设置在 `ebreak` 指令上且 timing=after 的执行触发器，其优先级低于 `ebreak` 本身，因为该触发器将在 `ebreak` 指令之后触发。同理，若通过 icount 和 {dcsr-step} 同时对一条指令进行单步执行，则 {dcsr-step} 优先。触发器相对于 `ebreak` 指令的优先级见 <<norm:Sdtrig_priority_tbl>>。
+
+多数多硬件线程实现可能会将 {dcsr-stoptime} 硬连线为 0，因为实现可能很复杂，而收益很小。
+====
+
+[#norm:dcsr_acc]##此 CSR 可读写。##
+
+[[norm:dcsr_enc_img]]
+--
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 32)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "28" "27" "26" "" "" "" "24" "23" "" "" "" "20" "" "19" "" "" "18" "" "" "17" "" "" "16" "" "" "15" "" "14"]})
+(draw-box (text "debugver" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 1})
+(draw-box (text "extcause" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "cetrig" {:font-size 20}) {:span 3})
+(draw-box (text "pelp" {:font-size 20}) {:span 3})
+(draw-box (text "ebreakvs" {:font-size 20}) {:span 3})
+(draw-box (text "ebreakvu" {:font-size 20}) {:span 3})
+(draw-box (text "ebreakm" {:font-size 20}) {:span 3})
+(draw-box (text "0" {:font-size 20}) {:span 1})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+----
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 33)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "13" "" "" "12" "" "" "11" "" "" "10" "" "" "9" "" "8" "" "" "" "6" "5" "" "4" "" "" "3" "" "" "2" "" "1" "" "0"]})
+(draw-box (text "ebreaks" {:font-size 20}) {:span 3})
+(draw-box (text "ebreaku" {:font-size 20}) {:span 3})
+(draw-box (text "stepie" {:font-size 20}) {:span 3})
+(draw-box (text "stopcount" {:font-size 20}) {:span 3})
+(draw-box (text "stoptime" {:font-size 20}) {:span 3})
+(draw-box (text "cause" {:font-size 20}) {:span 5})
+(draw-box (text "v" {:font-size 20}) {:span 1})
+(draw-box (text "mprven" {:font-size 20}) {:span 3})
+(draw-box (text "nmip" {:font-size 20}) {:span 3})
+(draw-box (text "step" {:font-size 20}) {:span 3})
+(draw-box (text "prv" {:font-size 20}) {:span 3})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "2" {:span 3 :borders {}})
+----
+--
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[dcsr-debugver]][[norm:dcsr_debugver_acc]] `((debugver))`
+a|
+
+[#norm:dcsr_debugver_none]##0（无）：不提供调试支持。##
+
+[#norm:dcsr_debugver_1-0]##4（1.0）：提供本文档所述的调试支持。##
+
+[#norm:dcsr_debugver_custom]##15（自定义）：提供调试支持，但不符合本规范的任何现有版本。##
+a|*R*
+a|预置
+|[[dcsr-extcause]][[norm:dcsr_extcause_acc_rst]] `((extcause))`
+a|[#norm:dcsr_extcause_op]##当 {dcsr-cause} 为 7 时，此可选字段包含比“其他”更具体的暂停原因值；否则为 0。##
+
+[#norm:dcsr_extcause_critical_error]##0（严重错误）：硬件线程进入 ((Smdbltrp)) 扩展定义的严重错误状态。##
+
+[#norm:dcsr_extcause_rsv]##其余所有值均预留给本规范的未来版本或其他 RISC-V 扩展使用。##
+a|*R*
+a|0
+|[[dcsr-cetrig]][[norm:dcsr_cetrig_acc_rst]] `((cetrig))`
+a|[#norm:dcsr_cetrig_exists]##该位属于 ((Smdbltrp))，仅在实现该扩展时存在。##
+
+[#norm:dcsr_cetrig_disabled]##0（禁用）：处于严重错误状态的硬件线程不进入调试模式，而是将发往平台的 critical-error 信号置有效。##
+
+[#norm:dcsr_cetrig_enabled]##1（使能）：处于严重错误状态的硬件线程进入调试模式，而不将发往平台的 critical-error 信号置有效。进入调试模式时，cause 字段设为 7，extcause 字段设为 0，表明严重错误触发了此次调试模式进入。##该原因在进入调试模式的所有原因中优先级最高。[#norm:dcsr_cetrig_resume]##因严重错误状态进入调试模式后恢复运行，会使硬件线程返回严重错误状态。##
+
+[NOTE]
+====
+{dcsr-cetrig} 为 1 时，若因严重错误进入调试模式后恢复运行，将因该严重错误立即重新进入调试模式。调试器可在将 {dcsr-cetrig} 设为 0 后恢复运行，以便执行平台为 critical-error 信号定义的动作。其他可采取的动作包括使用调试模块的复位控制发起硬件线程复位或平台复位。
+====
+a|*WARL*
+a|0
+|[[dcsr-pelp]][[norm:dcsr_pelp_acc_rst]] `((pelp))`
+a|[#norm:dcsr_pelp_exists]##该位属于 ((Zicfilp))，仅在实现该扩展时存在。##
+
+[#norm:dcsr_pelp_no_lp_expected]##0（NO_LP_EXPECTED）：不预期出现着陆垫指令。##
+
+[#norm:dcsr_pelp_lp_expected]##1（LP_EXPECTED）：预期出现着陆垫指令。##
+a|*WARL*
+a|0
+|[[dcsr-ebreakvs]][[norm:dcsr_ebreakvs_acc_rst]] `((ebreakvs))`
+a|
+
+[#norm:dcsr_ebreakvs_exception]##0（异常）：VS 模式下的 `ebreak` 指令按特权规范所述运行。##
+
+[#norm:dcsr_ebreakvs_debug_mode]##1（调试模式）：VS 模式下的 `ebreak` 指令进入调试模式。##
+
+[#norm:dcsr_ebreakvs_rdonly0_no_H]##若硬件线程不支持虚拟化模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[dcsr-ebreakvu]][[norm:dcsr_ebreakvu_acc_rst]] `((ebreakvu))`
+a|
+
+[#norm:dcsr_ebreakvu_exception]##0（异常）：VU 模式下的 `ebreak` 指令按特权规范所述运行。##
+
+[#norm:dcsr_ebreakvu_debug_mode]##1（调试模式）：VU 模式下的 `ebreak` 指令进入调试模式。##
+
+[#norm:dcsr_ebreakvu_rdonly0_no_H]##若硬件线程不支持虚拟化模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[dcsr-ebreakm]][[norm:dcsr_ebreakm_acc_rst]] `((ebreakm))`
+a|
+
+[#norm:dcsr_ebreakm_exception]##0（异常）：M 模式下的 `ebreak` 指令按特权规范所述运行。##
+
+[#norm:dcsr_ebreakm_debug_mode]##1（调试模式）：M 模式下的 `ebreak` 指令进入调试模式。##
+a|*R/W*
+a|0
+|[[dcsr-ebreaks]][[norm:dcsr_ebreaks_acc_rst]] `((ebreaks))`
+a|
+
+[#norm:dcsr_ebreaks_exception]##0（异常）：S 模式下的 `ebreak` 指令按特权规范所述运行。##
+
+[#norm:dcsr_ebreaks_debug_mode]##1（调试模式）：S 模式下的 `ebreak` 指令进入调试模式。##
+
+[#norm:dcsr_ebreaks_rdonly0_no_smode]##若硬件线程不支持 S 模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[dcsr-ebreaku]][[norm:dcsr_ebreaku_acc_rst]] `((ebreaku))`
+a|
+
+[#norm:dcsr_ebreaku_exception]##0（异常）：U 模式下的 `ebreak` 指令按特权规范所述运行。##
+
+[#norm:dcsr_ebreaku_debug_mode]##1（调试模式）：U 模式下的 `ebreak` 指令进入调试模式。##
+
+[#norm:dcsr_ebreaku_rdonly0_no_umode]##若硬件线程不支持 U 模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[dcsr-stepie]][[norm:dcsr_stepie_acc_rst]] `((stepie))`
+a|
+
+[#norm:dcsr_stepie_interrupts_disabled]##0（禁用中断）：设置 {dcsr-step} 后进行单步执行期间，禁用中断（包括 NMI）。##宜支持此值。
+
+[#norm:dcsr_stepie_interrupts_enabled]##1（使能中断）：设置 {dcsr-step} 后进行单步执行期间，使能中断（包括 NMI）。##
+
+[#norm:dcsr_stepie_maybe_rdonly0]##实现可将此位硬连线为 0。##此时，调试器可模拟中断行为。
+
+硬件线程运行期间，调试器不应更改此位的值。
+a|*WARL*
+a|0
+|[[dcsr-stopcount]][[norm:dcsr_stopcount_acc]] `((stopcount))`
+a|
+
+[#norm:dcsr_stopcount_normal]##0（正常）：计数器照常递增。##
+
+[#norm:dcsr_stopcount_freeze]##1（冻结）：处于调试模式时，或执行导致进入调试模式的 `ebreak` 指令时，不递增任何硬件线程本地计数器。这些计数器包括 `instret` CSR。## [#norm:dcsr_stopcount_cycle]##单硬件线程核心上的 `cycle` 宜停止，而多硬件线程核心上的 `cycle` 应持续递增。##
+
+[#norm:dcsr_stopcount_maybe_rdonly]##实现可将此位硬连线为 0 或 1。##
+a|*WARL*
+a|预置
+|[[dcsr-stoptime]][[norm:dcsr_stoptime_acc]] `((stoptime))`
+a|
+
+[#norm:dcsr_stoptime_normal]##0（正常）：`time` 继续反映 `mtime` 的值。##
+
+[#norm:dcsr_stoptime_freeze]##1（冻结）：`time` 冻结在进入调试模式时的值。离开调试模式后，`time` 将再次反映 `mtime` 的最新值。##
+
+[#norm:dcsr_stoptime_mtime_stop]##当所有硬件线程的 {dcsr-stoptime}=1 且均处于调试模式时，`mtime` 可停止递增。##
+
+[#norm:dcsr_stoptime_maybe_rdonly]##实现可将此位硬连线为 0 或 1。##
+a|*WARL*
+a|预置
+|[[dcsr-cause]][[norm:dcsr_cause_acc_rst]] `((cause))`
+a|[#norm:dcsr_cause_op]##说明进入调试模式的原因。##
+
+若单个周期内存在多个进入调试模式的原因，硬件宜将 {dcsr-cause} 设为优先级最高的原因。优先级见 <<tab:dcsrcausepriority>>。
+
+[#norm:dcsr_cause_ebreak]##1（ebreak）：执行了 `ebreak` 指令。##
+
+[#norm:dcsr_cause_trigger]##2（触发器）：触发器模块中的触发器以 action=1 触发。##
+
+[#norm:dcsr_cause_haltreq]##3（haltreq）：调试器通过 {dmcontrol-haltreq} 请求进入调试模式。##
+
+[#norm:dcsr_cause_step]##4（单步执行）：由于 {dcsr-step} 置位，硬件线程执行了单步。##
+
+[#norm:dcsr_cause_resethaltreq]##5（resethaltreq）：硬件线程因 {resethaltreq} 而在退出复位后直接暂停。此时也可报告 3。##
+
+[#norm:dcsr_cause_group]##6（暂停组）：硬件线程因属于暂停组而暂停。硬件线程也可针对此原因报告 3。##
+
+[#norm:dcsr_cause_other]##7（其他）：硬件线程因上述原因之外的原因而暂停。{dcsr-extcause} 可包含更具体的原因。##
+a|*R*
+a|0
+|[[dcsr-v]][[norm:dcsr_v_acc_rst]] `((v))`
+a|[#norm:dcsr_v_entry]##用进入调试模式时硬件线程所处的虚拟化模式扩展 prv 字段。编码见 <<norm:dcsr_prv_v_enc>>。##调试器可更改此值，以在退出调试模式时更改硬件线程的虚拟化模式。[#norm:dcsr_v_rdonly0_no_H]##在不支持虚拟化模式的硬件线程上，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[dcsr-mprven]][[norm:dcsr_mprven_acc]] `((mprven))`
+a|
+
+[#norm:dcsr_mprven_disabled]##0（禁用）：调试模式下忽略 `mstatus` 中的 `mprv`。##
+
+[#norm:dcsr_mprven_enabled]##1（使能）：`mstatus` 中的 `mprv` 在调试模式下生效。##
+
+[#norm:dcsr_mprven_maybe_rdonly]##此位为可选实现，可固定为 0 或 1。##
+a|*WARL*
+a|预置
+|[[dcsr-nmip]][[norm:dcsr_nmip_acc_rst]] `((nmip))`
+a|[#norm:dcsr_nmip_op]##此位置位时，表明该硬件线程有不可屏蔽中断（NMI）待处理。##
+
+由于 NMI 可能指示硬件错误状况，此位置位后可能无法再进行可靠调试。这取决于具体实现。
+a|*R*
+a|0
+|[[dcsr-step]][[norm:dcsr_step_acc_rst]] `((step))`
+a|[#norm:dcsr_step_op]##此位置位且不处于调试模式时，硬件线程只执行一条指令，随后进入调试模式。##详见 xref:stepbit[]。
+
+硬件线程运行期间，调试器不应更改此位的值。
+a|*R/W*
+a|0
+|[[dcsr-prv]][[norm:dcsr_prv_acc_rst]] `((prv))`
+a|[#norm:dcsr_prv_entry]##包含进入调试模式时硬件线程所处的特权模式。编码见 <<norm:dcsr_prv_v_enc>>。##调试器可更改此值，以在退出调试模式时更改硬件线程的特权模式。
+
+并非所有硬件线程都支持所有特权模式。[#norm:dcsr_prv_unsupported]##若写入的编码不受支持，或不允许调试器切换到该模式，硬件线程可切换到任何受支持的特权模式。##
+a|*WARL*
+a|3
+|===
+
+[[csr-dpc]]
+==== 调试 PC (((dpc))，地址为 0x7b1)
+
+[#norm:dpc_entry]##进入调试模式时，{csr-dpc} 更新为下一条待执行指令的虚拟地址。##更详细的行为见 <<norm:dpc_entry_tbl>>。
+
+[[norm:dpc_entry_tbl]]
+.DPC 中的虚拟地址
+[%autowidth,align="center",float="center",cols=">,^",options="header"]
+|===
+| 原因 | DPC 中的虚拟地址
+| `ebreak` | `ebreak` 指令的地址
+| 单步执行 | 若未进行调试，下一条将执行的指令地址；即：不改变程序流的 32 位指令为 `pc` + 4，发生跳转/分支时为目标 PC，等等。
+| 触发器模块 | 进入调试模式时下一条待执行指令的地址。若触发器为 {csr-mcontrol} 且 {mcontrol-timing} 为 0，或触发器为 {csr-mcontrol6} 且 `hit1` 为 0，则该地址是致使触发器触发的指令地址。
+| 暂停请求 | 进入调试模式时下一条待执行指令的地址。
+|===
+
+[#norm:dpc_progbuf_unspecified]##执行程序缓冲区可能使 {csr-dpc} 的值变为 UNSPECIFIED。若如此，应能在未设置 {accessregister-postexec} 的情况下，使用抽象命令读写 {csr-dpc}。##调试器应在暂停后、执行程序缓冲区前尝试保存 {csr-dpc}，并在离开调试模式前恢复 {csr-dpc}。
+
+[NOTE]
+====
+允许执行程序缓冲区后 {csr-dpc} 变为 UNSPECIFIED，可支持没有独立 PC 寄存器的直接实现；这类实现在执行程序缓冲区时需要使用 PC。
+====
+
+若访问寄存器抽象命令支持在硬件线程运行期间读取 {csr-dpc}，则读取的值宜为最近执行的某条指令的地址。
+
+若访问寄存器抽象命令支持在硬件线程运行期间写入 {csr-dpc}，则正在执行的程序宜在写入后不久跳转到所写入的地址。
+
+[[norm:dpc_writability]]
+{csr-dpc} 的可写性遵循特权规范中为 `mepc` 定义的相同规则。尤其是，{csr-dpc} 应能保存所有有效虚拟地址，低位的可写性取决于 IALIGN。
+
+[#norm:dpc_resume]##恢复运行时，硬件线程的 PC 更新为 {csr-dpc} 中存储的虚拟地址。##调试器可写入 {csr-dpc}，以更改硬件线程的恢复运行位置。
+
+[#norm:dpc_acc]##此 CSR 可读写。##
+
+[[norm:dpc_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "DXLEN-1" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "dpc" {:font-size 20}) {:span 7})
+(draw-box "" {:span 17 :borders {}})
+(draw-box "DXLEN" {:span 7 :borders {}})
+(draw-box "" {:span 17 :borders {}})
+----
+
+[[csr-dscratch0]]
+==== 调试暂存寄存器 0 (((dscratch0))，地址为 0x7b2)
+
+[#norm:dscratch0_optional]##可选的暂存寄存器，供有需要的实现使用。##除非 {dm-hartinfo} 明确提及该寄存器，否则调试器不应写入该寄存器（调试模块可在内部使用此寄存器）。
+
+[#norm:dscratch0_acc]##此 CSR 可读写。##
+
+[[norm:dscratch0_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "DXLEN-1" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "dscratch0" {:font-size 20}) {:span 7})
+(draw-box "" {:span 17 :borders {}})
+(draw-box "DXLEN" {:span 7 :borders {}})
+(draw-box "" {:span 17 :borders {}})
+----
+
+[[csr-dscratch1]]
+==== 调试暂存寄存器 1 (((dscratch1))，地址为 0x7b3)
+
+[#norm:dscratch1_optional]##可选的暂存寄存器，供有需要的实现使用。##除非 {dm-hartinfo} 明确提及该寄存器，否则调试器不应写入该寄存器（调试模块可在内部使用此寄存器）。
+
+[#norm:dscratch1_acc]##此 CSR 可读写。##
+
+[[norm:dscratch1_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "DXLEN-1" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "dscratch1" {:font-size 20}) {:span 7})
+(draw-box "" {:span 17 :borders {}})
+(draw-box "DXLEN" {:span 7 :borders {}})
+(draw-box "" {:span 17 :borders {}})
+----

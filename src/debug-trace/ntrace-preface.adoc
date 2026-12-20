@@ -1,0 +1,22 @@
+[[ntrace-preface]]
+== 前言
+
+本章介绍 RISC-V N-Trace（基于 Nexus 的跟踪）架构，并包含以下已获批准的 RISC-V N-Trace 模块版本：
+
+[%autowidth,float="center",align="center",cols="^,<",options="header",]
+|===
+|模块 |版本
+|N-Trace（基于 Nexus 的跟踪） |1.0
+|===
+
+RISC-V N-Trace（基于 Nexus 的跟踪）规范的主要贡献者如下（按字母顺序排列）： +
+
+Bruce Ableidinger (SiFive) => SiFive 初始捐赠、审阅 +
+Robert Chyla (IAR, SiFive, MIPS) => 大部分主题、编辑、发布 +
+Ernie Edgar (SiFive) => SiFive 初始捐赠、审阅 +
+Jay Gamoneda (NXP) => 审阅、内容贡献、编辑 +
+Markus Goehrle (Lauterbach) => 审阅、更新 +
+Ved Shanbhogue (Rivos) => 详细的架构审查委员会记录 +
+Nino Vidovic (Segger) => 审阅
+
+//

@@ -1,0 +1,644 @@
+[[priv-csrs]]
+== 控制和状态寄存器（CSR）
+
+SYSTEM 主操作码用于编码 RISC-V ISA 中的所有特权指令。这些指令可分为 2 大类：一类以原子方式对控制和状态寄存器（CSR）执行读-改-写，这类指令在 ext:zicsr[] 扩展中定义；另一类包括所有其他特权指令。特权架构需要 ext:zicsr[] 扩展；还需要哪些其他特权指令，取决于特权架构特性集。
+
+除本手册第 I 卷所述的非特权状态外，实现还可包含其他 CSR，部分特权级可使用 extlink:zicsr[] 中所述的 CSR 指令访问这些 CSR。本章给出 CSR 地址空间的映射。后续章节按特权级说明各 CSR 的功能，以及通常与特定特权级密切相关的其他特权指令。注意，[#norm:Zicsr_higher_priv]##尽管 CSR 和指令与某一特权级相关联，但所有更高特权级也可访问它们。##
+
+[#norm:Zicsr_no_read_side_effects]##标准 CSR 的读取操作没有副作用##，但写入操作可能有副作用。
+
+[[_csr_address_mapping_conventions]]
+=== CSR 地址映射约定
+
+标准 RISC-V ISA 留出一个 12 位编码空间（csr[11:0]），最多可容纳 4,096 个 CSR。CSR 地址的高 qty:4[位]（csr[11:8]）用于按特权级编码 CSR 的读写访问权限，如 <<norm:csr_addr_alloc_tbl>> 所示。[#norm:Zicsr_rw]##最高 2 位（csr[11:10]）指示该寄存器可读写（`00`、`01` 或 `10`）还是只读（`11`）。##
+[#norm:Zicsr_access]##随后 2 位（csr[9:8]）对可访问该 CSR 的最低特权级进行编码，其中编码 `10` 表示虚拟机监控器 CSR。##
+
+[NOTE]
+====
+CSR 地址约定利用 CSR 地址的高位来编码默认访问权限。这简化了硬件中的错误检查，并提供了更大的 CSR 空间，但会限制 CSR 在地址空间中的映射。
+
+实现可能允许较高特权级使较低特权级原本获准的 CSR 访问发生陷入，以便拦截这些访问。这种变化应当对较低特权级软件透明。
+====
+
+[#norm:Zicsr_illegal_mode]##特权不足时尝试访问 CSR 地址会触发非法指令异常，或如 <<sec:hcauses>> 所述触发虚拟指令异常。##
+[#norm:Zicsr_illegal_acc]##尝试写入只读 CSR 地址会触发非法指令异常。##
+[#norm:Zicsr_write_ro]##读写寄存器也可能包含一些只读位，此时会忽略对这些只读位的写入。##
+
+[#norm:Zicsr_nonexistent_rsv]##访问不存在的 CSR 地址的指令属于保留指令。##
+
+<<norm:csr_addr_alloc_tbl>> 还给出了在标准用途和自定义用途之间分配 CSR 地址的约定。未来的标准扩展不会重新定义指定用于自定义用途的 CSR 地址。
+
+机器模式标准读写 CSR `0x7A0`{endash}``0x7BF`` 保留给调试系统使用。[#norm:Zicsr_debug_m_accessible]##在这些 CSR 中，`0x7A0`{endash}``0x7AF`` 可由机器模式访问##，而
+[#norm:Zicsr_debug_illegal]##`0x7B0`{endash}``0x7BF`` 仅对调试模式可见。机器模式访问后一组寄存器时，实现应触发非法指令异常。##
+
+[NOTE]
+====
+有效的虚拟化需要让尽可能多的指令在虚拟化环境中原生运行，同时让任何特权访问都陷入虚拟机监控器。cite:[goldbergvm] 若 CSR 在某个较低特权级下为只读，而在较高特权级下改为读写，则会将其影子副本映射到独立的 CSR 地址。这样既可避免获准的较低特权级访问触发陷阱，又能使非法访问触发陷阱。目前，计数器是唯一采用这种影子映射的 CSR。
+====
+
+[[norm:csr_addr_alloc_tbl]]
+.RISC-V CSR 地址范围分配
+[%autowidth,float="center",align="center",cols="^,^,^,^,<,<,<,<"]
+[.monofont]
+|===
+3+^|CSR 地址 2.2+|十六进制 3.2+|用途和访问权限
+|[11:10] |[9:8] |[7:4]
+8+|非特权和用户级 CSR
+m|`00` m|`00` m|`XXXX` 2+m| `0x000`{endash}``0x0FF`` 3+|标准读写
+|`01` |`00` |`XXXX` 2+| `0x400`{endash}``0x4FF`` 3+|标准读写
+|`10` |`00` |`XXXX` 2+| `0x800`{endash}``0x8FF`` 3+|自定义读写
+|`11` |`00` |`0XXX` 2+| `0xC00`{endash}``0xC7F`` 3+|标准只读
+|`11` |`00` |`10XX` 2+| `0xC80`{endash}``0xCBF`` 3+|标准只读
+|`11` |`00` |`11XX` 2+| `0xCC0`{endash}``0xCFF`` 3+|自定义只读
+8+|监管级 CSR
+|`00` |`01` |`XXXX` 2+| `0x100`{endash}``0x1FF`` 3+|标准读写
+|`01` |`01` |`0XXX` 2+| `0x500`{endash}``0x57F`` 3+|标准读写
+|`01` |`01` |`10XX` 2+| `0x580`{endash}``0x5BF`` 3+|标准读写
+|`01` |`01` |`11XX` 2+| `0x5C0`{endash}``0x5FF`` 3+|自定义读写
+|`10` |`01` |`0XXX` 2+| `0x900`{endash}``0x97F`` 3+|标准读写
+|`10` |`01` |`10XX` 2+| `0x980`{endash}``0x9BF`` 3+|标准读写
+|`10` |`01` |`11XX` 2+| `0x9C0`{endash}``0x9FF`` 3+|自定义读写
+|`11` |`01` |`0XXX` 2+| `0xD00`{endash}``0xD7F`` 3+|标准只读
+|`11` |`01` |`10XX` 2+| `0xD80`{endash}``0xDBF`` 3+|标准只读
+|`11` |`01` |`11XX` 2+| `0xDC0`{endash}``0xDFF`` 3+|自定义只读
+8+|虚拟机监控器和 VS CSR
+|`00` |`10` |`XXXX` 2+| `0x200`{endash}``0x2FF`` 3+|标准读写
+|`01` |`10` |`0XXX` 2+| `0x600`{endash}``0x67F`` 3+|标准读写
+|`01` |`10` |`10XX` 2+| `0x680`{endash}``0x6BF`` 3+|标准读写
+|`01` |`10` |`11XX` 2+| `0x6C0`{endash}``0x6FF`` 3+|自定义读写
+|`10` |`10` |`0XXX` 2+| `0xA00`{endash}``0xA7F`` 3+|标准读写
+|`10` |`10` |`10XX` 2+| `0xA80`{endash}``0xABF`` 3+|标准读写
+|`10` |`10` |`11XX` 2+| `0xAC0`{endash}``0xAFF`` 3+|自定义读写
+|`11` |`10` |`0XXX` 2+| `0xE00`{endash}``0xE7F`` 3+|标准只读
+|`11` |`10` |`10XX` 2+| `0xE80`{endash}``0xEBF`` 3+|标准只读
+|`11` |`10` |`11XX` 2+| `0xEC0`{endash}``0xEFF`` 3+|自定义只读
+8+|机器级 CSR
+|`00` |`11` |`XXXX` 2+|`0x300`{endash}``0x3FF`` 3+|标准读写
+|`01` |`11` |`0XXX` 2+|`0x700`{endash}``0x77F`` 3+|标准读写
+|`01` |`11` |`100X` 2+|`0x780`{endash}``0x79F`` 3+|标准读写
+|`01` |`11` |`1010` 2+|`0x7A0`{endash}``0x7AF`` 3+|标准读写调试 CSR
+|`01` |`11` |`1011` 2+|`0x7B0`{endash}``0x7BF`` 3+|仅限调试模式的 CSR
+|`01` |`11` |`11XX` 2+|`0x7C0`{endash}``0x7FF`` 3+|自定义读写
+|`10` |`11` |`0XXX` 2+|`0xB00`{endash}``0xB7F`` 3+|标准读写
+|`10` |`11` |`10XX` 2+|`0xB80`{endash}``0xBBF`` 3+|标准读写
+|`10` |`11` |`11XX` 2+|`0xBC0`{endash}``0xBFF`` 3+|自定义读写
+|`11` |`11` |`0XXX` 2+|`0xF00`{endash}``0xF7F`` 3+|标准只读
+|`11` |`11` |`10XX` 2+|`0xF80`{endash}``0xFBF`` 3+|标准只读
+|`11` |`11` |`11XX` 2+|`0xFC0`{endash}``0xFFF`` 3+|自定义只读
+|===
+
+<<<
+
+[[_csr_listing]]
+=== CSR 列表
+
+<<norm:csr_addr_unpriv_tbl>>{endash}<<norm:csr_addr_m_tbl>> 列出了当前已分配 CSR 地址的 CSR。定时器、计数器和浮点 CSR 均为标准非特权 CSR。其他寄存器供特权代码使用，后续章节将对此进行说明。注意，并非所有实现都需要包含全部寄存器。
+
+[[_currently_allocated_risc_v_unprivileged_csr_addresses]]
+==== 目前已分配的 RISC-V 非特权 CSR 地址
+
+[[norm:csr_addr_unpriv_tbl]]
+.目前已分配的 RISC-V 非特权 CSR 地址
+[float="center",align="center",cols="<10%,<10%,<20%,<60%",options="header"]
+|===
+|编号 |特权 |名称 |描述
+4+^|非特权浮点 CSR
+
+|`0x001` |URW |csr:fflags[] |浮点累积异常
+|`0x002` |URW |csr:frm[]    |浮点动态舍入模式
+|`0x003` |URW |csr:fcsr[]   |浮点控制和状态寄存器（csr:frm[] + csr:fflags[]）
+
+4+^|非特权向量 CSR
+
+|`0x008` |URW |csr:vstart[] |向量起始位置
+|`0x009` |URW |csr:vxsat[]  |定点累积饱和标志
+|`0x00A` |URW |csr:vxrm[]   |定点舍入模式
+|`0x00F` |URW |csr:vcsr[]   |向量控制和状态寄存器
+|`0xC20` |URO |csr:vl[]     |向量长度
+|`0xC21` |URO |csr:vtype[]  |向量数据类型寄存器
+|`0xC22` |URO |csr:vlenb[]  |以字节计的向量寄存器长度
+
+4+^|非特权 ext:zicfiss[] 扩展 CSR
+
+|`0x011` |URW |csr:ssp[] |影子栈指针
+
+4+^|非特权 ext:zkr[] 扩展 CSR
+
+|`0x015` |URW |csr:seed[] |密码学随机位生成器的种子
+
+4+^|非特权 ext:zcmt[] 扩展 CSR
+
+|`0x017` |URW |csr:jvt[] |表跳转基向量和控制寄存器
+
+4+^|非特权计数器/定时器
+
+|`0xC00` |URO |csr:cycle[]         |insn:rdcycle[] 指令的周期计数器
+|`0xC01` |URO |csr:time[]          |insn:rdtime[] 指令的定时器
+|`0xC02` |URO |csr:instret[]       |insn:rdinstret[] 指令的指令退休计数器
+|`0xC03` |URO |csr:hpmcounter3[]   |性能监测计数器
+|`0xC04` |URO |csr:hpmcounter4[]   |性能监测计数器
+|        |    |{vertical-ellipsis} |
+|`0xC1F` |URO |csr:hpmcounter31[]  |性能监测计数器
+|`0xC80` |URO |csr:cycleh[]        |csr:cycle[] 的高 qty:32[位]，仅限 RV32
+|`0xC81` |URO |csr:timeh[]         |csr:time[] 的高 qty:32[位]，仅限 RV32
+|`0xC82` |URO |csr:instreth[]      |csr:instret[] 的高 qty:32[位]，仅限 RV32
+|`0xC83` |URO |csr:hpmcounter3h[]  |csr:hpmcounter3[] 的高 qty:32[位]，仅限 RV32
+|`0xC84` |URO |csr:hpmcounter4h[]  |csr:hpmcounter4[] 的高 qty:32[位]，仅限 RV32
+|        |    |{vertical-ellipsis} |
+|`0xC9F` |URO |csr:hpmcounter31h[] |csr:hpmcounter31[] 的高 qty:32[位]，仅限 RV32
+
+|===
+
+<<<
+
+[[_currently_allocated_risc_v_supervisor_level_csr_addresses]]
+==== 目前已分配的 RISC-V 监管级 CSR 地址
+
+[[norm:csr_addr_s_tbl]]
+.目前已分配的 RISC-V 监管级 CSR 地址
+[%autowidth,float="center",align="center",cols="<,<,<,<",options="header"]
+|===
+|编号 |特权 |名称 |描述
+4+^|监管陷阱设置
+
+|`0x100` |SRW |csr:sstatus[]    |监管状态寄存器
+|`0x104` |SRW |csr:sie[]        |监管中断使能寄存器
+|`0x105` |SRW |csr:stvec[]      |监管陷阱处理程序基地址
+|`0x106` |SRW |csr:scounteren[] |监管计数器使能
+|`0x114` |SRW |csr:sieh[]       |csr:sie[] 的高 qty:32[位]，仅限 RV32
+
+4+^|监管配置
+
+|`0x10A` |SRW |csr:senvcfg[] |监管环境配置寄存器
+
+4+^|监管计数器设置
+
+|`0x120` |SRW |csr:scountinhibit[] |监管计数器禁止寄存器
+
+4+^|监管陷阱处理
+
+|`0x140` |SRW |csr:sscratch[]  |监管暂存寄存器
+|`0x141` |SRW |csr:sepc[]      |监管异常程序计数器
+|`0x142` |SRW |csr:scause[]    |监管陷阱原因
+|`0x143` |SRW |csr:stval[]     |监管陷阱值
+|`0x144` |SRW |csr:sip[]       |监管中断挂起
+|`0x154` |SRW |csr:siph[]      |csr:sip[] 的高 qty:32[位]，仅限 RV32
+|`0x15C` |SRW |csr:stopei[]    |监管最高优先级外部中断
+|`0xDA0` |SRO |csr:scountovf[] |监管计数溢出
+|`0xDB0` |SRO |csr:stopi[]     |监管最高优先级中断
+
+4+^|监管间接访问
+
+|`0x150` |SRW |csr:siselect[] |监管间接寄存器选择
+|`0x151` |SRW |csr:sireg[]    |监管间接寄存器别名
+|`0x152` |SRW |csr:sireg2[]   |监管间接寄存器别名 2
+|`0x153` |SRW |csr:sireg3[]   |监管间接寄存器别名 3
+|`0x155` |SRW |csr:sireg4[]   |监管间接寄存器别名 4
+|`0x156` |SRW |csr:sireg5[]   |监管间接寄存器别名 5
+|`0x157` |SRW |csr:sireg6[]   |监管间接寄存器别名 6
+
+4+^|监管保护和转换
+
+|`0x180` |SRW |csr:satp[] |监管地址转换和保护
+
+4+^|监管定时器比较
+
+|`0x14D` |SRW |csr:stimecmp[]  |监管定时器比较
+|`0x15D` |SRW |csr:stimecmph[] |csr:stimecmp[] 的高 qty:32[位]，仅限 RV32
+
+4+^|调试/跟踪寄存器
+
+|`0x5A8` |SRW |csr:scontext[] |监管模式上下文寄存器
+
+4+^|监管资源管理配置
+
+|`0x181` |SRW |csr:srmcfg[] |监管资源管理配置
+
+4+^|监管状态使能寄存器
+
+|`0x10C` |SRW |csr:sstateen0[] |监管状态使能 0 寄存器
+|`0x10D` |SRW |csr:sstateen1[] |监管状态使能 1 寄存器
+|`0x10E` |SRW |csr:sstateen2[] |监管状态使能 2 寄存器
+|`0x10F` |SRW |csr:sstateen3[] |监管状态使能 3 寄存器
+
+4+^|监管控制转移记录配置
+
+|`0x14E` |SRW |csr:sctrctl[]    |监管控制转移记录控制寄存器
+|`0x14F` |SRW |csr:sctrstatus[] |监管控制转移记录状态寄存器
+|`0x15F` |SRW |csr:sctrdepth[]  |监管控制转移记录深度寄存器
+
+|===
+
+<<<
+
+[[_currently_allocated_risc_v_hypervisor_and_vs_csr_addresses]]
+==== 目前已分配的 RISC-V 虚拟机监控器和 VS CSR 地址
+
+[[norm:csr_addr_h_tbl]]
+.目前已分配的 RISC-V 虚拟机监控器和 VS CSR 地址
+[%autowidth,float="center",align="center",cols="<,<,<,<",options="header"]
+|===
+|编号 |特权 |名称 |描述
+4+^|虚拟机监控器陷阱设置
+
+|`0x600` |HRW |csr:hstatus[]    |虚拟机监控器状态寄存器
+|`0x602` |HRW |csr:hedeleg[]    |虚拟机监控器异常委托寄存器
+|`0x603` |HRW |csr:hideleg[]    |虚拟机监控器中断委托寄存器
+|`0x604` |HRW |csr:hie[]        |虚拟机监控器中断使能寄存器
+|`0x606` |HRW |csr:hcounteren[] |虚拟机监控器计数器使能
+|`0x607` |HRW |csr:hgeie[]      |虚拟机监控器客户机外部中断使能寄存器
+|`0x608` |HRW |csr:hvien[]      |虚拟机监控器虚拟中断使能
+|`0x609` |HRW |csr:hvictl[]     |虚拟机监控器虚拟中断控制
+|`0x612` |HRW |csr:hedelegh[]   |csr:hedeleg[] 的高 qty:32[位]，仅限 RV32
+|`0x613` |HRW |csr:hidelegh[]   |csr:hideleg[] 的高 qty:32[位]，仅限 RV32
+|`0x618` |HRW |csr:hvienh[]     |csr:hvien[] 的高 qty:32[位]，仅限 RV32
+|`0x646` |HRW |csr:hviprio1[]   |虚拟机监控器 VS 级中断优先级
+|`0x647` |HRW |csr:hviprio2[]   |虚拟机监控器 VS 级中断优先级
+|`0x656` |HRW |csr:hviprio1h[]  |csr:hviprio1[] 的高 qty:32[位]，仅限 RV32
+|`0x657` |HRW |csr:hviprio2h[]  |csr:hviprio2[] 的高 qty:32[位]，仅限 RV32
+
+4+^|虚拟机监控器陷阱处理
+
+|`0x643` |HRW |csr:htval[]  |虚拟机监控器陷阱值
+|`0x644` |HRW |csr:hip[]    |虚拟机监控器中断挂起
+|`0x645` |HRW |csr:hvip[]   |虚拟机监控器虚拟中断挂起
+|`0x64A` |HRW |csr:htinst[] |虚拟机监控器陷阱指令（转换后）
+|`0x655` |HRW |csr:hviph[]  |csr:hvip[] 的高 qty:32[位]，仅限 RV32
+|`0xE12` |HRO |csr:hgeip[]  |虚拟机监控器客户机外部中断挂起
+
+4+^|虚拟机监控器配置
+
+|`0x60A` |HRW |csr:henvcfg[]  |虚拟机监控器环境配置寄存器
+|`0x61A` |HRW |csr:henvcfgh[] |csr:henvcfg[] 的高 qty:32[位]，仅限 RV32
+
+4+^|虚拟机监控器保护和转换
+
+|`0x680` |HRW |csr:hgatp[] |虚拟机监控器客户机地址转换和保护
+
+4+^|调试/跟踪寄存器
+
+|`0x6A8` |HRW |csr:hcontext[] |虚拟机监控器模式上下文寄存器
+
+4+^|虚拟机监控器计数器/定时器虚拟化寄存器
+
+|`0x605` |HRW |csr:htimedelta[]  |VS/VU 模式定时器的差值
+|`0x615` |HRW |csr:htimedeltah[] |csr:htimedelta[] 的高 qty:32[位]，仅限 RV32
+
+4+^|虚拟机监控器状态使能寄存器
+
+|`0x60C` |HRW |csr:hstateen0[]  |虚拟机监控器状态使能 0 寄存器
+|`0x60D` |HRW |csr:hstateen1[]  |虚拟机监控器状态使能 1 寄存器
+|`0x60E` |HRW |csr:hstateen2[]  |虚拟机监控器状态使能 2 寄存器
+|`0x60F` |HRW |csr:hstateen3[]  |虚拟机监控器状态使能 3 寄存器
+|`0x61C` |HRW |csr:hstateen0h[] |虚拟机监控器状态使能 0 寄存器的高 qty:32[位]，仅限 RV32
+|`0x61D` |HRW |csr:hstateen1h[] |虚拟机监控器状态使能 1 寄存器的高 qty:32[位]，仅限 RV32
+|`0x61E` |HRW |csr:hstateen2h[] |虚拟机监控器状态使能 2 寄存器的高 qty:32[位]，仅限 RV32
+|`0x61F` |HRW |csr:hstateen3h[] |虚拟机监控器状态使能 3 寄存器的高 qty:32[位]，仅限 RV32
+
+4+^|虚拟监管寄存器
+
+|`0x200` |HRW |csr:vsstatus[]  |虚拟监管状态寄存器
+|`0x204` |HRW |csr:vsie[]      |虚拟监管中断使能寄存器
+|`0x205` |HRW |csr:vstvec[]    |虚拟监管陷阱处理程序基地址
+|`0x214` |HRW |csr:vsieh[]     |csr:vsie[] 的高 qty:32[位]，仅限 RV32
+|`0x240` |HRW |csr:vsscratch[] |虚拟监管暂存寄存器
+|`0x241` |HRW |csr:vsepc[]     |虚拟监管异常程序计数器
+|`0x242` |HRW |csr:vscause[]   |虚拟监管陷阱原因
+|`0x243` |HRW |csr:vstval[]    |虚拟监管陷阱值
+|`0x244` |HRW |csr:vsip[]      |虚拟监管中断挂起
+|`0x254` |HRW |csr:vsiph[]     |csr:vsip[] 的高 qty:32[位]，仅限 RV32
+|`0x25C` |HRW |csr:vstopei[]   |虚拟监管最高优先级外部中断
+|`0x280` |HRW |csr:vsatp[]     |虚拟监管地址转换和保护
+|`0xEB0` |HRO |csr:vstopi[]    |虚拟监管最高优先级中断
+
+4+^|虚拟监管间接访问
+
+|`0x250` |HRW |csr:vsiselect[] |虚拟监管间接寄存器选择
+|`0x251` |HRW |csr:vsireg[]    |虚拟监管间接寄存器别名
+|`0x252` |HRW |csr:vsireg2[]   |虚拟监管间接寄存器别名 2
+|`0x253` |HRW |csr:vsireg3[]   |虚拟监管间接寄存器别名 3
+|`0x255` |HRW |csr:vsireg4[]   |虚拟监管间接寄存器别名 4
+|`0x256` |HRW |csr:vsireg5[]   |虚拟监管间接寄存器别名 5
+|`0x257` |HRW |csr:vsireg6[]   |虚拟监管间接寄存器别名 6
+4+^|虚拟监管定时器比较
+
+|`0x24D` |HRW |csr:vstimecmp[]  |虚拟监管定时器比较
+|`0x25D` |HRW |csr:vstimecmph[] |csr:vstimecmp[] 的高 qty:32[位]，仅限 RV32
+
+4+^|虚拟监管控制转移记录配置
+
+|`0x24E` |HRW |csr:vsctrctl[] |虚拟监管控制转移记录控制寄存器
+
+|===
+
+<<<
+
+[[_currently_allocated_risc_v_machine_level_csr_addresses]]
+==== 目前已分配的 RISC-V 机器级 CSR 地址
+
+[[norm:csr_addr_m_tbl]]
+[.monocell]
+.目前已分配的 RISC-V 机器级 CSR 地址
+[%autowidth,float="center",align="center",cols="<,<,<,<",options="header"]
+|===
+|编号 |特权 |名称 |描述
+4+^|机器信息寄存器
+
+|`0xF11` |MRO |csr:mvendorid[]  |供应商 ID
+|`0xF12` |MRO |csr:marchid[]    |体系结构 ID
+|`0xF13` |MRO |csr:mimpid[]     |实现 ID
+|`0xF14` |MRO |csr:mhartid[]    |硬件线程 ID
+|`0xF15` |MRO |csr:mconfigptr[] |指向配置数据结构的指针
+
+4+^|机器陷阱设置
+
+|`0x300` |MRW |csr:mstatus[]    |机器状态寄存器
+|`0x301` |MRW |csr:misa[]       |ISA 及扩展
+|`0x302` |MRW |csr:medeleg[]    |机器异常委托寄存器
+|`0x303` |MRW |csr:mideleg[]    |机器中断委托寄存器
+|`0x304` |MRW |csr:mie[]        |机器中断使能寄存器
+|`0x305` |MRW |csr:mtvec[]      |机器陷阱处理程序基地址
+|`0x306` |MRW |csr:mcounteren[] |机器计数器使能
+|`0x308` |MRW |csr:mvien[]      |机器虚拟中断使能
+|`0x309` |MRW |csr:mvip[]       |机器虚拟中断挂起位
+|`0x310` |MRW |csr:mstatush[]   |csr:mstatus[] 的高 qty:32[位]，仅限 RV32
+|`0x312` |MRW |csr:medelegh[]   |csr:medeleg[] 的高 qty:32[位]，仅限 RV32
+|`0x313` |MRW |csr:midelegh[]   |csr:mideleg[] 的高 qty:32[位]，仅限 RV32
+|`0x314` |MRW |csr:mieh[]       |csr:mie[] 的高 qty:32[位]，仅限 RV32
+|`0x318` |MRW |csr:mvienh[]     |csr:mvien[] 的高 qty:32[位]，仅限 RV32
+|`0x319` |MRW |csr:mviph[]      |csr:mvip[] 的高 qty:32[位]，仅限 RV32
+
+4+^|机器陷阱处理
+
+|`0x340` |MRW |csr:mscratch[] |机器暂存寄存器
+|`0x341` |MRW |csr:mepc[]     |机器异常程序计数器
+|`0x342` |MRW |csr:mcause[]   |机器陷阱原因
+|`0x343` |MRW |csr:mtval[]    |机器陷阱值
+|`0x344` |MRW |csr:mip[]      |机器中断挂起
+|`0x34A` |MRW |csr:mtinst[]   |机器陷阱指令（转换后）
+|`0x34B` |MRW |csr:mtval2[]   |机器第二陷阱值
+|`0x354` |MRW |csr:miph[]     |csr:mip[] 的高 qty:32[位]，仅限 RV32
+|`0x35C` |MRW |csr:mtopei[]   |机器最高优先级外部中断
+|`0xFB0` |MRO |csr:mtopi[]    |机器最高优先级中断
+
+4+^|机器间接访问
+
+|`0x350` |MRW |csr:miselect[] |机器间接寄存器选择
+|`0x351` |MRW |csr:mireg[]    |机器间接寄存器别名
+|`0x352` |MRW |csr:mireg2[]   |机器间接寄存器别名 2
+|`0x353` |MRW |csr:mireg3[]   |机器间接寄存器别名 3
+|`0x355` |MRW |csr:mireg4[]   |机器间接寄存器别名 4
+|`0x356` |MRW |csr:mireg5[]   |机器间接寄存器别名 5
+|`0x357` |MRW |csr:mireg6[]   |机器间接寄存器别名 6
+
+4+^|机器配置
+
+|`0x30A` |MRW |csr:menvcfg[]  |机器环境配置寄存器
+|`0x31A` |MRW |csr:menvcfgh[] |csr:menvcfg[] 的高 qty:32[位]，仅限 RV32
+|`0x747` |MRW |csr:mseccfg[]  |机器安全配置寄存器
+|`0x757` |MRW |csr:mseccfgh[] |csr:mseccfg[] 的高 qty:32[位]，仅限 RV32
+
+4+^|机器内存保护
+
+|`0x3A0` |MRW |csr:pmpcfg0[]       |物理内存保护配置
+|`0x3A1` |MRW |csr:pmpcfg1[]       |物理内存保护配置，仅限 RV32
+|`0x3A2` |MRW |csr:pmpcfg2[]       |物理内存保护配置
+|`0x3A3` |MRW |csr:pmpcfg3[]       |物理内存保护配置，仅限 RV32
+|        |    |{vertical-ellipsis} |
+|`0x3AE` |MRW |csr:pmpcfg14[]      |物理内存保护配置
+|`0x3AF` |MRW |csr:pmpcfg15[]      |物理内存保护配置，仅限 RV32
+|`0x3B0` |MRW |csr:pmpaddr0[]      |物理内存保护地址寄存器
+|`0x3B1` |MRW |csr:pmpaddr1[]      |物理内存保护地址寄存器
+|        |    |{vertical-ellipsis} |
+|`0x3EF` |MRW |csr:pmpaddr63[]     |物理内存保护地址寄存器
+
+4+^|机器状态使能寄存器
+
+|`0x30C` |MRW |csr:mstateen0[]  |机器状态使能 0 寄存器
+|`0x30D` |MRW |csr:mstateen1[]  |机器状态使能 1 寄存器
+|`0x30E` |MRW |csr:mstateen2[]  |机器状态使能 2 寄存器
+|`0x30F` |MRW |csr:mstateen3[]  |机器状态使能 3 寄存器
+|`0x31C` |MRW |csr:mstateen0h[] |机器状态使能 0 寄存器的高 qty:32[位]，仅限 RV32
+|`0x31D` |MRW |csr:mstateen1h[] |机器状态使能 1 寄存器的高 qty:32[位]，仅限 RV32
+|`0x31E` |MRW |csr:mstateen2h[] |机器状态使能 2 寄存器的高 qty:32[位]，仅限 RV32
+|`0x31F` |MRW |csr:mstateen3h[] |机器状态使能 3 寄存器的高 qty:32[位]，仅限 RV32
+
+4+^|机器不可屏蔽中断处理
+
+|`0x740` |MRW |csr:mnscratch[] |可恢复 NMI 暂存寄存器
+|`0x741` |MRW |csr:mnepc[]     |可恢复 NMI 程序计数器
+|`0x742` |MRW |csr:mncause[]   |可恢复 NMI 原因
+|`0x744` |MRW |csr:mnstatus[]  |可恢复 NMI 状态
+
+4+^|机器计数器/定时器
+
+|`0xB00` |MRW |csr:mcycle[]         |机器周期计数器
+|`0xB02` |MRW |csr:minstret[]       |机器指令退休计数器
+|`0xB03` |MRW |csr:mhpmcounter3[]   |机器性能监测计数器
+|`0xB04` |MRW |csr:mhpmcounter4[]   |机器性能监测计数器
+|        |    |{vertical-ellipsis}  |
+|`0xB1F` |MRW |csr:mhpmcounter31[]  |机器性能监测计数器
+|`0xB80` |MRW |csr:mcycleh[]        |csr:mcycle[] 的高 qty:32[位]，仅限 RV32
+|`0xB82` |MRW |csr:minstreth[]      |csr:minstret[] 的高 qty:32[位]，仅限 RV32
+|`0xB83` |MRW |csr:mhpmcounter3h[]  |csr:mhpmcounter3[] 的高 qty:32[位]，仅限 RV32
+|`0xB84` |MRW |csr:mhpmcounter4h[]  |csr:mhpmcounter4[] 的高 qty:32[位]，仅限 RV32
+|        |    |{vertical-ellipsis}  |
+|`0xB9F` |MRW |csr:mhpmcounter31h[] |csr:mhpmcounter31[] 的高 qty:32[位]，仅限 RV32
+
+4+^|机器计数器设置
+
+|`0x320` |MRW |csr:mcountinhibit[] |机器计数器禁止寄存器
+|`0x321` |MRW |csr:mcyclecfg[]     |机器周期计数器配置寄存器
+|`0x322` |MRW |csr:minstretcfg[]   |机器指令退休计数器配置寄存器
+|`0x323` |MRW |csr:mhpmevent3[]    |机器性能监测事件选择器
+|`0x324` |MRW |csr:mhpmevent4[]    |机器性能监测事件选择器
+|        |    |{vertical-ellipsis} |
+|`0x33F` |MRW |csr:mhpmevent31[]   |机器性能监测事件选择器
+|`0x721` |MRW |csr:mcyclecfgh[]    |csr:mcyclecfg[] 的高 qty:32[位]，仅限 RV32
+|`0x722` |MRW |csr:minstretcfgh[]  |csr:minstretcfg[] 的高 qty:32[位]，仅限 RV32
+|`0x723` |MRW |csr:mhpmevent3h[]   |csr:mhpmevent3[] 的高 qty:32[位]，仅限 RV32
+|`0x724` |MRW |csr:mhpmevent4h[]   |csr:mhpmevent4[] 的高 qty:32[位]，仅限 RV32
+|        |    |{vertical-ellipsis} |
+|`0x73F` |MRW |csr:mhpmevent31h[]  |csr:mhpmevent31[] 的高 qty:32[位]，仅限 RV32
+
+4+^|机器控制转移记录配置
+
+|`0x34E` |MRW |csr:mctrctl[] |机器控制转移记录控制寄存器
+
+4+^|调试/跟踪寄存器（与调试模式共享）
+
+|`0x7A0` |MRW |csr:tselect[]  |调试/跟踪触发器选择
+|`0x7A1` |MRW |csr:tdata1[]   |第 1 个调试/跟踪触发器数据寄存器
+|`0x7A2` |MRW |csr:tdata2[]   |第 2 个调试/跟踪触发器数据寄存器
+|`0x7A3` |MRW |csr:tdata3[]   |第 3 个调试/跟踪触发器数据寄存器
+|`0x7A4` |MRW |csr:tinfo[]    |触发器信息寄存器
+|`0x7A5` |MRW |csr:tcontrol[] |触发器控制寄存器
+|`0x7A8` |MRW |csr:mcontext[] |机器模式上下文寄存器
+
+4+^|调试模式寄存器
+
+|`0x7B0` |DRW |csr:dcsr[]      |调试控制和状态寄存器
+|`0x7B1` |DRW |csr:dpc[]       |调试程序计数器
+|`0x7B2` |DRW |csr:dscratch0[] |调试暂存寄存器 0
+|`0x7B3` |DRW |csr:dscratch1[] |调试暂存寄存器 1
+
+|===
+
+<<<
+
+[[_currently_allocated_risc_v_indirect_csr_extsmcsrind_mappings]]
+==== 目前已分配的 RISC-V 间接 CSR（ext:smcsrind[]）映射
+
+[[indcsrs-m]]
+.目前已分配的 RISC-V 间接 CSR（ext:smcsrind[]）映射 - M 模式
+[float="center",align="center",options="header"]
+|===
+| csr:miselect[]  | csr:mireg[]  | csr:mireg2[]  | csr:mireg3[]  | csr:mireg4[]  | csr:mireg5[]  | csr:mireg6[]
+| 0x30 | csr:iprio0[] | 无 | 无 | 无 | 无 | 无
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0x3F | csr:iprio15[] | 无 | 无 | 无 | 无 | 无
+| 0x70 | csr:eidelivery[] | 无 | 无 | 无 | 无 | 无
+| 0x71 | 0 | 无 | 无 | 无 | 无 | 无
+| 0x72 | csr:eithreshold[] | 无 | 无 | 无 | 无 | 无
+| 0x73 | 0 | 无 | 无 | 无 | 无 | 无
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0x7F | 0 | 无 | 无 | 无 | 无 | 无
+| 0x80 | csr:eip0[] | 无 | 无 | 无 | 无 | 无
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0xBF | csr:eip63[] | 无 | 无 | 无 | 无 | 无
+| 0xC0 | csr:eie0[] | 无 | 无 | 无 | 无 | 无
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0xFF | csr:eie63[] | 无 | 无 | 无 | 无 | 无
+|===
+
+[[indcsrs-s]]
+.目前已分配的 RISC-V 间接 CSR（ext:smcsrind[]/ext:sscsrind[]）映射 - S 模式
+[float="center",align="center",options="header"]
+|===
+| csr:siselect[]  | csr:sireg[]  | csr:sireg2[]  | csr:sireg3[]  | csr:sireg4[]  | csr:sireg5[]  | csr:sireg6[]
+| 0x30 | csr:iprio0[] | 无 | 无 | 无 | 无 | 无
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0x3F | csr:iprio15[] | 无 | 无 | 无 | 无 | 无
+| 0x40 | csr:cycle[] | csr:cyclecfg[] | 无 | csr:cycleh[] | csr:cyclecfgh[] | 无
+| 0x41 | 无 | 无 | 无 | 无 | 无 | 无
+| 0x42 | csr:instret[] | csr:instretcfg[] | 无 | csr:instreth[] | csr:instretcfgh[] | 无
+| 0x43 | csr:hpmcounter3[] | csr:hpmevent3[] | 无 | csr:hpmcounter3h[] | csr:hpmevent3h[] | 无
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0x5F | csr:hpmcounter31[] | csr:hpmevent31[] | 无 | csr:hpmcounter31h[] | csr:hpmevent31h[] | 无
+| 0x70 | csr:eidelivery[] | 无 | 无 | 无 | 无 | 无
+| 0x71 | 0 | 无 | 无 | 无 | 无 | 无
+| 0x72 | csr:eithreshold[] | 无 | 无 | 无 | 无 | 无
+| 0x73 | 0 | 无 | 无 | 无 | 无 | 无
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0x7F | 0 | 无 | 无 | 无 | 无 | 无
+| 0x80 | csr:eip0[] | 无 | 无 | 无 | 无 | 无
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0xBF | csr:eip63[] | 无 | 无 | 无 | 无 | 无
+| 0xC0 | csr:eie0[] | 无 | 无 | 无 | 无 | 无
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0xFF | csr:eie63[] | 无 | 无 | 无 | 无 | 无
+| 0x200 | csr:ctrsource0[] | csr:ctrtarget0[] | csr:ctrdata0[] | 0 | 0 | 0
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0x2FF | csr:ctrsource255[] | csr:ctrtarget255[] | csr:ctrdata255[] | 0 | 0 | 0
+|===
+
+[[indcsrs-vs]]
+.目前已分配的 RISC-V 间接 CSR（Smcsrind/Sscsrind）映射 - VS 模式
+[float="center",align="center",options="header"]
+|===
+| csr:vsiselect[]  | csr:vsireg[]  | csr:vsireg2[]  | csr:vsireg3[]  | csr:vsireg4[]  | csr:vsireg5[]  | csr:vsireg6[]
+| 0x70 | csr:eidelivery[] | 无 | 无 | 无 | 无 | 无
+| 0x71 | 0 | 无 | 无 | 无 | 无 | 无
+| 0x72 | csr:eithreshold[] | 无 | 无 | 无 | 无 | 无
+| 0x73 | 0 | 无 | 无 | 无 | 无 | 无
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0x7F | 0 | 无 | 无 | 无 | 无 | 无
+| 0x80 | csr:eip0[] | 无 | 无 | 无 | 无 | 无
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0xBF | csr:eip63[] | 无 | 无 | 无 | 无 | 无
+| 0xC0 | csr:eie0[] | 无 | 无 | 无 | 无 | 无
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0xFF | csr:eie63[] | 无 | 无 | 无 | 无 | 无
+| 0x200 | csr:ctrsource0[] | csr:ctrtarget0[] | csr:ctrdata0[] | 0 | 0 | 0
+| {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis} | {vertical-ellipsis}
+| 0x2FF | csr:ctrsource255[] | csr:ctrtarget255[] | csr:ctrdata255[] | 0 | 0 | 0
+|===
+
+[[_csr_field_specifications]]
+=== CSR 字段规范
+
+以下定义和缩略语用于规定 CSR 中各字段的行为。
+
+[[_reserved_writes_preserve_values_reads_ignore_values_wpri]]
+==== 保留字段写入保值、读取忽略值（WPRI）
+
+某些完整的读/写字段保留供未来使用。软件宜忽略从这些字段读出的值，并且在向同一寄存器的其他字段写入值时，宜保留这些字段中已有的值。[#norm:Zicsr_wpri_roz]##为实现前向兼容，未提供这些字段的实现应使其只读且读为 0。这些字段在寄存器描述中标记为 *WPRI*。##
+
+[NOTE]
+====
+为简化软件模型，未来对 CSR 中先前保留字段作出的任何向后兼容定义，都必须考虑到可能使用非原子读/改/写序列来更新 CSR 中其他字段的情况。或者，原 CSR 定义必须规定只能以原子方式更新各子字段；通常这可能需要使用清位/置位的双指令序列，而如果中间值不合法，这种做法可能会产生问题。
+====
+
+[[_writeread_only_legal_values_wlrl]]
+==== 写入/读取仅限合法值（WLRL）
+
+某些读/写 CSR 字段仅为可能位编码的一个子集规定了行为，其他位编码予以保留。[#norm:Zicsr_wlrl]##软件不宜向此类字段写入合法值以外的任何值，也不宜假定读取会返回合法值，除非最后一次写入的是合法值，或者自其他操作（例如复位）将该寄存器置为合法值以来，该寄存器尚未被写入。这些字段在寄存器描述中标记为 *WLRL*。##
+
+[NOTE]
+====
+硬件实现只需实现足以区分所支持值的状态位，但读取时，对于任何受支持的值，均必须返回其完整的规定位编码。
+====
+
+[#norm:Zicsr_wlrl_exception]##若指令试图向 *WLRL* 字段写入不支持的值，实现可引发非法指令异常，但并非必须如此。##
+[#norm:Zicsr_wlrl_deterministic]##当最后一次写入的是非法值时，读取 *WLRL* 字段可返回任意位模式，但返回值宜确定性地取决于所写入的非法值以及写入前该字段的值。##
+
+[[_write_any_values_reads_legal_values_warl]]
+==== 写入任意值、读取合法值（WARL）
+
+[#norm:Zicsr_warl_def]##某些读/写 CSR 字段仅针对位编码的一个子集进行定义，但允许写入任意值，并保证每次读取时都返回合法值。##假设写入该 CSR 没有其他副作用，则可通过尝试写入所需设置，再读取以查看该值是否保留下来，确定受支持值的范围。这些字段在寄存器描述中标记为 *WARL*。
+
+
+[#norm:Zicsr_warl]##向 *WARL* 字段写入不支持的值时，实现不会引发异常。##[#norm:Zicsr_warl_deterministic]##当最后一次写入的是非法值时，读取 *WARL* 字段可返回任意合法值，但返回的合法值宜确定性地取决于所写入的非法值和硬件线程的架构状态。##
+
+[[_csr_field_modulation]]
+=== CSR 字段调整
+
+[#norm:Zicsr_field_modulation]##若写入一个 CSR 会改变第二个 CSR 某字段允许采用的合法值集合，则除非另有规定，第二个 CSR 的该字段会立即从其新的合法值中取一个未规定的值。##即使写入前该字段的值在写入后仍然合法，情况也是如此；写入起控制作用的 CSR 可能导致该字段的值发生变化。
+
+[NOTE]
+====
+作为此规则的一种特殊情况，写入一个 CSR 的值可控制第二个 CSR 的某字段是可写（具有多个合法值）还是只读。当写入起控制作用的 CSR 导致第二个 CSR 的字段由此前的只读变为现在可写时，除非另有规定，该字段会立即获得一个未规定但合法的值。
+
+***
+某些 CSR 字段在可写时被定义为其他 CSR 字段的别名。令 _x_ 表示此类 CSR 字段，令 _y_ 表示 _x_ 在可写时作为别名所指向的 CSR 字段。若写入起控制作用的 CSR 使字段 _x_ 由此前的只读变为现在可写，则 _x_ 的新值不是未规定值，而是按要求立即反映其别名 _y_ 的现有值。
+====
+
+[#norm:Zicsr_field_modulation_no_side_effects]##因此类原因导致的 CSR 值变化，并不构成对受影响 CSR 的写入，因而不会触发为该 CSR 规定的任何副作用。##
+
+[[_implicit_reads_of_csrs]]
+=== CSR 的隐式读取
+
+实现有时会__隐式__读取 CSR。（例如，所有 S 模式取指都会隐式读取 `satp` CSR。）[#norm:Zicsr_implicit_read]##除非另有规定，CSR 隐式读取返回的值，与在具有足够特权的模式下使用 CSR 访问指令显式读取该 CSR 时返回的值相同。##
+
+[[csrwidthmodulation]]
+=== CSR 宽度调整
+
+[[norm:Zicsr_width_modulation]]
+若 CSR 的宽度发生变化（例如，按 <<xlen-control>> 所述更改 SXLEN 或 UXLEN），则除非另有规定，新宽度 CSR 中各__可写__字段和位的值，均视同按以下算法由原宽度 CSR 确定：
+
+[[norm:Zicsr_width_modulation_list]]
+. 将原宽度 CSR 的值复制到宽度相同的临时寄存器。
+. 对于原宽度 CSR 的只读位，将临时寄存器中相同位置的位设置为 0。
+. 将临时寄存器的宽度改为新宽度。若新宽度 _W_ 小于原宽度，则保留临时寄存器最低有效的 _W_ 位，并丢弃较高位。若新宽度大于原宽度，则对临时寄存器进行零扩展，使其达到新宽度。
+. 新宽度 CSR 的每个可写字段，均取临时寄存器中相同位置各位的值。
+
+[#norm:Zicsr_width_modulation_no_side_effects]##更改 CSR 宽度并不构成对该 CSR 的读取或写入，因此不会触发任何副作用。##
+
+[[_explicit_accesses_to_csrs_wider_than_xlen]]
+=== 显式访问宽度大于 XLEN 的 CSR
+
+[#norm:Zicsr_wide_csr_access]##若标准 CSR 的宽度大于 XLEN 位，则显式读取该 CSR 时返回寄存器的最低有效 XLEN 位，而显式写入该 CSR 时仅修改寄存器的最低有效 XLEN 位，高位保持不变。##
+
+某些标准 CSR（例如 ext:zicntr[] 扩展的计数器 CSR）始终为 64 位，即使 XLEN=32（RV32）也是如此。对于每个这样的 64 位 CSR（例如计数器 csr:time[]），通常都会定义一个对应的 32 位__高半部 CSR__，其名称相同，但末尾附加字母‘h’（csr:timeh[]）。[#norm:Zicsr_high_half_alias]##高半部 CSR 是其同名 64 位 CSR 中位 63:32 的别名，从而为 RV32 软件提供了一种读取和修改原本无法访问的高 qty:32[位] 的途径。##
+
+[#norm:Zicsr_high_half_rv64_rsv]##标准高半部 CSR 仅在基础 RISC-V 指令集为 RV32（XLEN=32）时可访问。对于 RV64（XLEN=64），所有标准高半部 CSR 的地址均保留，因此试图访问高半部 CSR 通常会引发非法指令异常。##

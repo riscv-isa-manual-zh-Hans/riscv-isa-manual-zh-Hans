@@ -1,0 +1,54 @@
+[[_rva23_1_profile_family]]
+== RVA23.1 配置集系列
+
+RVA23.1 配置集系列旨在对 RISC-V 应用处理器配置集的 RVA23 系列进行扩展。
+
+这是 RVA23 配置集系列的一个次版本，因此仅包含可选扩展。次版本号是配置集名称的组成部分，其中的句点替换为小写字母“p”，如 `rva23p1s64`。
+
+本系列仅规定了监管模式配置集（`rva23p1s64`）。
+
+[[_the_rva23p1s64_profile]]
+=== `rva23p1s64` 配置集
+
+`rva23p1s64` 配置集规定了 64 位应用处理器中监管模式执行环境可用的 ISA 特性。`rva23p1s64` 基于 `rva23s64` 实现，并要求具备该实现。
+
+[[_optional_extensions]]
+==== 可选扩展
+
+`rva23p1s64` 的非特权选项与 `rva23u64` 相同。
+
+以下各节列出了 `rva23p1s64` 中的特权选项，这些选项是 `rva23s64` 配置集之外的附加选项。
+
+[[_localized_options_3]]
+===== 局部化选项
+
+`rva23p1s64` 中没有特权局部化选项。
+
+[[_development_options_3]]
+===== 开发选项
+
+以下是 `rva23p1s64` 中新增的特权开发选项：
+
+- extlink:svrsw60t59b[] PTE 软件保留位。
+
+- extlink:ssdbltrp[] 双重陷阱。
+
+- extlink:ssccfg[] 监管模式计数器委托。
+
+[[_expansion_options_3]]
+===== 扩展选项
+
+以下是 `rva23p1s64` 中新增的特权扩展选项：
+
+- extlink:ssctr[] 控制转移记录（CTR）。
+
+NOTE: ext:ssctr[] 还意味着包含 extlink:sscsrind[]（间接 CSR 访问）
+
+- extlink:ssqosid[] QoS 标识符。
+
+[[_transitory_options_3]]
+===== 过渡选项
+
+`rva23p1s64` 中没有特权过渡选项。
+
+//

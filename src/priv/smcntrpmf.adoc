@@ -1,0 +1,77 @@
+[[smcntrpmf]]
+
+[[smcntrpmf]]
+=== ext:smcntrpmf[] Cycle 和 Instret 特权模式过滤
+
+[[_introduction_4]]
+==== 引言
+
+csr:cycle[] 和 csr:instret[] 计数器用于支持用户模式下的自性能分析，用户可两次读取计数器并计算差值，以评估用户软件的性能和行为。默认情况下，这些计数器不按特权模式进行过滤，因此，处理陷入特权级更高代码的陷阱（例如页错误或中断）时，它们仍会继续递增。这会导致两个问题：
+
+* 这会在用户观察到的计数器值中引入不可预测的噪声。
+* 这会将特权软件执行的相关信息泄露到用户模式。
+
+ext:smcntrpmf[] 通过为 csr:cycle[] 和 csr:instret[] 计数器引入特权模式过滤来解决这些问题。
+
+本扩展依赖于 extlink:zicntr[] 扩展。
+
+[[_csrs]]
+==== CSR
+
+[[_machine_counter_configuration_csrmcyclecfg_csrminstretcfg_registers]]
+===== 机器计数器配置（csr:mcyclecfg[]、csr:minstretcfg[]）寄存器
+
+[#norm:mcyclecfg_sz]##csr:mcyclecfg[] 和 csr:minstretcfg[] 是 64 位寄存器##，[#norm:mcyclecfg_op]##分别为 csr:cycle[] 和 csr:instret[] 计数器配置特权模式过滤##。[#norm:rv32_high_access]##仅在 RV32 中，访问 csr:mcyclecfg[] 和 csr:minstretcfg[] CSR 时访问的是低 32 位，而访问 csr:mcyclecfgh[] 和 csr:minstretcfgh[] CSR 时，分别访问 csr:mcyclecfg[] 和 csr:minstretcfg[] 的高 32 位##。
+
+[cols="^1,^1,^1,^1,^1,^1,^5",stripes=even,options="header"]
+|====
+|63 |62 |61 |60 |59 |58 |57:0
+|0 |MINH |SINH |UINH |VSINH |VUINH |_WPRI_
+|====
+
+[cols="15%,85%",options="header"]
+|====
+| 字段 | 说明
+| MINH | 置位时，禁止对 M 模式下的事件进行计数
+| SINH | 置位时，禁止对 S/HS 模式下的事件进行计数
+| UINH | 置位时，禁止对 U 模式下的事件进行计数
+| VSINH | 置位时，禁止对 VS 模式下的事件进行计数
+| VUINH | 置位时，禁止对 VU 模式下的事件进行计数
+|====
+
+[#norm:all_xinh_zero]##当所有 __x__INH 位均为 0 时，所有模式均使能事件计数##。
+
+[#norm:unimplemented_mode_bits]##对于 61:58 位中的每一位，若未实现与该位关联的特权模式，则该位为只读 0##。
+
+[#norm:csr_supervisor_access]##若实现了 Smcdeleg/Ssccfg 扩展，则可从监管级访问这些寄存器的内容##。
+
+[NOTE]
+====
+csr:mcyclecfg[] 采用 0x320 作为 CSR 编号会更自然，但该编号已分配给 csr:mcountinhibit[]。
+
+此寄存器格式与 Sscofpmf 为可编程计数器规定的格式一致。OF 位（位 63）为只读 0，因为这些计数器上溢时不会生成本地计数器上溢中断。
+====
+
+[[_counter_behavior]]
+==== 计数器行为
+
+[#norm:counter_inhibited_behavior]##csr:cycle[] 和 csr:instret[] 计数器的基本行为有如下修改：在禁止计数的特权模式下执行时，不进行计数##。
+此外，下文定义了如何对未禁止计数的特权模式与禁止计数的特权模式之间的转换进行计数。
+
+[#norm:cycle_counting]##csr:cycle[] 计数器仅在 CPU 处于未禁止计数的特权模式时对 CPU 周期进行计数##。
+模式转换操作（陷阱和陷阱返回）可能占用多个时钟周期，实现可将特权模式的变更报告为发生在其中任意一个周期（每次陷阱或陷阱返回发生时，所报告的周期可能不同）。
+
+[NOTE]
+====
+RISC-V ISA 并未要求每次陷阱或陷阱返回所占用的周期数都相同。实现可自由确定该周期数在多大程度上保持一致和可预测（或不一致、不可预测），对于特权模式发生变更的具体周期，情况也是如此。
+====
+
+对于 csr:instret[] 计数器，大多数指令不会影响模式转换，因此这些指令的行为很明确：[#norm:instret_non_inhibited]##在未禁止计数的模式下退休的指令会使 csr:instret[] 递增，而在禁止计数的模式下退休的指令则不会##。
+有两类指令可影响特权模式的变更：导致同步异常并陷入特权级更高模式的指令，以及返回到特权级较低模式的 xRET 指令。[#norm:instret_exception]##前者不视为退休，因此不会使 csr:instret[] 递增##。[#norm:instret_xret]##后者会退休，并且仅当原特权模式未禁止计数时，才宜使 csr:instret[] 递增##。
+
+[NOTE]
+====
+上述 csr:instret[] 定义旨在确保计数器以可预测的方式递增。例如，假设 csr:minstretcfg[] 的配置使除 U 模式外的所有模式均禁止计数。即使用户模式下的一条加载指令发生页错误或其他异常，它也应当只使计数器递增一次。按照此定义，该加载指令出错的那次执行不会使计数器递增（因为它不退休），处理程序中的指令也不会使其递增（因为它们在禁止计数的模式下执行），其中包括 xRET（可以认为它在未禁止计数的模式下退休，但它源自禁止计数的模式）。只有当该加载指令重新执行并退休后，才会使 csr:instret[] 递增。
+
+若指令由运行在某个特权模式下的软件模拟，且 csr:minstretcfg[] 禁止在该特权模式下计数，则模拟例程应模拟 csr:instret[] 的递增。
+====

@@ -1,0 +1,73 @@
+[[ext:svpbmt]]
+=== ext:svpbmt[] 基于页的内存类型扩展
+
+[#norm:Svpbmt_pte_bits]##在 Sv39、Sv48 和 Sv57 中，叶页表项的位 62-61 指示使用基于页的内存类型，这些类型将覆盖相关内存页的 PMA。##PBMT 位的编码见 <<norm:Svpbmt_enc_tbl>>。
+
+[#norm:Svpbmt_depends_Sv39]##Svpbmt 扩展依赖于 Sv39 扩展##。
+
+[[norm:Svpbmt_enc_tbl]]
+.Sv39、Sv48 和 Sv57 PTE 中 PBMT 字段的编码
+[%autowidth,float="center",align="center",cols="^,^,<",options="header"]
+|===
+|模式 |值 |请求的内存属性
+|PMA +
+NC +
+IO +
+-
+|0 +
+1 +
+2 +
+3
+|无 +
+不可缓存、幂等、弱序（RVWMO）、主内存 +
+不可缓存、非幂等、强序（I/O 排序）、I/O +
+__保留供未来标准使用__
+|===
+
+[#norm:Svpbmt_impl_may_override_pmas]##实现可覆盖 <<norm:Svpbmt_enc_tbl>> 未明确列出的其他 PMA。##
+例如，为与典型 I/O 区域的特征保持一致，对 PBMT=IO 的页进行非对齐内存访问时可能触发异常，即使底层区域是主内存，且相同访问在 PBMT=PMA 时本可成功。
+
+[NOTE]
+====
+未来的扩展可对可覆盖的 PMA 提供更多控制、更细粒度的控制或二者兼有。
+====
+
+对于非叶 PTE，位 62-61 保留供未来标准使用。
+[#norm:Svpbmt_nonleaf_pte_pbmt_must_be_zero]##在标准扩展定义其用途之前，软件应将其清零以保持前向兼容性，否则将触发页错误异常。##
+
+对于叶 PTE，将位 62-61 设置为值 3 属于保留供未来标准使用的用法。
+[#norm:Svpbmt_leaf_pte_pbmt_reserved_3_fault]##在标准扩展定义该值之前，于叶 PTE 中使用此保留值会触发页错误异常。##
+
+当 PBMT 设置将主内存页的属性覆盖为 I/O，或将 I/O 页的属性覆盖为主内存时，[#norm:Svpbmt_obeys_mem_ordering]##对此类页的内存访问遵循最终有效属性的内存排序规则##，具体如下。
+
+[#norm:Svpbmt_io_pma_nc_pbmt_obey_rvwmo]##若某页的底层物理内存属性为 I/O，且该页的 PBMT=NC，则对该页的访问遵循 RVWMO。##但是，[#norm:Svpbmt_io_pma_nc_pbmt_treated_as_io_and_memory]##就 FENCE、_.aq_ 和 _.rl_ 而言，对此类页的访问视为__同时属于__ I/O 访问和主内存访问。##
+
+
+若某页的底层物理内存属性为主内存，且该页的 PBMT=IO，则[#norm:Svpbmt_memory_pma_io_pbmt_strong_io_ordering]##对该页的访问遵循强通道 0 I/O 排序规则。##但是，[#norm:Svpbmt_memory_pma_io_pbmt_treated_as_io_and_memory]##就 FENCE、_.aq_ 和 _.rl_ 而言，对此类页的访问视为__同时属于__ I/O 访问和主内存访问。##
+
+[NOTE]
+====
+若地址范围以 PBMT=NC 映射，则编写为依赖 I/O 强排序规则的设备驱动程序将无法正确运行。因此，不建议采用这种配置。
+
+不过，使用 PBMT=NC 映射物理 I/O 区域通常仍然有用，因为这样可以执行写合并和推测访问。在采取充分谨慎措施的情况下，此类优化很可能提升性能。
+====
+
+[#norm:Svpbmt_aliasing_attribute]##使用非零 PBMT 编码的 Svpbmt 时，同一物理页的多个虚拟别名可能同时存在，并带有不同的内存属性。通过启用 Svpbmt 的 PTE 建立的 U 模式或 S 模式映射，针对给定物理内存区域观察到的内存属性，也可能不同于 M 模式或 MODE=Bare 时对同一页的并发访问。在这些情况下，属性所规定的行为（包括一致性；在其他情况下一致性不受影响）可能无法得到保证。##
+
+[#norm:Svpbmt_noncacheable_aliasing_no_coherence_loss]##使用两种不同的不可缓存属性（例如 NC 和 IO）访问同一位置不会导致一致性丢失##，但[#norm:Svpbmt_noncacheable_aliasing_may_weaken_ordering]##产生的内存排序可能弱于较严格属性通常保证的排序##。在此类访问之间执行[#norm:Svpbmt_noncacheable_aliasing_fence_prevents_ordering_loss]##`fence iorw, iorw` 指令足以防止内存排序丢失##。
+
+使用不同的可缓存性属性访问同一位置[#norm:Svpbmt_cacheable_aliasing_may_cause_coherence_loss]##可能导致一致性丢失##。在此类访问之间执行以下序列，[#norm:Svpbmt_cacheable_aliasing_fence_flush_fence_required]##既可防止一致性丢失，也可防止内存排序丢失##：`fence iorw, iorw`，随后对该位置中的地址执行 `cbo.flush`，再执行 `fence iorw, iorw`。
+
+[NOTE]
+====
+由此可见，如果之后可能使用原始属性引用同一位置，则在此之前应重复执行该序列。
+
+***
+
+在某些情况下，较弱的序列可能足以防止一致性丢失。待 RVWMO 内存模型与 Zicbom 扩展中指令的交互完成形式化后，将详细说明这些情况。
+====
+
+在 H 扩展中启用两阶段地址转换时，基于页的内存类型也分两个阶段应用。首先，[#norm:Svpbmt_hgatp_stage_override_rule]##若 `hgatp`.MODE 不为零，则 G 阶段 PTE 中非零的 PBMT 位将覆盖 PMA 中的属性，生成一组中间属性##。否则，PMA 充当中间属性。其次，[#norm:Svpbmt_vsatp_stage_override_rule]##若 `vsatp`.MODE 不为零，则 VS 阶段 PTE 中非零的 PBMT 位将覆盖中间属性，生成访问相关页时所使用的最终属性集##。否则，将中间属性用作最终属性集。
+
+NOTE: 这些最终属性适用于需经过两阶段地址转换的隐式访问和显式访问。
+对于不经过第一阶段地址转换的访问（例如 VS 阶段页表访问），则改用中间属性。

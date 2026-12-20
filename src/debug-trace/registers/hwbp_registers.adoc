@@ -1,0 +1,1495 @@
+// Frozen from the RISC-V Debug Specification v1.0 (Ratified, 2025-02-21),
+// generated from xml/hwbp_registers.xml in riscv/riscv-debug-spec. Do not regenerate;
+// edit this file directly if an erratum requires a change.
+[#norm:Sdtrig_tm_regs_mode]##除 {csr-mscontext}、{csr-scontext} 和 {csr-hcontext} 外，触发器模块寄存器仅可在 M 模式和调试模式下访问##，以防不受信任的用户代码未经 OS 许可而进入调试模式。
+
+本节中，XLEN 指当前执行模式下的有效 XLEN。在各模式可采用不同 XLEN 值的系统中，按以下方式处理。
+[#norm:Sdtrig_fields_xlen_retain]##无论 XLEN 为何，各字段均保留其值，XLEN 仅影响这些字段在寄存器中的位置##（如 {tdata1-type}）。[#norm:Sdtrig_fields_xlen_high]##某些字段在 XLEN 为 64 时比在 XLEN 为 32 时更宽（如 {textra32-svalue}）。这类字段的高位会保留其值，但在 XLEN 为 32 时无法读取。##
+[#norm:Sdtrig_xlen32_write_clears]##XLEN 为 32 时修改寄存器会将该寄存器中所有不可访问的位清零。##
+[[norm:Sdtrig_csr_addr_tbl]]
+.触发器模块寄存器
+[cols="1,6,2",options="header"]
+|===
+|地址 |名称 |所在节
+|0x5a8 |监管模式上下文（{csr-scontext}）| xref:csr-scontext[]
+|0x6a8 |虚拟机监控器上下文（{csr-hcontext}）| xref:csr-hcontext[]
+|0x7a0 |触发器选择（{csr-tselect}）| xref:csr-tselect[]
+|0x7a1 |触发器数据 1（{csr-tdata1}）| xref:csr-tdata1[]
+|0x7a1 |匹配控制（{csr-mcontrol}）| xref:csr-mcontrol[]
+|0x7a1 |匹配控制类型 6（{csr-mcontrol6}）| xref:csr-mcontrol6[]
+|0x7a1 |指令计数（{csr-icount}）| xref:csr-icount[]
+|0x7a1 |中断触发器（{csr-itrigger}）| xref:csr-itrigger[]
+|0x7a1 |异常触发器（{csr-etrigger}）| xref:csr-etrigger[]
+|0x7a1 |外部触发器（{csr-tmexttrigger}）| xref:csr-tmexttrigger[]
+|0x7a2 |触发器数据 2（{csr-tdata2}）| xref:csr-tdata2[]
+|0x7a3 |触发器数据 3（{csr-tdata3}）| xref:csr-tdata3[]
+|0x7a3 |触发器附加信息（RV32）（{csr-textra32}）| xref:csr-textra32[]
+|0x7a3 |触发器附加信息（RV64）（{csr-textra64}）| xref:csr-textra64[]
+|0x7a4 |触发器信息（{csr-tinfo}）| xref:csr-tinfo[]
+|0x7a5 |触发器控制（{csr-tcontrol}）| xref:csr-tcontrol[]
+|0x7a8 |机器模式上下文（{csr-mcontext}）| xref:csr-mcontext[]
+|0x7aa |机器模式监管上下文（{csr-mscontext}）| xref:csr-mscontext[]
+|===
+[[csr-tselect]]
+==== 触发器选择（(((tselect))），位于 0x7a0）
+
+[#norm:tselect_op]##此寄存器确定可通过其他触发器模块寄存器访问哪个触发器。## [#norm:tselect_optional]##若未实现任何触发器，则此寄存器为可选。## [#norm:tselect_contiguous]##可访问触发器的编号应从 0 开始并保持连续。##
+
+[#norm:tselect_warl_out_of_range]##此寄存器为 *WARL*。
+写入大于或等于受支持触发器数量的值，可能导致此寄存器中的值与写入值不同，也可能使其指向 {tdata1-type}=0 的触发器。##
+为验证所写入的是有效索引，调试器可读回该值，检查 {csr-tselect} 是否保存了所写入的值，并读取 {csr-tdata1}，确认 {tdata1-type} 非零。
+
+由于调试模式和 M 模式均可使用触发器，外部调试器若修改了此寄存器，则应恢复其原值。
+
+[#norm:tselect_acc]##此 CSR 可读写。##
+
+[[norm:tselect_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "index" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "XLEN" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[csr-tdata1]]
+==== 触发器数据 1（(((tdata1))），位于 0x7a1）
+
+[#norm:tdata1_op]##此寄存器用于访问由 {csr-tselect} 选定的触发器。##
+[#norm:tdata1_rst]##此处列出的复位值适用于所有底层触发器。##
+
+[[norm:tdata1_optional]]
+若未实现任何触发器，则此寄存器为可选。
+
+[#norm:tdata1_write0_disable]##向此寄存器写入 0 后，应使触发器处于禁用状态。##
+若此触发器支持多种类型，则硬件宜通过将 {tdata1-type} 改为 15 来禁用它。
+
+[#norm:tdata1_acc]##此 CSR 可读写。##
+
+[[norm:tdata1_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "" "XLEN-4" "" "" "XLEN-5" "" "" "XLEN-6" "" "" "" "" "" "" "0" "" "" "" "" "" "" ""]})
+(draw-box (text "type" {:font-size 20}) {:span 5})
+(draw-box (text "dmode" {:font-size 20}) {:span 3})
+(draw-box (text "data" {:font-size 20}) {:span 9})
+(draw-box "" {:span 7 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "XLEN - 5" {:span 9 :borders {}})
+(draw-box "" {:span 7 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问权限 |复位值
+|[[tdata1-type]][[norm:tdata1_type_acc]] `((type))`
+a|
+
+[#norm:tdata1_type_none]##0（无）：此 {csr-tselect} 处没有触发器。##
+
+
+1（旧版）：该触发器是旧版 SiFive 地址匹配触发器。不宜实现此类触发器，本文不再对其作进一步说明。
+
+
+[#norm:tdata1_type_mcontrol]##2（mcontrol）：该触发器为地址/数据匹配触发器。此寄存器其余位的作用见 {csr-mcontrol} 中的描述。##
+
+
+[#norm:tdata1_type_icount]##3（icount）：该触发器为指令计数触发器。此寄存器其余位的作用见 {csr-icount} 中的描述。##
+
+
+[#norm:tdata1_type_itrigger]##4（itrigger）：该触发器为中断触发器。此寄存器其余位的作用见 {csr-itrigger} 中的描述。##
+
+
+[#norm:tdata1_type_etrigger]##5（etrigger）：该触发器为异常触发器。此寄存器其余位的作用见 {csr-etrigger} 中的描述。##
+
+
+[#norm:tdata1_type_mcontrol6]##6（mcontrol6）：该触发器为地址/数据匹配触发器。此寄存器其余位的作用见 {csr-mcontrol6} 中的描述。##此类触发器与类型 2 触发器类似，但提供了额外功能，较新的实现宜使用类型 6 取代类型 2。
+
+
+[#norm:tdata1_type_tmexttrigger]##7（tmexttrigger）：该触发器是 TM 外部的触发源。此寄存器其余位的作用见 {csr-tmexttrigger} 中的描述。##
+
+
+[#norm:tdata1_type_custom]##12--14（自定义）：这些触发器类型可用于非标准用途。##
+
+
+[#norm:tdata1_type_disabled]##15（禁用）：此触发器已禁用。在此状态下，可向 {csr-tdata2} 和 {csr-tdata3} 写入该触发器所实现的任一类型支持的任意值。
+硬件忽略此寄存器中除 {tdata1-dmode} 外的其余位。##
+
+[#norm:tdata1_type_rsv]##其他值保留供将来使用。##
+a|*WARL*
+a|预置
+|[[tdata1-dmode]][[norm:tdata1_dmode_acc_rst]] `((dmode))`
+a|[#norm:tdata1_dmode_rdonly0_type_none]##若 {tdata1-type} 为 0，则此位硬连线为 0。##
+
+[#norm:tdata1_dmode_both]##0（两者均可）：调试模式和 M 模式均可写入选定 {csr-tselect} 处的 `tdata` 寄存器。##
+
+
+[#norm:tdata1_dmode_dmode]##1（dmode）：只有调试模式可以写入选定 {csr-tselect} 处的 `tdata` 寄存器。硬件忽略来自其他模式的写操作。##
+
+[#norm:tdata1_dmode_mode]##只能在调试模式下写入此位。##
+通常使用时，外部调试器在配置触发器时总会将此位置位。
+清除此位时，调试器还应将动作字段（其位置取决于 {tdata1-type}）设置为 1 以外的值。
+a|*WARL*
+a|0
+|[[tdata1-data]][[norm:tdata1_data_acc]] `((data))`
+a|[#norm:tdata1_data_rdonly0_type_none]##若 {tdata1-type} 为 0，则此字段硬连线为 0。##
+
+特定于触发器的数据。
+a|*WARL*
+a|预置
+|===
+
+[[csr-tdata2]]
+==== 触发器数据 2（(((tdata2))），位于 0x7a2）
+
+[#norm:tdata2_op]##此寄存器用于访问由 {csr-tselect} 选定的触发器。##
+[#norm:tdata2_rst]##此处列出的复位值适用于所有底层触发器。##
+
+特定于触发器的数据。[#norm:tdata2_optional]##若没有已实现的触发器使用此寄存器，则该寄存器为可选。##
+
+[#norm:tdata2_disabled_write]##若触发器已禁用，则可向此寄存器写入该触发器所支持的任一触发器类型支持的任意值。##
+
+[#norm:tdata2_sign_extend]##若 XLEN 小于 DXLEN，则写入此寄存器时将对写入值进行符号扩展。##
+
+[#norm:tdata2_acc]##此 CSR 可读写。##
+
+[[norm:tdata2_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "data" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "XLEN" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[csr-tdata3]]
+==== 触发器数据 3（(((tdata3))），位于 0x7a3）
+
+[#norm:tdata3_op]##此寄存器用于访问由 {csr-tselect} 选定的触发器。##
+[#norm:tdata3_rst]##此处列出的复位值适用于所有底层触发器。##
+
+特定于触发器的数据。[#norm:tdata3_optional]##若没有已实现的触发器使用此寄存器，则该寄存器为可选。##
+
+[#norm:tdata3_disabled_write]##若触发器已禁用，则可向此寄存器写入该触发器所支持的任一触发器类型支持的任意值。##
+
+[#norm:tdata3_sign_extend]##若 XLEN 小于 DXLEN，则写入此寄存器时将对写入值进行符号扩展。##
+
+[#norm:tdata3_acc]##此 CSR 可读写。##
+
+[[norm:tdata3_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "data" {:font-size 20}) {:span 9})
+(draw-box "" {:span 15 :borders {}})
+(draw-box "XLEN" {:span 9 :borders {}})
+(draw-box "" {:span 15 :borders {}})
+----
+
+[[csr-tinfo]]
+==== 触发器信息（(((tinfo))），位于 0x7a4）
+
+[#norm:tinfo_op]##此寄存器用于访问由 {csr-tselect} 选定的触发器。##
+[#norm:tinfo_rst]##此处列出的复位值适用于所有底层触发器。##
+
+[#norm:tinfo_optional]##若未实现任何触发器，或者 {tdata1-type} 不可写且 {tinfo-version} 将为 0，则此寄存器为可选。##在后一种情况下，调试器可从 {csr-tdata1} 读取唯一受支持的类型。
+
+[[norm:tinfo_acc]]
+写入此读写 CSR 不会产生任何影响。
+
+[[norm:tinfo_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "32" "31" "" "" "" "24" "23" "" "" "" "16" "15" "" "" "" "" "" "0" "" "" "" ""]})
+(draw-box (text "0" {:font-size 20}) {:span 3})
+(draw-box (text "version" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "info" {:font-size 20}) {:span 7})
+(draw-box "" {:span 4 :borders {}})
+(draw-box "XLEN - 32" {:span 3 :borders {}})
+(draw-box "8" {:span 5 :borders {}})
+(draw-box "8" {:span 5 :borders {}})
+(draw-box "16" {:span 7 :borders {}})
+(draw-box "" {:span 4 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问权限 |复位值
+|[[tinfo-version]][[norm:tinfo_version_acc]] `((version))`
+a|[#norm:tinfo_version_op]##包含所实现的 Sdtrig 扩展版本。##
+
+[#norm:tinfo_version_0]##0（0）：支持本规范在 2023 年 2 月 2 日创建的提交 5a5c078 中所述的触发器。##
+
+[[norm:tinfo_version_0_list]]
+--
+这些旧版本中：
+
+. {csr-mcontrol6} 具有与 {mcontrol-timing} 相同的时序位。
+. {mcontrol6-hit0} 的行为与 {mcontrol-hit} 完全相同。
+. {mcontrol6-hit1} 只读为 0。
+. 对于大于 64 位的访问大小，{mcontrol6-size} 的编码不同。
+--
+
+
+[#norm:tinfo_version_1]##1（1）：支持本文档已批准的 1.0 版本中所述的触发器。##
+a|*R*
+a|预置
+|[[tinfo-info]][[norm:tinfo_info_acc]] `((info))`
+a|[#norm:tinfo_info_op]##针对 {csr-tdata1} 中枚举的每个可能的 {tdata1-type}，此字段各有一位对应。第 N 位对应类型 N。若该位置位，则当前选定的触发器支持该类型。##
+
+[#norm:tinfo_info_no_trigger]##若当前选定的触发器不存在，则此字段的值为 1。##
+a|*R*
+a|预置
+|===
+
+[[csr-tcontrol]]
+==== 触发器控制（(((tcontrol))），位于 0x7a5）
+
+[#norm:tcontrol_mode]##此可选寄存器仅可在 M 模式和调试模式下访问，提供各种与触发器相关的控制位。##
+
+[#norm:tcontrol_acc]##此 CSR 可读写。##
+
+[[norm:tcontrol_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "" "" "" "" "8" "" "7" "" "6" "" "" "" "4" "3" "2" "" "" "" "0" "" "" ""]})
+(draw-box (text "0" {:font-size 20}) {:span 7})
+(draw-box (text "mpte" {:font-size 20}) {:span 3})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "mte" {:font-size 20}) {:span 1})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box "" {:span 3 :borders {}})
+(draw-box "XLEN - 8" {:span 7 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "" {:span 3 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问权限 |复位值
+|[[tcontrol-mpte]][[norm:tcontrol_mpte_acc_rst]] `((mpte))`
+a|M 模式先前触发器使能字段。
+
+{tcontrol-mpte} 和 {tcontrol-mte} 针对动作字段为 0 的触发器在 M 模式陷阱处理程序中触发的问题，提供了一种解决方案。详见 xref:nativetrigger[]。
+
+[#norm:tcontrol_mpte_op]##当任何陷阱陷入 M 模式时，将 {tcontrol-mpte} 设为 {tcontrol-mte} 的值。##
+a|*WARL*
+a|0
+|[[tcontrol-mte]][[norm:tcontrol_mte_acc_rst]] `((mte))`
+a|M 模式触发器使能字段。
+
+[#norm:tcontrol_mte_disabled]##0（禁用）：硬件线程处于 M 模式时，动作字段为 0 的触发器不匹配，也不触发。##
+
+
+[#norm:tcontrol_mte_enabled]##1（使能）：硬件线程处于 M 模式时，触发器能够匹配并触发。##
+
+[#norm:tcontrol_mte_trap]##当任何陷阱陷入 M 模式时，将 {tcontrol-mte} 设为 0。## [#norm:tcontrol_mte_mret]##执行 `mret` 时，将 {tcontrol-mte} 设为 {tcontrol-mpte} 的值。##
+a|*WARL*
+a|0
+|===
+
+[[csr-hcontext]]
+==== 虚拟机监控器上下文（(((hcontext))），位于 0x6a8）
+
+[#norm:hcontext_optional]##仅当实现 H 扩展时，才可实现此可选寄存器。若实现了此寄存器，则还应实现 {csr-mcontext}。##
+
+[#norm:hcontext_mode]##此寄存器仅可在 HS 模式、M 模式和调试模式下访问。## [#norm:hcontext_Smstateen]##若实现了 Smstateen，则在 HS 模式下的可访问性由 `mstateen0[57]` 控制。##
+
+[#norm:hcontext_alias]##此寄存器是 {csr-mcontext} 寄存器的别名，用于从 HS 模式访问 {mcontext-hcontext} 字段。##
+
+
+[[csr-scontext]]
+==== 监管模式上下文（(((scontext))），位于 0x5a8）
+
+[#norm:scontext_mode]##此可选寄存器仅可在 S/HS 模式、VS 模式、M 模式和调试模式下访问。##
+
+[#norm:scontext_Smstateen]##此 CSR 的可访问性由 Smstateen 扩展中的 `mstateen0[57]` 和 `hstateen0[57]` 控制。##如果在虚拟化系统中，虚拟机监控器不对 {csr-scontext} 进行切换，那么使能 {csr-scontext} 可能带来安全风险。
+
+[#norm:scontext_acc]##此 CSR 可读写。##
+
+[[norm:scontext_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "32" "31" "" "" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "0" {:font-size 20}) {:span 3})
+(draw-box (text "data" {:font-size 20}) {:span 9})
+(draw-box "" {:span 12 :borders {}})
+(draw-box "XLEN - 32" {:span 3 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "" {:span 12 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问权限 |复位值
+|[[scontext-data]][[norm:scontext_data_acc_rst]] `((data))`
+a|监管模式软件可向此寄存器写入上下文编号，该编号可用于设置仅在该特定上下文中触发的触发器。
+
+[#norm:scontext_data_sz]##实现可将此字段中任意数量的高位硬连线为 0。##在 RV32 上宜实现 16 位，在 RV64 上宜实现 32 位。
+a|*WARL*
+a|0
+|===
+
+[[csr-mcontext]]
+==== 机器模式上下文（(((mcontext))），位于 0x7a8）
+
+[#norm:mcontext_optional]##若实现了 {csr-hcontext}，则应实现此寄存器；否则，此寄存器为可选。## [#norm:mcontext_mode]##此寄存器仅可在 M 模式和调试模式下访问。##
+
+[NOTE]
+====
+{mcontext-hcontext} 主要用于在虚拟机监控器系统上设置触发器，使其仅在给定 VM 执行时触发。对于由 M 模式直接实现类似虚拟机监控器功能的系统，此字段也很有用。
+====
+
+[#norm:mcontext_acc]##此 CSR 可读写。##
+
+[[norm:mcontext_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "" "" "" "" "14" "13" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "0" {:font-size 20}) {:span 7})
+(draw-box (text "hcontext" {:font-size 20}) {:span 7})
+(draw-box "" {:span 10 :borders {}})
+(draw-box "XLEN - 14" {:span 7 :borders {}})
+(draw-box "14" {:span 7 :borders {}})
+(draw-box "" {:span 10 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问权限 |复位值
+|[[mcontext-hcontext]][[norm:mcontext_hcontext_acc_rst]] `((hcontext))`
+a|M 模式或 HS 模式（使用 {csr-hcontext}）软件可向此寄存器写入上下文编号，该编号可用于设置仅在该特定上下文中触发的触发器。
+
+[#norm:mcontext_hcontext_sz]##实现可将此字段中任意数量的高位硬连线为 0。##若未实现 H 扩展，宜在 RV32 上实现 6 位、在 RV64 上实现 13 位（通过 {csr-mcontext} 寄存器可见）。若实现了 H 扩展，宜在 RV32 上实现 7 位、在 RV64 上实现 14 位。
+a|*WARL*
+a|0
+|===
+
+[[csr-mscontext]]
+==== 机器模式监管上下文（(((mscontext))），位于 0x7aa）
+
+[#norm:mscontext_alias]##此可选寄存器是 {csr-scontext} 的别名##，[#norm:mscontext_mode]##仅可在 S/HS 模式、M 模式和调试模式下访问。##保留此寄存器是为了向后兼容 0.13 版。
+
+[NOTE]
+====
+此 CSR 的编码不符合特权级规范中的 CSR 地址映射约定。预计新实现不会支持此编码；若 {csr-scontext} 可用，预计新调试器也不会使用此 CSR。
+====
+
+
+[[csr-mcontrol]]
+==== 匹配控制（(((mcontrol))），位于 0x7a1）
+
+[#norm:mcontrol_op]##此寄存器用于访问由 {csr-tselect} 选定的触发器。##
+[#norm:mcontrol_rst]##此处列出的复位值适用于所有底层触发器。##
+
+[#norm:mcontrol_as_tdata1]##当 {tdata1-type} 为 2 时，可通过 {csr-tdata1} 访问此寄存器。##此触发器类型已弃用。保留它是为了向后兼容 0.13 版。
+
+[NOTE]
+====
+此触发器类型仅支持较新的 {csr-mcontrol6} 的部分功能。预计新实现不会支持此触发器类型；若 {csr-mcontrol6} 可用，预计新调试器也不会使用此触发器类型。
+====
+
+地址和数据触发器的实现在很大程度上取决于处理器核的实现方式。[#norm:mcontrol_fire_timing_impl]##为兼容各种实现，执行、加载和存储地址/数据触发器可在实现最方便的时间点触发。##
+调试器可按 {mcontrol-timing} 中的描述请求特定的时序。
+<<tab:hwbp_timing>> 给出了可获得最佳用户体验的建议时序。
+
+[#norm:mcontrol_chain_timing_mismatch]##由 {mcontrol-timing} 值不完全相同的触发器组成的链永远不会触发。##这意味着，要实现 <<tab:hwbp_timing>> 中的建议，对于能够与加载数据触发器组成链的加载地址触发器，宜支持两种时序。
+
+特权级规范规定，取指、加载或存储过程中发生的断点异常会将 `tval` CSR 更新为 0 或出错虚拟地址。[#norm:mcontrol_tval]##对于 {mcontrol-action}=0 的 mcontrol 触发器，出错虚拟地址就是正在访问且导致该触发器触发的地址。##
+[#norm:mcontrol_chain_tval]##若多个 mcontrol 触发器组成链，则出错虚拟地址是导致链中任一触发器触发的地址。##
+
+[[norm:mcontrol_textra]]
+若为此触发器实现了 {csr-textra32} 或 {csr-textra64}，则只有满足其中设置的条件时才会匹配。
+
+[#norm:mcontrol_acc]##此 CSR 可读写。##
+
+[[norm:mcontrol_enc_img]]
+--
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 28)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "" "XLEN-4" "" "" "XLEN-5" "" "" "XLEN-6" "" "XLEN-11" "" "" "XLEN-12" "" "" "23" "22" "" "21" "20" "" "19" "" "" "18" ""]})
+(draw-box (text "type" {:font-size 20}) {:span 5})
+(draw-box (text "dmode" {:font-size 20}) {:span 3})
+(draw-box (text "maskmax" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "sizehi" {:font-size 20}) {:span 3})
+(draw-box (text "hit" {:font-size 20}) {:span 1})
+(draw-box (text "select" {:font-size 20}) {:span 3})
+(draw-box (text "timing" {:font-size 20}) {:span 3})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "6" {:span 5 :borders {}})
+(draw-box "XLEN - 34" {:span 5 :borders {}})
+(draw-box "2" {:span 3 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+----
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 29)
+(draw-column-headers {:font-size 15 :height 17 :labels ["17" "" "16" "15" "" "" "" "12" "" "11" "" "10" "" "" "" "7" "6" "5" "4" "3" "" "2" "" "" "1" "" "" "0" ""]})
+(draw-box (text "sizelo" {:font-size 20}) {:span 3})
+(draw-box (text "action" {:font-size 20}) {:span 5})
+(draw-box (text "chain" {:font-size 20}) {:span 3})
+(draw-box (text "match" {:font-size 20}) {:span 5})
+(draw-box (text "m" {:font-size 20}) {:span 1})
+(draw-box (text "0" {:font-size 20}) {:span 1})
+(draw-box (text "s" {:font-size 20}) {:span 1})
+(draw-box (text "u" {:font-size 20}) {:span 1})
+(draw-box (text "execute" {:font-size 20}) {:span 3})
+(draw-box (text "store" {:font-size 20}) {:span 3})
+(draw-box (text "load" {:font-size 20}) {:span 3})
+(draw-box "2" {:span 3 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+----
+--
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位值
+|[[mcontrol-maskmax]][[norm:mcontrol_maskmax_acc]] `((maskmax))`
+a|[#norm:mcontrol_maskmax_op]##指定 {mcontrol-match} 为 1 时硬件支持的最大自然对齐 2 的幂（NAPOT）范围。该值是该范围所含字节数的以 2 为底的对数。
+值为 0 表示不支持 {mcontrol-match} 为 1。
+值为 63 对应最大的 NAPOT 范围，其大小为 2^63^ 字节。##
+a|*R*
+a|预设
+|[[mcontrol-sizehi]][[norm:mcontrol_sizehi_acc_rst]] `((sizehi))`
+a|[#norm:mcontrol_sizehi_op]##仅当 XLEN 至少为 64 时，此字段才存在。
+其中包含访问大小的高 2 位，低位来自 {mcontrol-sizelo}。##其用法见 {mcontrol-sizelo}。
+a|*WARL*
+a|0
+|[[mcontrol-hit]][[norm:mcontrol_hit_acc_rst]] `((hit))`
+a|[#norm:mcontrol_hit_op]##若实现了此位，则此位应在该触发器触发时置位，并且可在该触发器匹配时置位。
+该触发器的用户可随时将此位置位或清零。##此位用于确定哪些触发器发生了匹配。[#norm:mcontrol_hit_unimp]##若未实现此位，则其始终为 0，写入不起作用。##
+a|*WARL*
+a|0
+|[[mcontrol-select]][[norm:mcontrol_select_acc_rst]] `((select))`
+a|此位确定 XLEN 位比较值的内容。
+
+[#norm:mcontrol_select_address]##0（地址）：至少有 1 个比较值，其中包含此次访问的最低虚拟地址。##
+宜为此次访问涉及的其他虚拟地址提供额外的比较值。
+（例如，从 0x4000 读取 32 位数据时，最低地址为 0x4000，其他地址为 0x4001、0x4002 和 0x4003。）
+
+
+[#norm:mcontrol_select_data]##1（数据）：恰有 1 个比较值，其中包含所加载或存储的数据值，或者所执行的指令。
+比较值中超出数据访问大小的所有位均为 0。##
+a|*WARL*
+a|0
+|[[mcontrol-timing]][[norm:mcontrol_timing_acc_rst]] `((timing))`
+a|
+
+[#norm:mcontrol_timing_before]##0（之前）：此触发器的动作在触发它的指令退休前一刻执行，且执行时之前的所有指令均已退休。应将 `xepc` 或 {csr-dpc}（具体取决于 {mcontrol-action}）设置为匹配指令的虚拟地址。##
+
+[#norm:mcontrol_timing_before_load]##若将此与 {mcontrol-load} 和 {mcontrol-select}=1 结合使用，则即使该加载不会更新其目标寄存器，仍会执行内存访问（包括执行此类访问产生的任何副作用）。##调试器在例如内存映射 I/O 地址上设置此类断点时，宜考虑这一点。
+
+[[norm:mcontrol_timing_multi_access]]
+若一条指令与此触发器匹配，且该指令执行多次内存访问，则未规定在触发器触发前已完成哪些内存访问。
+
+
+[#norm:mcontrol_timing_after]##1（之后）：此触发器的动作在触发它的指令退休后执行。##宜在下一条指令退休前执行该动作，但与完全不实现触发器相比，以非精确方式实现触发器更为可取。[#norm:mcontrol_timing_after_xepc]##为保持程序流，应将 `xepc` 或 {csr-dpc}（具体取决于 {mcontrol-action}）设置为下一条必须执行的指令的虚拟地址。##
+
+大多数硬件只实现两种时序中的一种，具体可能取决于 {mcontrol-select}、{mcontrol-execute}、{mcontrol-load} 和 {mcontrol-store}。此位主要用于让硬件告知调试器将会发生的情况。[#norm:mcontrol_timing_writable]##硬件可将此位实现为完全可写##，此时调试器可获得略多的控制能力。
+
+对于 {mcontrol-timing} 为 0 的数据加载触发器，当调试器让硬件线程继续运行时，会再次执行同一加载。对于数据加载触发器，调试器应先尝试将断点的 {mcontrol-timing} 设为 1。
+
+[#norm:mcontrol_timing_overlap]##若 {mcontrol-timing} 为 0 的触发器发生匹配，这是否会阻止 {mcontrol-timing} 为 1 的触发器也发生匹配，由实现决定。##
+a|*WARL*
+a|0
+|[[mcontrol-sizelo]][[norm:mcontrol_sizelo_acc_rst]] `((sizelo))`
+a|此字段包含访问大小的低 2 位，高位来自 {mcontrol-sizehi}。组合值的含义如下：
+
+[#norm:mcontrol_size_any]##0（任意）：触发器将尝试匹配任意大小的访问。
+仅当 {mcontrol-select}=0 或访问大小为 XLEN 位时，此行为才有明确定义。##
+
+
+[#norm:mcontrol_size_8bit]##1（8 位）：触发器仅匹配 8 位内存访问。##
+
+
+[#norm:mcontrol_size_16bit]##2（16 位）：触发器仅匹配 16 位内存访问或 16 位指令的执行。##
+
+
+[#norm:mcontrol_size_32bit]##3（32 位）：触发器仅匹配 32 位内存访问或 32 位指令的执行。##
+
+
+[#norm:mcontrol_size_48bit]##4（48 位）：触发器仅匹配 48 位指令的执行。##
+
+
+[#norm:mcontrol_size_64bit]##5（64 位）：触发器仅匹配 64 位内存访问或 64 位指令的执行。##
+
+
+[#norm:mcontrol_size_80bit]##6（80 位）：触发器仅匹配 80 位指令的执行。##
+
+
+[#norm:mcontrol_size_96bit]##7（96 位）：触发器仅匹配 96 位指令的执行。##
+
+
+[#norm:mcontrol_size_112bit]##8（112 位）：触发器仅匹配 112 位指令的执行。##
+
+
+[#norm:mcontrol_size_128bit]##9（128 位）：触发器仅匹配 128 位内存访问或 128 位指令的执行。##
+
+[#norm:mcontrol_size_support]##实现应支持值 0，其他所有值均为可选。##当实现支持地址触发器（{mcontrol-select}=0）时，这些触发器宜支持硬件线程所支持的所有访问大小和所有指令长度。
+
+RV32D 或 RV64V 等实现能执行宽度大于 XLEN 的加载和存储。自定义扩展也可支持宽度大于 XLEN 的指令。[#norm:mcontrol_select_data_xlen]##由于 {csr-tdata2} 的大小为 XLEN，因此存在一项已知限制：数据值触发器（{mcontrol-select}=1）只能支持不超过 XLEN 位的访问大小。##当实现支持数据值触发器（{mcontrol-select}=1）时，这些触发器宜支持硬件线程所支持的不超过 XLEN 位的所有访问大小，以及不超过 XLEN 位的所有指令长度。
+a|*WARL*
+a|0
+|[[mcontrol-action]][[norm:mcontrol_action_acc_rst]] `((action))`
+a|触发器触发时执行的动作。各值的说明见 xref:tab:action[]。
+a|*WARL*
+a|0
+|[[mcontrol-chain]][[norm:mcontrol_chain_acc_rst]] `((chain))`
+a|
+
+[#norm:mcontrol_chain_disabled]##0（禁用）：此触发器匹配时，执行配置的动作。##
+
+
+[#norm:mcontrol_chain_enabled]##1（使能）：若此触发器不匹配，则阻止下一个索引对应的触发器匹配。##
+
+[#norm:mcontrol_chain_start]##触发器链起始于某个 `chain`=0 的触发器之后第一个 `chain`=1 的触发器；若首个触发器的 `chain`=1，则触发器链直接起始于该触发器。链结束于其后第一个 `chain`=0 的触发器，该末尾触发器属于此链。硬件忽略除末尾触发器之外所有触发器的动作。当且仅当链中所有触发器同时匹配时，才执行该末尾触发器的动作。##
+
+调试器不宜以类型不同的触发器结束链。此类链的确切触发时机未定义。
+
+[#norm:mcontrol_chain_next]##由于 {mcontrol-chain} 会影响下一个触发器，若下一个触发器的 {tdata1-dmode} 为 1，则在写入 {csr-mcontrol} 且将 {tdata1-dmode} 设为 0 时，硬件应将 {mcontrol-chain} 清零。##
+此外，若前一个触发器的 {tdata1-dmode} 为 0 且 {mcontrol-chain} 为 1，则硬件宜忽略将 {tdata1-dmode} 设为 1 的 {csr-mcontrol} 写入。调试器写入 {csr-mcontrol} 时，应通过检查前一个触发器的 {mcontrol-chain} 来避免后一种情况。
+
+[#norm:mcontrol_chain_len_limit]##希望限制触发器链最大长度（例如为满足时序要求）的实现，可在对 {csr-mcontrol} 的写入会使链过长时，将该写入中的 {mcontrol-chain} 清零。##
+a|*WARL*
+a|0
+|[[mcontrol-match]][[norm:mcontrol_match_acc_rst]] `((match))`
+a|
+
+[#norm:mcontrol_match_equal]##0（相等）：任一比较值等于 {csr-tdata2} 时匹配。##
+
+
+[#norm:mcontrol_match_napot]##1（NAPOT）：任一比较值的高 `M` 位与 {csr-tdata2} 的高 `M` 位相等时匹配。
+`M` 等于 `XLEN-1` 减去 {csr-tdata2} 中最低的一个 0 位的索引。##调试器只宜向 {csr-tdata2} 写入满足 `M` + {mcontrol-maskmax} ≥ `XLEN` 且 `M` > 0 的值，否则触发器的匹配条件未定义。
+
+
+[#norm:mcontrol_match_ge]##2（大于或等于）：任一比较值按无符号数大于或等于 {csr-tdata2} 时匹配。##
+
+
+[#norm:mcontrol_match_lt]##3（小于）：任一比较值按无符号数小于 {csr-tdata2} 时匹配。##
+
+
+[#norm:mcontrol_match_mask_low]##4（低位掩码）：若任一比较值的 `XLEN/2-1:0` 等于 {csr-tdata2} 的 `XLEN/2-1:0`，则匹配；在此之前，先将该比较值的 `XLEN/2-1:0` 与 {csr-tdata2} 的 `XLEN-1:XLEN/2` 进行按位与运算。##
+
+
+[#norm:mcontrol_match_mask_high]##5（高位掩码）：若任一比较值的 `XLEN-1:XLEN/2` 等于 {csr-tdata2} 的 `XLEN/2-1:0`，则匹配；在此之前，先将该比较值的 `XLEN-1:XLEN/2` 与 {csr-tdata2} 的 `XLEN-1:XLEN/2` 进行按位与运算。##
+
+
+[#norm:mcontrol_match_not_equal]##8（不相等）：若按 {mcontrol-match}=0 判定不会匹配，则匹配。##
+
+
+[#norm:mcontrol_match_not_napot]##9（非 NAPOT）：若按 {mcontrol-match}=1 判定不会匹配，则匹配。##
+
+
+[#norm:mcontrol_match_not_mask_low]##12（非低位掩码）：若按 {mcontrol-match}=4 判定不会匹配，则匹配。##
+
+
+[#norm:mcontrol_match_not_mask_high]##13（非高位掩码）：若按 {mcontrol-match}=5 判定不会匹配，则匹配。##
+
+[#norm:mcontrol_match_rsv]##其他值保留供将来使用。##
+
+[#norm:mcontrol_comparisons]##所有比较都只考察比较值和 {csr-tdata2} 在当前模式下的低 XLEN 位。
+当 {mcontrol-select}=1 且访问大小为 N 位时，考察范围进一步缩小，只考察比较值和 {csr-tdata2} 的低 N 位。##
+a|*WARL*
+a|0
+|[[mcontrol-m]][[norm:mcontrol_m_acc_rst]] `((m))`
+a|[#norm:mcontrol_m_op]##置位时，在 M 模式下使能此触发器。##
+a|*WARL*
+a|0
+|[[mcontrol-s]][[norm:mcontrol_s_acc_rst]] `((s))`
+a|[#norm:mcontrol_s_op]##置位时，在 S/HS 模式下使能此触发器。##
+[#norm:mcontrol_s_rdonly0_no_smode]##若硬件线程不支持 S 模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[mcontrol-u]][[norm:mcontrol_u_acc_rst]] `((u))`
+a|[#norm:mcontrol_u_op]##置位时，在 U 模式下使能此触发器。##
+[#norm:mcontrol_u_rdonly0_no_umode]##若硬件线程不支持 U 模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[mcontrol-execute]][[norm:mcontrol_execute_acc_rst]] `((execute))`
+a|[#norm:mcontrol_execute_op]##置位时，若所执行指令的虚拟地址或操作码匹配，则触发器触发。##
+a|*WARL*
+a|0
+|[[mcontrol-store]][[norm:mcontrol_store_acc_rst]] `((store))`
+a|[#norm:mcontrol_store_op]##置位时，若任一存储操作的虚拟地址或数据匹配，则触发器触发。##
+a|*WARL*
+a|0
+|[[mcontrol-load]][[norm:mcontrol_load_acc_rst]] `((load))`
+a|[#norm:mcontrol_load_op]##置位时，若任一加载操作的虚拟地址或数据匹配，则触发器触发。##
+a|*WARL*
+a|0
+|===
+
+[[csr-mcontrol6]]
+==== 匹配控制类型 6（((mcontrol6))，位于 0x7a1）
+
+[#norm:mcontrol6_op]##此寄存器用于访问由 {csr-tselect} 选定的触发器。##
+[#norm:mcontrol6_rst]##此处列出的复位值适用于所有底层触发器。##
+
+[#norm:mcontrol6_as_tdata1]##当 {tdata1-type} 为 6 时，可通过 {csr-tdata1} 访问此寄存器。##
+
+[#norm:mcontrol6_tinfo_version]##按此处所述实现此触发器，要求 {tinfo-version} 大于或等于 1，这也意味着应实现 {csr-tinfo}。##
+
+在较新的实现中，此触发器取代 mcontrol，用于提供附加功能。
+
+地址触发器和数据触发器的实现在很大程度上取决于处理器核的实现方式。[#norm:mcontrol6_fire_timing_impl]##为适应各种实现，执行、加载和存储类地址/数据触发器可在最便于实现的时间点触发。##
+
+为获得最佳用户体验，<<tab:hwbp_timing>> 给出了建议的触发时机。其基本原则是，在指令即将执行前触发能让用户了解更多信息，因此更为可取。但是，视指令和条件而定，可能只有等指令部分执行后才能对触发条件求值。在这种情况下，让指令先退休再触发更为妥当，以避免可能影响系统状态的额外访存操作。
+
+[[tab:hwbp_timing]]
+.建议的触发时机
+[%autowidth,align="center",float="center",cols=">,<",options="header"]
+|===
+| 匹配类型 | 建议的触发时机
+| 执行地址             | 之前
+| 执行指令         | 之前
+| 执行地址+指令 | 之前
+| 加载地址                | 之前
+| 加载数据                   | 之后
+| 加载地址+数据           | 之后
+| 存储地址               | 之前
+| 存储数据                  | 之前
+| 存储地址+数据          | 之前
+|===
+
+[#norm:mcontrol6_chain_same_instr]##只有当链中的每个触发器都与同一条指令匹配时，触发器链才应触发。##
+
+特权规范规定，取指、加载或存储时发生的断点异常会将 `tval` CSR 更新为 0 或出错虚拟地址。[#norm:mcontrol6_tval]##对于 {mcontrol6-action}=0 的 mcontrol6 触发器，出错虚拟地址就是正在访问并导致该触发器触发的地址。## [#norm:mcontrol6_chain_tval]##若多个 mcontrol6 触发器链接在一起，则出错虚拟地址是导致任一链上触发器触发的地址。##
+
+[#norm:mcontrol6_match_napot_range]##在支持 {mcontrol6-match} 模式 1（NAPOT）的实现中，可能并非支持所有 NAPOT 范围。当 {maskmax6} ≥ 1 时，支持从 2^1^ 到 2^{maskmax6}^ 的所有 NAPOT 范围。##调试器可按以下步骤确定 maskmax6 的值：
+
+. 写入 {csr-tdata1}=0，以防 mcontrol6 触发器不支持当前 {csr-tdata2} 值。
+. 写入 {csr-tdata2}=0，mcontrol6 触发器始终支持该值。
+. 写入 {csr-tdata1}，使 {tdata1-type}=mcontrol6 且 {mcontrol6-match}=1。
+. 读取 {mcontrol6-match}。若其值不为 1，则不支持 NAPOT 匹配。
+. 向 {csr-tdata2} 写入全 1。
+. 读取 {csr-tdata2}。maskmax6 的值为最高一个 0 位的索引加 1。
+
+[#norm:mcontrol6_textra]##若为此触发器实现了 {csr-textra32} 或 {csr-textra64}，则只有满足其中设置的条件时才会匹配。##
+
+[NOTE]
+====
+设置 {mcontrol6-uncertain} 和 {mcontrol6-uncertainen} 是为了适应并非每次访存都能被触发模块完整观测的系统。例如，远端 AMO 中的数据值，以及执行多次访存的指令（如向量、压栈和弹栈指令）所执行访问的地址、数据和大小。
+
+虽然不确定机制用于处理这些情况，但它导致的误报数量可能多到使其无法使用。若 TM 能完整观测每次访存的细节，用户将获得好得多的调试体验。
+====
+
+[#norm:mcontrol6_acc]##此 CSR 可读写。##
+
+[[norm:mcontrol6_enc_img]]
+--
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 33)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "" "XLEN-4" "" "" "XLEN-5" "" "" "XLEN-6" "27" "" "26" "" "" "25" "" "24" "23" "" "22" "" "" "21" "" "20" "" "19" "18" "" "" "" "16"]})
+(draw-box (text "type" {:font-size 20}) {:span 5})
+(draw-box (text "dmode" {:font-size 20}) {:span 3})
+(draw-box (text "0" {:font-size 20}) {:span 3})
+(draw-box (text "uncertain" {:font-size 20}) {:span 3})
+(draw-box (text "hit1" {:font-size 20}) {:span 3})
+(draw-box (text "vs" {:font-size 20}) {:span 1})
+(draw-box (text "vu" {:font-size 20}) {:span 1})
+(draw-box (text "hit0" {:font-size 20}) {:span 3})
+(draw-box (text "select" {:font-size 20}) {:span 3})
+(draw-box (text "0" {:font-size 20}) {:span 3})
+(draw-box (text "size" {:font-size 20}) {:span 5})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "XLEN - 32" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "2" {:span 3 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+----
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 30)
+(draw-column-headers {:font-size 15 :height 17 :labels ["15" "" "" "" "12" "" "11" "" "10" "" "" "" "7" "6" "" "" "5" "" "" "4" "3" "" "2" "" "" "1" "" "" "0" ""]})
+(draw-box (text "action" {:font-size 20}) {:span 5})
+(draw-box (text "chain" {:font-size 20}) {:span 3})
+(draw-box (text "match" {:font-size 20}) {:span 5})
+(draw-box (text "m" {:font-size 20}) {:span 1})
+(draw-box (text "uncertainen" {:font-size 20}) {:span 5})
+(draw-box (text "s" {:font-size 20}) {:span 1})
+(draw-box (text "u" {:font-size 20}) {:span 1})
+(draw-box (text "execute" {:font-size 20}) {:span 3})
+(draw-box (text "store" {:font-size 20}) {:span 3})
+(draw-box (text "load" {:font-size 20}) {:span 3})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+----
+--
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[mcontrol6-uncertain]][[norm:mcontrol6_uncertain_acc_rst]] `((uncertain))`
+a|[#norm:mcontrol6_uncertain_op]##若实现此字段，TM 会在该触发器每次触发时更新它。##
+
+[#norm:mcontrol6_uncertain_certain]##0（确定）：已触发的触发器满足所配置的条件，或者此位未实现。##
+
+
+[#norm:mcontrol6_uncertain_uncertain]##1（不确定）：已触发的触发器可能并未完全满足所配置的条件。##由于实现方式所限，硬件无法确定。
+a|*WARL*
+a|0
+|[[mcontrol6-vs]][[norm:mcontrol6_vs_acc_rst]] `((vs))`
+a|[#norm:mcontrol6_vs_op]##置位时，在 VS 模式下使能此触发器。##
+[#norm:mcontrol6_vs_rdonly0_no_H]##若硬件线程不支持虚拟化模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[mcontrol6-vu]][[norm:mcontrol6_vu_acc_rst]] `((vu))`
+a|[#norm:mcontrol6_vu_op]##置位时，在 VU 模式下使能此触发器。##
+[#norm:mcontrol6_vu_rdonly0_no_H]##若硬件线程不支持虚拟化模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[mcontrol6-hit0]][[norm:mcontrol6_hit0_acc_rst]] `((hit0))`
+a|[#norm:mcontrol6_hit_op]##若实现这些位，{mcontrol6-hit1}（MSB）和 {mcontrol6-hit0}（LSB）组成一个 2 位字段。
+触发器触发时，TM 更新此字段。##调试器看到更新后，通常会向此字段写入 0，以便观察后续变化。
+
+[#norm:mcontrol6_hit_unimp]##若任一位未实现，则未实现的位为只读 0。##
+
+[#norm:mcontrol6_hit_false]##0（假）：触发器未触发。##
+
+
+[#norm:mcontrol6_hit_before]##1（之前）：触发器在与其匹配的指令退休之前、但在所有先前指令退休之后触发。这明确允许指令部分执行，如 xref:multistate[] 所述。##
+
+[#norm:mcontrol6_hit_before_xepc]##`xepc` 或 {csr-dpc}（取决于 {mcontrol6-action}）应设置为匹配指令的虚拟地址。##
+
+
+[#norm:mcontrol6_hit_after]##2（之后）：触发器在触发它的指令和至少另外 1 条指令退休之后触发。
+`xepc` 或 {csr-dpc}（取决于 {mcontrol6-action}）应设置为下一条必须执行的指令的虚拟地址，以保持程序流。##
+
+
+[#norm:mcontrol6_hit_imm_after]##3（紧接其后）：触发器在触发它的指令刚退休后、但在执行任何后续指令之前触发。
+`xepc` 或 {csr-dpc}（取决于 {mcontrol6-action}）应设置为下一条必须执行的指令的虚拟地址，以保持程序流。##
+
+[#norm:mcontrol6_hit_imm_after_done]##若该指令执行了多次访存，则所有这些访问均已完成。##
+a|*WARL*
+a|0
+|[[mcontrol6-select]][[norm:mcontrol6_select_acc_rst]] `((select))`
+a|此位确定 XLEN 位比较值的内容。
+
+[#norm:mcontrol6_select_address]##0（地址）：至少有 1 个比较值，且该值包含此次访问的最低虚拟地址。##
+此外，宜针对此次访问的其他虚拟地址提供额外的比较值。
+（例如，从 0x4000 进行 32 位读取时，最低地址为 0x4000，其他地址为 0x4001、0x4002 和 0x4003。）
+
+
+[#norm:mcontrol6_select_data]##1（数据）：恰好有 1 个比较值，其中包含加载或存储的数据值，或者所执行的指令。
+超出数据访问大小的所有位均包含 0。##
+a|*WARL*
+a|0
+|[[mcontrol6-size]][[norm:mcontrol6_size_acc_rst]] `((size))`
+a|
+
+[#norm:mcontrol6_size_any]##0（任意）：触发器将尝试匹配任意大小的访问。
+仅当 {mcontrol6-select}=0 或访问大小为 XLEN 时，行为才有明确定义。##
+
+
+[#norm:mcontrol6_size_8bit]##1（8 位）：触发器仅匹配 8 位内存访问。##
+
+
+[#norm:mcontrol6_size_16bit]##2（16 位）：触发器仅匹配 16 位内存访问或 16 位指令的执行。##
+
+
+[#norm:mcontrol6_size_32bit]##3（32 位）：触发器仅匹配 32 位内存访问或 32 位指令的执行。##
+
+
+[#norm:mcontrol6_size_48bit]##4（48 位）：触发器仅匹配 48 位指令的执行。##
+
+
+[#norm:mcontrol6_size_64bit]##5（64 位）：触发器仅匹配 64 位内存访问或 64 位指令的执行。##
+
+
+[#norm:mcontrol6_size_128bit]##6（128 位）：触发器仅匹配 128 位内存访问或 128 位指令的执行。##
+
+[#norm:mcontrol6_size_support]##实现应支持值 0，其他所有值均为可选。##实现支持地址触发器（{mcontrol6-select}=0）时，这些触发器宜支持硬件线程支持的所有访问大小以及所有指令大小。
+
+RV32D 或 RV64V 等实现能执行宽度大于 XLEN 的加载和存储。自定义扩展也可支持宽度大于 XLEN 的指令。[#norm:mcontrol6_select_data_xlen]##由于 {csr-tdata2} 的大小为 XLEN，存在一项已知限制：数据值触发器（{mcontrol6-select}=1）只能支持大小不超过 XLEN 位的访问。##实现支持数据值触发器（{mcontrol6-select}=1）时，这些触发器宜支持硬件线程支持的所有大小不超过 XLEN 的访问，以及所有长度不超过 XLEN 的指令。
+a|*WARL*
+a|0
+|[[mcontrol6-action]][[norm:mcontrol6_action_acc_rst]] `((action))`
+a|触发器触发时要采取的动作。各值的说明见 xref:tab:action[]。
+a|*WARL*
+a|0
+|[[mcontrol6-chain]][[norm:mcontrol6_chain_acc_rst]] `((chain))`
+a|
+
+[#norm:mcontrol6_chain_disabled]##0（禁用）：此触发器匹配时，采取所配置的动作。##
+
+
+[#norm:mcontrol6_chain_enabled]##1（使能）：此触发器不匹配期间，阻止下一个索引的触发器匹配。##
+
+[#norm:mcontrol6_chain_start]##触发器链起始于 `chain`=0 的触发器之后首个 `chain`=1 的触发器；若第一个触发器的 `chain`=1，则链直接起始于该触发器。链终止于其后首个 `chain`=0 的触发器，该末尾触发器也是链的一部分。除最后一个触发器外，硬件忽略其他触发器上配置的动作。当且仅当链中所有触发器同时匹配时，才采取该最后触发器的动作。##
+
+调试器不宜使用不同类型的触发器作为链的末尾。此类链的确切触发时间未定义。
+
+[#norm:mcontrol6_chain_next]##由于 {mcontrol6-chain} 会影响下一个触发器，若下一个触发器的 {tdata1-dmode} 为 1，则对于将 {tdata1-dmode} 设为 0 的 {csr-mcontrol6} 写操作，硬件应在其中将 {mcontrol6-chain} 清零。##
+此外，若前一个触发器的 {tdata1-dmode} 为 0 且 {mcontrol6-chain} 为 1，硬件宜忽略将 {tdata1-dmode} 设为 1 的 {csr-mcontrol6} 写操作。调试器写 {csr-mcontrol6} 时，应检查前一个触发器的 {mcontrol6-chain}，以避免出现后一种情况。
+
+[#norm:mcontrol6_chain_len_limit]##若实现希望限制触发器链的最大长度（例如为满足时序要求），可在会使链过长的 {csr-mcontrol6} 写操作中将 {mcontrol6-chain} 清零。##
+a|*WARL*
+a|0
+|[[mcontrol6-match]][[norm:mcontrol6_match_acc_rst]] `((match))`
+a|
+
+[#norm:mcontrol6_match_equal]##0（相等）：任一比较值等于 {csr-tdata2} 时匹配。##
+
+
+[#norm:mcontrol6_match_napot]##1（NAPOT）：任一比较值的高 `M` 位与 {csr-tdata2} 的高 `M` 位相符时匹配。
+`M` 为 `XLEN-1` 减去 {csr-tdata2} 中最低一个 0 位的索引。##
+[#norm:mcontrol6_match_napot_mask]##{csr-tdata2} 为 *WARL*；若将 `maskmax6-1:0` 位全部写为 1，则 `maskmax6-1` 位会变为 0，而 `maskmax6-2:0` 位的值未规定。##
+[#norm:mcontrol6_match_napot_legal]##{csr-tdata2} 的合法值要求 M + `maskmax6` ≥ `XLEN` 且 `M` > 0。##
+确定 maskmax6 的方法见上文。
+
+
+[#norm:mcontrol6_match_ge]##2（大于或等于）：按无符号数比较时，任一比较值大于或等于 {csr-tdata2} 即匹配。##
+
+
+[#norm:mcontrol6_match_lt]##3（小于）：按无符号数比较时，任一比较值小于 {csr-tdata2} 即匹配。##
+
+
+[#norm:mcontrol6_match_mask_low]##4（低位掩码）：在将比较值的 `XLEN/2-1:0` 位与 {csr-tdata2} 的 `XLEN-1:XLEN/2` 位进行与运算后，若任一比较值的 `XLEN/2-1:0` 位等于 {csr-tdata2} 的 `XLEN/2-1:0` 位，则匹配。##
+
+
+[#norm:mcontrol6_match_mask_high]##5（高位掩码）：在将比较值的 `XLEN-1:XLEN/2` 位与 {csr-tdata2} 的 `XLEN-1:XLEN/2` 位进行与运算后，若任一比较值的 `XLEN-1:XLEN/2` 位等于 {csr-tdata2} 的 `XLEN/2-1:0` 位，则匹配。##
+
+
+[#norm:mcontrol6_match_not_equal]##8（不相等）：若 {mcontrol6-match} `=0` 不会匹配，则此模式匹配。##
+
+
+[#norm:mcontrol6_match_not_napot]##9（非 NAPOT）：若 {mcontrol6-match} `=1` 不会匹配，则此模式匹配。##
+
+
+[#norm:mcontrol6_match_not_mask_low]##12（非低位掩码）：若 {mcontrol6-match} `=4` 不会匹配，则此模式匹配。##
+
+
+[#norm:mcontrol6_match_not_mask_high]##13（非高位掩码）：若 {mcontrol6-match} `=5` 不会匹配，则此模式匹配。##
+
+[#norm:mcontrol6_match_rsv]##其他值保留供未来使用。##
+
+[#norm:mcontrol6_comparisons]##所有比较都只检查比较值和 {csr-tdata2} 在当前模式下的低 XLEN 位。
+当 {mcontrol6-select}=1 且访问大小为 N 时，比较范围进一步缩小，只检查比较值和 {csr-tdata2} 的低 N 位。##
+a|*WARL*
+a|0
+|[[mcontrol6-m]][[norm:mcontrol6_m_acc_rst]] `((m))`
+a|[#norm:mcontrol6_m_op]##置位时，在 M 模式下使能此触发器。##
+a|*WARL*
+a|0
+|[[mcontrol6-uncertainen]][[norm:mcontrol6_uncertainen_acc_rst]] `((uncertainen))`
+a|
+
+[#norm:mcontrol6_uncertainen_disabled]##0（禁用）：只有硬件能够完全准确地判定此触发器时，它才会匹配。##
+
+
+[#norm:mcontrol6_uncertainen_enabled]##1（使能）：只要触发模块在完整掌握所执行操作信息的情况下此触发器有可能匹配，此触发器就会匹配。##
+a|*WARL*
+a|0
+|[[mcontrol6-s]][[norm:mcontrol6_s_acc_rst]] `((s))`
+a|[#norm:mcontrol6_s_op]##置位时，在 S/HS 模式下使能此触发器。##
+[#norm:mcontrol6_s_rdonly0_no_smode]##若硬件线程不支持 S 模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[mcontrol6-u]][[norm:mcontrol6_u_acc_rst]] `((u))`
+a|[#norm:mcontrol6_u_op]##置位时，在 U 模式下使能此触发器。##
+[#norm:mcontrol6_u_rdonly0_no_umode]##若硬件线程不支持 U 模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[mcontrol6-execute]][[norm:mcontrol6_execute_acc_rst]] `((execute))`
+a|[#norm:mcontrol6_execute_op]##置位时，触发器在所执行指令的虚拟地址或操作码上触发。##
+a|*WARL*
+a|0
+|[[mcontrol6-store]][[norm:mcontrol6_store_acc_rst]] `((store))`
+a|[#norm:mcontrol6_store_op]##置位时，触发器在任意存储操作的虚拟地址或数据上触发。##
+a|*WARL*
+a|0
+|[[mcontrol6-load]][[norm:mcontrol6_load_acc_rst]] `((load))`
+a|[#norm:mcontrol6_load_op]##置位时，触发器在任意加载操作的虚拟地址或数据上触发。##
+a|*WARL*
+a|0
+|===
+
+[[csr-icount]]
+==== 指令计数（((icount))，位于 0x7a1）
+
+[#norm:icount_op]##此寄存器用于访问由 {csr-tselect} 选定的触发器。##
+[#norm:icount_rst]##此处列出的复位值适用于所有底层触发器。##
+
+[#norm:icount_as_tdata1]##当 {tdata1-type} 为 3 时，可通过 {csr-tdata1} 访问此寄存器。##
+
+[[norm:icount_match_cond]]
+--
+此触发器在以下情况下匹配：
+
+. 一条指令在使能此触发器的特权模式下取指，随后退休。
+这明确包括各种模式下的所有 RET 指令。
+. 从使能此触发器的特权模式发生陷入。
+这明确包括因中断而发生的陷入。
+--
+
+[#norm:icount_multiple_match]##若在单条指令的执行期间发生多个上述事件，此触发器对于该指令仍只匹配一次。##
+
+[NOTE]
+====
+用于单步执行时，若处理程序执行完后不会重新执行原指令，icount 就需要匹配；例如，非法指令由特权软件模拟，且被模拟的指令永不退休。理想情况下，若处理程序稍后会重试该指令，icount 就不匹配；例如，发生页错误时，特权软件修改页表并返回出错指令，而该指令最终退休。区分这两种情况会导致规则复杂，因此这里仅规定所有陷入均匹配。另见 xref:stepicount[]。
+====
+
+[#norm:icount_count_decrement]##当 {icount-count} 大于 1 且触发器匹配时，{icount-count} 减 1。##
+
+[#norm:icount_count_one]##当 {icount-count} 为 1 且触发器匹配时，{icount-pending} 置位。此外，除非 {icount-count} 硬连线为 1，否则它将变为 0。##
+
+[#norm:icount_self_write]##上述规则的唯一例外是，触发器所匹配的指令是对 icount 触发器的写操作。在这种情况下，若 {icount-count} 原为 1，{icount-pending} 可能置位，也可能不置位。之后，{icount-count} 包含新写入的值。##
+
+[#norm:icount_count_zero]##{icount-count} 为 0 时将保持为 0，直到对其显式写入为止。##
+
+[#norm:icount_pending_fire]##{icount-pending} 置位时，触发器会在使能该触发器的模式下、执行任何后续指令之前触发。触发器触发时，{icount-pending} 清零。此外，若 {icount-count} 硬连线为 1，则 {icount-m}、{icount-s}、{icount-u}、{icount-vs} 和 {icount-vu} 均清零。##
+
+[#norm:icount_tval_zero]##若触发器触发时 {icount-action}=0，则在断点陷阱中向 `tval` CSR 写入 0。##
+
+[NOTE]
+====
+设置 {icount-pending} 旨在简洁地处理以下情况：{icount-action} 为 0、{icount-m} 为 0、{icount-u} 为 1、{icount-count} 为 1，且正在执行的 U 模式指令导致陷入 M 模式。此时，我们希望完整执行 M 模式处理程序，并在下一条 U 模式指令之前发生调试陷入。
+====
+
+[NOTE]
+====
+此触发器类型旨在为软件监控程序或本地调试提供单步执行功能。对于支持多个特权模式且希望调试低特权模式软件的系统，不必支持 {icount-count} 大于 1。
+====
+
+[#norm:icount_textra]##若为此触发器实现了 {csr-textra32} 或 {csr-textra64}，则只有满足其中设置的条件时才会匹配。##
+
+[#norm:icount_acc]##此 CSR 可读写。##
+
+[[norm:icount_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 32)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "" "XLEN-4" "" "" "XLEN-5" "" "" "XLEN-6" "27" "26" "25" "24" "23" "" "" "" "" "" "10" "9" "" "8" "" "7" "6" "5" "" "" "" "0"]})
+(draw-box (text "type" {:font-size 20}) {:span 5})
+(draw-box (text "dmode" {:font-size 20}) {:span 3})
+(draw-box (text "0" {:font-size 20}) {:span 3})
+(draw-box (text "vs" {:font-size 20}) {:span 1})
+(draw-box (text "vu" {:font-size 20}) {:span 1})
+(draw-box (text "hit" {:font-size 20}) {:span 1})
+(draw-box (text "count" {:font-size 20}) {:span 7})
+(draw-box (text "m" {:font-size 20}) {:span 1})
+(draw-box (text "pending" {:font-size 20}) {:span 3})
+(draw-box (text "s" {:font-size 20}) {:span 1})
+(draw-box (text "u" {:font-size 20}) {:span 1})
+(draw-box (text "action" {:font-size 20}) {:span 5})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "XLEN - 32" {:span 3 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "14" {:span 7 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "6" {:span 5 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[icount-vs]][[norm:icount_vs_acc_rst]] `((vs))`
+a|[#norm:icount_vs_op]##置位时，在 VS 模式下使能此触发器。##
+[#norm:icount_vs_rdonly0_no_H]##若硬件线程不支持虚拟化模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[icount-vu]][[norm:icount_vu_acc_rst]] `((vu))`
+a|[#norm:icount_vu_op]##置位时，在 VU 模式下使能此触发器。##
+[#norm:icount_vu_rdonly0_no_H]##若硬件线程不支持虚拟化模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[icount-hit]][[norm:icount_hit_acc_rst]] `((hit))`
+a|[#norm:icount_hit_op]##若实现此位，硬件会在此触发器触发时将其置位。此触发器的用户可随时将其置位或清零。##该位用于确定哪个或哪些触发器触发。[#norm:icount_hit_unimp]##若未实现此位，则其始终为 0，写入不起作用。##
+a|*WARL*
+a|0
+|[[icount-count]][[norm:icount_count_acc_rst]] `((count))`
+a|通常，在使能的模式下执行 {icount-count} 条指令后，触发器就会触发。精确行为见上文。
+a|*WARL*
+a|1
+|[[icount-m]][[norm:icount_m_acc_rst]] `((m))`
+a|[#norm:icount_m_op]##置位时，在 M 模式下使能此触发器。##
+a|*WARL*
+a|0
+|[[icount-pending]][[norm:icount_pending_acc_rst]] `((pending))`
+a|[#norm:icount_pending_op]##{icount-count} 从 1 递减到 0 时，此位置位。触发器触发时此位清零；触发器将在使能的模式之一中执行下一条指令之前触发。##
+a|*R/W*
+a|0
+|[[icount-s]][[norm:icount_s_acc_rst]] `((s))`
+a|[#norm:icount_s_op]##置位时，在 S/HS 模式下使能此触发器。##
+[#norm:icount_s_rdonly0_no_smode]##若硬件线程不支持 S 模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[icount-u]][[norm:icount_u_acc_rst]] `((u))`
+a|[#norm:icount_u_op]##置位时，在 U 模式下使能此触发器。##
+[#norm:icount_u_rdonly0_no_umode]##若硬件线程不支持 U 模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[icount-action]][[norm:icount_action_acc_rst]] `((action))`
+a|触发器触发时要采取的动作。各值的说明见 xref:tab:action[]。
+a|*WARL*
+a|0
+|===
+
+[[csr-itrigger]]
+==== 中断触发器（((itrigger))，位于 0x7a1）
+
+[#norm:itrigger_op]##此寄存器用于访问由 {csr-tselect} 选定的触发器。##
+[#norm:itrigger_rst]##此处列出的复位值适用于所有底层触发器。##
+
+[#norm:itrigger_as_tdata1]##当 {tdata1-type} 为 4 时，可通过 {csr-tdata1} 访问此寄存器。##
+
+[#norm:itrigger_fire]##发生中断陷入时，此触发器可触发。##
+
+[#norm:itrigger_enable_num]##通过将 {csr-tdata2} 中与中断编号对应的位置位，可针对各个中断编号使能此触发器。中断编号按陷阱处理程序的执行模式解释。##（例如，虚拟化中断编号并非在每种模式下都相同。）[#norm:itrigger_enable_nmi]##此外，可使用 {itrigger-nmi} 针对不可屏蔽中断使能此触发器。##
+
+[NOTE]
+====
+若 XLEN 为 32，则无法为异常代码大于 31 的中断设置触发器。RISC-V 特权规范的未来版本很可能定义异常代码 32 至 47。其中一些编号已被 RISC-V 高级中断架构采用。
+====
+
+[#norm:itrigger_subset]##硬件可能仅支持将此触发器用于部分中断。##调试器写入 {csr-tdata2} 后应读回该寄存器，以确认实际支持所请求的功能。
+
+[#norm:itrigger_timing]##触发器匹配时，它在陷入发生后、执行陷阱处理程序的第一条指令之前触发。## [#norm:itrigger_tval_zero]##若 {itrigger-action}=0，则按发生断点陷入的方式更新标准 CSR，并向相关 `tval` CSR 写入 0。##若断点陷阱不进入更高特权模式，则会丢失原陷入的 CSR 信息。有关此情况的更多信息，见 xref:nativetrigger[]。
+
+[#norm:itrigger_textra]##若为此触发器实现了 {csr-textra32} 或 {csr-textra64}，则只有满足其中设置的条件时才会匹配。##
+
+[#norm:itrigger_acc]##此 CSR 可读写。##
+
+[[norm:itrigger_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 30)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "" "XLEN-4" "" "" "XLEN-5" "" "" "XLEN-6" "" "" "XLEN-7" "" "" "" "" "13" "12" "11" "10" "9" "8" "7" "6" "5" "" "" "" "0"]})
+(draw-box (text "type" {:font-size 20}) {:span 5})
+(draw-box (text "dmode" {:font-size 20}) {:span 3})
+(draw-box (text "hit" {:font-size 20}) {:span 3})
+(draw-box (text "0" {:font-size 20}) {:span 7})
+(draw-box (text "vs" {:font-size 20}) {:span 1})
+(draw-box (text "vu" {:font-size 20}) {:span 1})
+(draw-box (text "nmi" {:font-size 20}) {:span 1})
+(draw-box (text "m" {:font-size 20}) {:span 1})
+(draw-box (text "0" {:font-size 20}) {:span 1})
+(draw-box (text "s" {:font-size 20}) {:span 1})
+(draw-box (text "u" {:font-size 20}) {:span 1})
+(draw-box (text "action" {:font-size 20}) {:span 5})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "XLEN - 19" {:span 7 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "6" {:span 5 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[itrigger-hit]][[norm:itrigger_hit_acc_rst]] `((hit))`
+a|[#norm:itrigger_hit_op]##若实现此位，硬件会在此触发器匹配时将其置位。此触发器的用户可随时将其置位或清零。##该位用于确定哪个或哪些触发器匹配。[#norm:itrigger_hit_unimp]##若未实现此位，则其始终为 0，写入不起作用。##
+a|*WARL*
+a|0
+|[[itrigger-vs]][[norm:itrigger_vs_acc_rst]] `((vs))`
+a|[#norm:itrigger_vs_op]##置位时，针对从 VS 模式陷入的中断使能此触发器。##
+[#norm:itrigger_vs_rdonly0_no_H]##若硬件线程不支持虚拟化模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[itrigger-vu]][[norm:itrigger_vu_acc_rst]] `((vu))`
+a|[#norm:itrigger_vu_op]##置位时，针对从 VU 模式陷入的中断使能此触发器。##
+[#norm:itrigger_vu_rdonly0_no_H]##若硬件线程不支持虚拟化模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[itrigger-nmi]][[norm:itrigger_nmi_acc_rst]] `((nmi))`
+a|[#norm:itrigger_nmi_op]##置位时，若此触发器已针对当前模式使能，不可屏蔽中断会使此触发器触发。##
+a|*WARL*
+a|0
+|[[itrigger-m]][[norm:itrigger_m_acc_rst]] `((m))`
+a|[#norm:itrigger_m_op]##置位时，针对从 M 模式陷入的中断使能此触发器。##
+a|*WARL*
+a|0
+|[[itrigger-s]][[norm:itrigger_s_acc_rst]] `((s))`
+a|[#norm:itrigger_s_op]##置位时，针对从 S/HS 模式陷入的中断使能此触发器。##
+[#norm:itrigger_s_rdonly0_no_smode]##若硬件线程不支持 S 模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[itrigger-u]][[norm:itrigger_u_acc_rst]] `((u))`
+a|[#norm:itrigger_u_op]##置位时，针对从 U 模式陷入的中断使能此触发器。##
+[#norm:itrigger_u_rdonly0_no_umode]##若硬件线程不支持 U 模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[itrigger-action]][[norm:itrigger_action_acc_rst]] `((action))`
+a|触发器触发时要采取的动作。各值的说明见 xref:tab:action[]。
+a|*WARL*
+a|0
+|===
+
+[[csr-etrigger]]
+==== 异常触发器（((etrigger))，位于 0x7a1）
+
+[#norm:etrigger_op]##此寄存器用于访问由 {csr-tselect} 选定的触发器。##
+[#norm:etrigger_rst]##此处列出的复位值适用于所有底层触发器。##
+
+[#norm:etrigger_as_tdata1]##当 {tdata1-type} 为 5 时，可通过 {csr-tdata1} 访问此寄存器。##
+
+[#norm:etrigger_fire]##此触发器可针对 `mcause` 中定义的最多 XLEN 个异常代码触发（`mcause` 在特权规范中说明，其中 Interrupt=0）。通过写入 {csr-tdata2} 中的相应位来配置这些异常原因。##（例如，要在发生非法指令异常时陷入，调试器将 {csr-tdata2} 的第 2 位置位。）
+
+[NOTE]
+====
+若 XLEN 为 32，则无法针对大于 31 的异常代码设置触发器。RISC-V 特权规范的未来版本很可能定义异常代码 32 至 47。
+
+====
+
+[#norm:etrigger_subset]##硬件可能仅支持部分异常。##调试器写入 {csr-tdata2} 后应读回该寄存器，以确认实际支持所请求的功能。
+
+[#norm:etrigger_timing]##触发器匹配时，它在陷入发生后、执行陷阱处理程序的第一条指令之前触发。## [#norm:etrigger_tval_zero]##若 {etrigger-action}=0，则按发生断点陷入的方式更新标准 CSR，并向相关 `tval` CSR 写入 0。##若断点陷阱不进入更高特权模式，则会丢失原陷入的 CSR 信息。有关此情况的更多信息，见 xref:nativetrigger[]。
+
+[#norm:etrigger_textra]##若为此触发器实现了 {csr-textra32} 或 {csr-textra64}，则只有满足其中设置的条件时才会匹配。##
+
+[#norm:etrigger_acc]##此 CSR 可读写。##
+
+[[norm:etrigger_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 30)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "" "XLEN-4" "" "" "XLEN-5" "" "" "XLEN-6" "" "" "XLEN-7" "" "" "" "" "13" "12" "11" "10" "9" "8" "7" "6" "5" "" "" "" "0"]})
+(draw-box (text "type" {:font-size 20}) {:span 5})
+(draw-box (text "dmode" {:font-size 20}) {:span 3})
+(draw-box (text "hit" {:font-size 20}) {:span 3})
+(draw-box (text "0" {:font-size 20}) {:span 7})
+(draw-box (text "vs" {:font-size 20}) {:span 1})
+(draw-box (text "vu" {:font-size 20}) {:span 1})
+(draw-box (text "0" {:font-size 20}) {:span 1})
+(draw-box (text "m" {:font-size 20}) {:span 1})
+(draw-box (text "0" {:font-size 20}) {:span 1})
+(draw-box (text "s" {:font-size 20}) {:span 1})
+(draw-box (text "u" {:font-size 20}) {:span 1})
+(draw-box (text "action" {:font-size 20}) {:span 5})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "XLEN - 19" {:span 7 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "6" {:span 5 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[etrigger-hit]][[norm:etrigger_hit_acc_rst]] `((hit))`
+a|[#norm:etrigger_hit_op]##若实现此位，硬件会在此触发器匹配时将其置位。此触发器的用户可随时将其置位或清零。##该位用于确定哪个或哪些触发器匹配。[#norm:etrigger_hit_unimp]##若未实现此位，则其始终为 0，写入不起作用。##
+a|*WARL*
+a|0
+|[[etrigger-vs]][[norm:etrigger_vs_acc_rst]] `((vs))`
+a|[#norm:etrigger_vs_op]##置位时，针对从 VS 模式陷入的异常使能此触发器。##
+[#norm:etrigger_vs_rdonly0_no_H]##若硬件线程不支持虚拟化模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[etrigger-vu]][[norm:etrigger_vu_acc_rst]] `((vu))`
+a|[#norm:etrigger_vu_op]##置位时，针对从 VU 模式陷入的异常使能此触发器。##
+[#norm:etrigger_vu_rdonly0_no_H]##若硬件线程不支持虚拟化模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[etrigger-m]][[norm:etrigger_m_acc_rst]] `((m))`
+a|[#norm:etrigger_m_op]##置位时，针对从 M 模式陷入的异常使能此触发器。##
+a|*WARL*
+a|0
+|[[etrigger-s]][[norm:etrigger_s_acc_rst]] `((s))`
+a|[#norm:etrigger_s_op]##置位时，针对从 S/HS 模式陷入的异常使能此触发器。##
+[#norm:etrigger_s_rdonly0_no_smode]##若硬件线程不支持 S 模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[etrigger-u]][[norm:etrigger_u_acc_rst]] `((u))`
+a|[#norm:etrigger_u_op]##置位时，针对从 U 模式陷入的异常使能此触发器。##
+[#norm:etrigger_u_rdonly0_no_umode]##若硬件线程不支持 U 模式，此位硬连线为 0。##
+a|*WARL*
+a|0
+|[[etrigger-action]][[norm:etrigger_action_acc_rst]] `((action))`
+a|触发器触发时要采取的动作。各值的说明见 xref:tab:action[]。
+a|*WARL*
+a|0
+|===
+
+[[csr-tmexttrigger]]
+==== 外部触发器（((tmexttrigger))，地址 0x7a1）
+
+[#norm:tmexttrigger_op]##此寄存器用于访问由 {csr-tselect} 选定的触发器。##
+[#norm:tmexttrigger_rst]##此处列出的复位值适用于所有底层触发器。##
+
+[#norm:tmexttrigger_as_tdata1]##当 {tdata1-type} 为 7 时，可通过 {csr-tdata1} 访问此寄存器。##
+
+[#norm:tmexttrigger_fire]##当任一选中的 TM 外部触发器输入发出信号时，此触发器触发。## [#norm:tmexttrigger_inputs]##最多可选择 16 个来自 TM 之外其他模块的 TM 外部触发器输入（例如，用于指示 hpmcounter 溢出）。## [#norm:tmexttrigger_subset]##硬件可不支持任何 TM 外部触发器输入，也可仅支持少数几个（从 TM 外部触发器输入 0 开始连续编号）。## [#norm:tmexttrigger_unsupported]##不支持的输入硬连线为无效状态。##
+
+[#norm:tmexttrigger_tval_zero]##若此触发器在 {tmexttrigger-action}=0 时触发，则在断点陷阱发生时向 `tval` CSR 写入 0。## [#norm:tmexttrigger_async]##此触发器异步触发，但与其他触发器一样，其委托受 medeleg[3] 控制。##
+
+[#norm:tmexttrigger_prevented]##当 xref:nativetrigger[] 中的某种机制阻止触发器触发时，TM 外部触发器输入仍可能发出信号。## [#norm:tmexttrigger_pending]##若无法触发，实现可完全忽略该信号（丢弃此触发事件），也可将相应操作保持为挂起状态，待允许触发后再触发此触发器。##
+
+[NOTE]
+====
+{tmexttrigger-intctl} 旨在供 RISC-V 特权架构扩展中核心本地中断控制器（CLIC）的 `clicinttrig` 机制使用。
+====
+
+[#norm:tmexttrigger_acc]##此 CSR 可读写。##
+
+[[norm:tmexttrigger_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 31)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "XLEN-1" "" "XLEN-4" "" "" "XLEN-5" "" "" "XLEN-6" "" "" "XLEN-7" "" "" "23" "" "22" "" "21" "" "" "" "" "" "6" "5" "" "" "" "0"]})
+(draw-box (text "type" {:font-size 20}) {:span 5})
+(draw-box (text "dmode" {:font-size 20}) {:span 3})
+(draw-box (text "hit" {:font-size 20}) {:span 3})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "intctl" {:font-size 20}) {:span 3})
+(draw-box (text "select" {:font-size 20}) {:span 7})
+(draw-box (text "action" {:font-size 20}) {:span 5})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "XLEN - 29" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "16" {:span 7 :borders {}})
+(draw-box "6" {:span 5 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |说明 |访问 |复位
+|[[tmexttrigger-hit]][[norm:tmexttrigger_hit_acc_rst]] `((hit))`
+a|[#norm:tmexttrigger_hit_op]##若实现此位，则当此触发器匹配时，硬件将其置位。此触发器的用户可随时将其置位或清零。##该位用于确定哪些触发器发生了匹配。[#norm:tmexttrigger_hit_unimp]##若未实现此位，则其恒为 0，写入该位不起作用。##
+a|*WARL*
+a|0
+|[[tmexttrigger-intctl]][[norm:tmexttrigger_intctl_acc_rst]] `((intctl))`
+a|[#norm:tmexttrigger_intctl_op]##此可选位置位时，只要所连接的中断控制器发出触发信号，此触发器就会触发。##
+a|*WARL*
+a|0
+|[[tmexttrigger-select]][[norm:tmexttrigger_select_acc_rst]] `((select))`
+a|[#norm:tmexttrigger_select_op]##选择最多 16 个 TM 外部触发器输入的任意组合，用于使此触发器触发。##
+a|*WARL*
+a|0
+|[[tmexttrigger-action]][[norm:tmexttrigger_action_acc_rst]] `((action))`
+a|触发器触发时采取的操作。各取值的说明见 xref:tab:action[]。
+a|*WARL*
+a|0
+|===
+
+[[csr-textra32]]
+==== 触发器附加寄存器（RV32）（((textra32))，地址 0x7a3）
+
+[#norm:textra32_op]##此寄存器用于访问由 {csr-tselect} 选定的触发器。##
+[#norm:textra32_rst]##此处列出的复位值适用于所有底层触发器。##
+
+[#norm:textra32_as_tdata3]##当 {tdata1-type} 为 2、3、4、5 或 6 且 XLEN=32 时，可通过 {csr-tdata3} 访问此寄存器。##
+
+[#norm:textra32_dxlen64]##若 DXLEN 大于或等于 64，此寄存器提供对 {csr-textra64} 中所定义各字段低位的访问。写入此寄存器会将 {csr-textra64} 中对应字段的高位清零。##
+
+[[norm:textra32_optional]]
+此寄存器中的所有功能均为可选。{textra32-mhvalue} 和 {textra32-svalue} 的任意数量高位均可固定为 0。{textra32-mhselect} 和 {textra32-sselect} 可仅支持 0（忽略）。
+
+以字节粒度将 {csr-scontext} 与 {textra32-svalue} 进行比较，使 {csr-scontext} 可定义为包含多个比较元素。例如，软件插桩可将 {csr-scontext} 的值编程为不同 ID 上下文的拼接，如进程 ID 和线程 ID。随后，用户可依据 {textra32-sbytemask} 对字节比较进行编程，以在比较中包含一个或多个上下文。
+
+[#norm:textra32_sbytemask_scontext]##字节掩码仅适用于 {csr-scontext} 比较，即 {textra32-sselect} 为 1 时。##
+
+[NOTE]
+====
+注意，sselect 和 mhselect 过滤在所有模式下均适用，包括 M 模式和 S 模式。如有需要，调试器可使用触发器的模式过滤位，将匹配限制在其认为 ASID/VMID/scontext/hcontext 处于活动状态的模式下。
+====
+
+[#norm:textra32_acc]##此 CSR 可读写。##
+
+[[norm:textra32_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 28)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "26" "25" "" "" "" "23" "22" "" "" "" "20" "19" "" "18" "17" "" "" "" "" "" "2" "1" "" "0"]})
+(draw-box (text "mhvalue" {:font-size 20}) {:span 5})
+(draw-box (text "mhselect" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "sbytemask" {:font-size 20}) {:span 3})
+(draw-box (text "svalue" {:font-size 20}) {:span 7})
+(draw-box (text "sselect" {:font-size 20}) {:span 3})
+(draw-box "6" {:span 5 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "2" {:span 3 :borders {}})
+(draw-box "16" {:span 7 :borders {}})
+(draw-box "2" {:span 3 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |说明 |访问 |复位
+|[[textra32-mhvalue]][[norm:textra32_mhvalue_acc_rst]] `((mhvalue))`
+a|与 {textra32-mhselect} 配合使用的数据。
+a|*WARL*
+a|0
+|[[textra32-mhselect]][[norm:textra32_mhselect_acc_rst]] `((mhselect))`
+a|
+
+[#norm:textra32_mhselect_ignore]##0（ignore）：忽略 {textra32-mhvalue}。##
+
+
+[#norm:textra32_mhselect_mcontext]##4（mcontext）：仅当 {csr-mcontext}/{csr-hcontext} 的低位等于 {textra32-mhvalue} 时，此触发器才会匹配或触发。##
+
+[#norm:textra32_mhselect_mcx_select]##1、5（mcontext_select）：仅当 {csr-mcontext}/{csr-hcontext} 的低位等于 {{textra32-mhvalue}, mhselect[2]} 时，此触发器才会匹配或触发。##
+
+[#norm:textra32_mhselect_vmid_select]##2、6（vmid_select）：仅当 hgatp 中的 VMID 等于 {{textra32-mhvalue}, mhselect[2]} 的低 VMIDMAX 位（VMIDMAX 在特权规范中定义）时，此触发器才会匹配或触发。##
+
+[#norm:textra32_mhselect_rsv]##3、7（reserved）：保留。##
+
+[#norm:textra32_mhselect_no_H]##若不支持 H 扩展，唯一合法取值为 0 和 4。##
+a|*WARL*
+a|0
+|[[textra32-sbytemask]][[norm:textra32_sbytemask_acc_rst]] `((sbytemask))`
+a|[#norm:textra32_sbytemask_op]##当此字段的最低有效位为 1 时，若 {textra32-sselect}=1，则在比较中忽略位 7:0。当此字段的次低有效位为 1 时，若 {textra32-sselect}=1，则在比较中忽略位 15:8。##
+a|*WARL*
+a|0
+|[[textra32-svalue]][[norm:textra32_svalue_acc_rst]] `((svalue))`
+a|与 {textra32-sselect} 配合使用的数据。
+
+不支持 S 模式时，此字段宜固定为 0。
+a|*WARL*
+a|0
+|[[textra32-sselect]][[norm:textra32_sselect_acc_rst]] `((sselect))`
+a|
+
+[#norm:textra32_sselect_ignore]##0（ignore）：忽略 {textra32-svalue}。##
+
+
+[#norm:textra32_sselect_scontext]##1（scontext）：仅当 {csr-scontext} 的低位等于 {textra32-svalue} 时，此触发器才会匹配或触发。##
+
+
+[[norm:textra32_sselect_asid]]
+--
+2（asid）：仅当满足下列条件之一时，此触发器才会匹配或触发：
+
+* 当前模式为 VS 模式或 VU 模式，且 `vsatp` 中的 ASID 等于 {textra32-svalue} 的低 ASIDMAX 位（ASIDMAX 在特权规范中定义）。
+
+* 在所有其他模式下，`satp` 中的 ASID 等于 {textra32-svalue} 的低 ASIDMAX 位（ASIDMAX 在特权规范中定义）。
+--
+
+不支持 S 模式时，此字段宜固定为 0。
+a|*WARL*
+a|0
+|===
+
+[[csr-textra64]]
+==== 触发器附加寄存器（RV64）（((textra64))，地址 0x7a3）
+
+[#norm:textra64_op]##此寄存器用于访问由 {csr-tselect} 选定的触发器。##
+[#norm:textra64_rst]##此处列出的复位值适用于所有底层触发器。##
+
+[#norm:textra64_as_tdata3]##当 {tdata1-type} 为 2、3、4、5 或 6 且 XLEN=64 时，可通过 {csr-tdata3} 访问此寄存器。##各字段的功能见上文的 {csr-textra32}。[#norm:textra64_retain]##XLEN 改变时，此寄存器保持其值。## [#norm:textra64_xlen32]##当 XLEN=32 时，可通过 {csr-textra32} 访问其中部分位。##
+
+在 {csr-textra64} 中，以字节粒度将 {csr-scontext} 与 {textra64-svalue} 进行比较，使 {csr-scontext} 可定义为包含多个比较元素。例如，软件插桩可将 {csr-scontext} 的值编程为不同 ID 上下文的拼接，如进程 ID 和线程 ID。随后，用户可依据 {textra64-sbytemask} 对字节比较进行编程，以在比较中包含一个或多个上下文。
+
+[#norm:textra64_sbytemask_scontext]##字节掩码仅适用于 {csr-scontext} 比较，即 {textra64-sselect} 为 1 时。##
+
+[#norm:textra64_acc]##此 CSR 可读写。##
+
+[[norm:textra64_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 37)
+(draw-column-headers {:font-size 15 :height 17 :labels ["63" "" "" "" "" "" "51" "50" "" "" "" "48" "47" "" "" "" "40" "39" "" "" "" "36" "35" "" "34" "33" "" "" "" "" "" "" "" "2" "1" "" "0"]})
+(draw-box (text "mhvalue" {:font-size 20}) {:span 7})
+(draw-box (text "mhselect" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 5})
+(draw-box (text "sbytemask" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 3})
+(draw-box (text "svalue" {:font-size 20}) {:span 9})
+(draw-box (text "sselect" {:font-size 20}) {:span 3})
+(draw-box "13" {:span 7 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "8" {:span 5 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "2" {:span 3 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "2" {:span 3 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |说明 |访问 |复位
+|[[textra64-sbytemask]][[norm:textra64_sbytemask_acc_rst]] `((sbytemask))`
+a|[#norm:textra64_sbytemask_op]##当此字段的最低有效位为 1 时，若 {textra64-sselect}=1，则在比较中忽略位 7:0。同样，第 2 位控制位 15:8 的比较，第 3 位控制位 23:16 的比较，第 4 位控制位 31:24 的比较。##
+a|*WARL*
+a|0
+|===

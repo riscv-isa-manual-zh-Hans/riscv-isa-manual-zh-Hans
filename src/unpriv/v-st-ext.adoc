@@ -1,0 +1,39 @@
+[[ext:v]]
+=== 面向应用处理器的 ext:v[] 向量扩展
+
+单字母 V 扩展旨在用于应用处理器配置集。
+
+[#norm:misa_v_op]##提供 csr:misa[] 且支持 V 的实现会将 csr:misa[v] 位置位。##
+
+[#norm:V_precise_traps]##V 向量扩展支持精确陷阱。##
+
+[#norm:V_dependent_Zvl128b_Zve64d]##V 向量扩展依赖于 Zvl128b 和 Zve64d 扩展。##
+
+NOTE: 选择 128 这一数值是对应用处理器的折中。对于短向量，提供更大的 VLEN 有时可省去条带挖掘代码，但也会增大最小实现的规模。请注意，对于已知长度的较长应用向量，可使用更大的 LMUL 来避免条带挖掘，代价是可用的向量寄存器组更少。例如，LMUL 为 8 时，可使用 4 个向量寄存器组，在不进行条带挖掘的情况下处理最多包含 16 个 64 位元素的向量。
+
+[#norm:V_supported_eew]##V 扩展支持 EEW 为 8、16、32 和 64。##
+
+[#norm:V_instr_config]##V 扩展支持向量配置指令（<<sec-vector-config>>）。##
+
+[#norm:V_instr_ls_eew64_nsupported_xlen32]##V 扩展支持所有向量加载和存储指令（<<sec-vector-memory>>），但当 XLEN=32 时，V 扩展不支持索引值采用 EEW=64。##
+
+[#norm:V_instr_int]##V 扩展支持所有向量整数指令（<<sec-vector-integer>>）。##
+
+V 扩展在 EEW=64 时包含返回乘积高半部分的 insn:vmulh[] 整数乘法变体（insn:vmulh.vv[]、insn:vmulh.vx[]、insn:vmulhu.vv[]、insn:vmulhu.vx[]、insn:vmulhsu.vv[]、insn:vmulhsu.vx[]）。
+
+[#norm:V_instr_fixedpt]##V 扩展支持所有向量定点算术指令（<<sec-vector-fixed-point>>）。##
+
+[#norm:V_instr_red]##V 扩展支持所有向量整数单宽度和加宽归约操作（<<sec-vector-integer-reduce>>、<<sec-vector-integer-reduce-widen>>）。##
+
+[#norm:V_instr_mask]##V 扩展支持所有向量掩码指令（<<sec-vector-mask>>）。##
+
+[#norm:V_instr_perm]##V 扩展支持所有向量置换指令（<<sec-vector-integer-permute>>、<<sec-vector-float-permute>>）。##
+
+[#norm:V_dependent_F_D]##V 扩展依赖于 F 和 D 扩展，并为 EEW=32 或 EEW=64 的浮点操作数实现所有向量浮点指令（<<sec-vector-float>>），包括加宽指令以及 FP32 与 FP64 之间的转换。## [#norm:V_fp_reductions]##支持 EEW=32 和 EEW=64 的向量单宽度浮点归约（<<sec-vector-float-reduce>>），以及从 FP32 到 FP64 的加宽归约。##
+
+[NOTE]
+====
+与其他 RISC-V 扩展一样，在同一 ISA 字符串中包含重叠的扩展是有效的。例如，RV64GCV 和 RV64GCV_Zve64f 均为有效且等价的 ISA 字符串，RV64GCV_Zve64f_Zve32x_Zvl128b 同样如此。
+====
+
+//

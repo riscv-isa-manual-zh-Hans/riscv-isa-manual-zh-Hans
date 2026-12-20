@@ -1,0 +1,28 @@
+[[ext:zihintpause]]
+=== 用于暂停提示的 ext:zihintpause[] 扩展
+[#norm:pause_op]##insn:pause[] 指令是一条 HINT，表示应暂时降低当前硬件线程的指令退休速率或暂停指令退休。其作用持续时间应有界，且可为 0。##
+(((PAUSE, HINT)))
+(((HINT, PAUSE)))
+[NOTE]
+====
+(((PAUSE, energy consumption)))
+软件可在执行自旋等待代码序列时使用 insn:pause[] 指令降低能耗。执行 insn:pause[] 时，多线程处理器核可能暂时将执行资源让给其他硬件线程。通常建议在自旋等待循环的代码序列中加入一条 insn:pause[] 指令。
+
+(((PAUSE, duration)))
+insn:pause[] 指令的作用持续时间在同一实现内部以及不同实现之间均可能有显著差异。在典型实现中，该持续时间通常远小于执行上下文切换所需的时间，可能大致处于片上缓存缺失延迟或不经缓存访问主存的延迟这一量级。
+
+一系列 insn:pause[] 指令可用于产生累计延迟，该延迟与 insn:pause[] 指令的数量大致成正比。不过，在可移植代码的自旋等待循环中，每次重新判断循环条件之前应只使用一条 insn:pause[] 指令；否则，在某些实现上，硬件线程的停顿时间可能超过最佳时长，从而降低系统性能。
+====
+
+[#norm:pause_enc_fence]##insn:pause[] 编码为一条 insn:fence[] 指令，其中 _pred_=`W`、_succ_=`0`、_fm_=`0`、_rd_=`x0`、_rs1_=`x0`。##
+
+[NOTE]
+====
+(((PAUSE, encoding)))
+insn:pause[] 在 insn:fence[] 操作码内编码为提示，因为预计某些实现会有意使 insn:pause[] 指令停顿，直至未完成的内存事务全部完成。不过，由于后继集为空，insn:pause[] 并不__强制规定__任何特定的内存排序，因此它确实是一条 HINT。
+
+(((PAUSE, LR/RC sequences)))
+与其他 insn:fence[] 指令一样，insn:pause[] 不能在 LR/SC 序列中使用，否则会使前向进度保证失效。
+
+前驱集选择 W 是任意的，因为后继集为空。其他类似于 insn:pause[] 的 HINT 可能使用其他前驱集编码。
+====

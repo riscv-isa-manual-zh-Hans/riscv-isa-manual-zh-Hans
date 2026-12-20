@@ -1,0 +1,4471 @@
+[[crypto_scalar_instructions]]
+=== 标量密码学扩展
+
+本章介绍 RISC-V ISA 的标量密码学扩展。
+
+[[crypto_scalar_introduction]]
+==== 引言
+
+本章介绍 RISC-V 的__标量__密码学扩展。
+[#norm:Zk_scalar_xreg_op]##本章所述所有指令均使用通用 `x` 寄存器，并遵守 2 读 1 写的寄存器访问约束。##
+这些指令采用轻量化设计，适用于 32 位和 64 位基础架构，既可用于嵌入式 IoT 级内核，也可用于未实现向量单元的大型应用级内核。
+
+本章还介绍熵源的架构接口，该熵源可用于生成密码学秘密值。
+相关内容见 <<crypto_scalar_es>>。
+
+[[crypto_scalar_audience]]
+===== 预期读者
+
+密码学是一门专业学科，其安全、高效的实现需要具有多种不同背景的人员协作。
+我们已尽可能将本规范编写得让所有读者都能理解，但也认识到，对于并非该领域专家的读者，其设计动机以及对算法或其他规范和标准的引用可能较为陌生。
+
+本规范预期由具有不同背景的各类人员阅读并据以开展工作。
+我们在此试图概括这些背景，并简要说明我们预期各类读者具备的知识，以及这些知识与本规范的关系。
+我们希望这有助于读者了解本规范中哪些方面与其尤为相关，以及哪些方面可（放心地！）忽略或交给同事处理。
+
+Cryptographers and cryptographic software developers::
+These are the people we expect to write code using the instructions
+in this specification.
+They should understand fairly obviously the motivations for the
+instructions we include, and be familiar with most of the algorithms
+and outside standards to which we refer.
+We expect the sections on <<ext:zkt, constant time execution>>
+and the <<crypto_scalar_es, entropy source>>
+to be chiefly understood with their help.
+
+Computer architects::
+We do not expect architects to have a cryptography background.
+We nonetheless expect architects to be able to examine our instructions
+for implementation issues, understand how the instructions will be used
+in context, and advise on how best to fit the functionality the
+cryptographers want to the ISA interface.
+
+Digital design engineers & micro-architects::
+These are the people who will implement the specification inside a
+core. Again, no cryptography expertise is assumed, but we expect them to
+interpret the specification and anticipate any hardware implementation
+issues, e.g., where high-frequency design considerations apply, or where
+latency/area tradeoffs exist etc.
+In particular, they should be aware of the literature around efficiently
+implementing AES and SM4 SBoxes in hardware.
+
+Verification engineers::
+Responsible for ensuring the correct implementation of the extension
+in hardware.
+No cryptography background is assumed.
+We expect them to identify interesting test cases from the
+specification. An understanding of their real-world usage will help with this.
+We do not expect verification engineers in this sense to be experts
+in entropy source design or certification, since this is a very
+specialized area.
+We do expect them however to identify all of the _architectural_
+test cases around the entropy source interface.
+
+关注本规范的绝非只有这些人员，但他们是我们在编写过程中考虑最多的群体。
+
+[[crypto_scalar_sail_specifications]]
+===== Sail 规范
+
+RISC-V 维护着一个 ISA 规范的 link:https://github.com/riscv/sail-riscv[形式化模型]，该模型使用 Sail ISA 规范语言 cite:[sail] 实现。
+注意，__Sail__ 指规范语言本身，而__RISC-V 模型__则是使用 Sail 编写的模型。
+将其称为“Sail 模型”是不正确的。
+由于使用 Sail 实现了许多不同 ISA 的模型，这种称呼会产生歧义。我们将 RISC-V 的 Sail 实现称为“RISC-V Sail 模型”。
+
+密码学扩展使用实际模型中的内联 Sail 代码片段，对指令功能给出权威描述。
+每条指令均附有相应的 Sail 表达式，其中包含对辅助函数的调用；这些辅助函数过于冗长，无法直接纳入本规范。
+这些辅助代码列于 <<crypto_scalar_appx_sail>>。
+为更好地理解这些代码片段，建议阅读 link:https://alasdair.github.io/manual.html[Sail 手册]。
+
+注意，本章仅包含形式化模型的一部分：完整模型见形式化模型的 GitHub link:https://github.com/riscv/sail-riscv[仓库]。
+
+[[crypto_scalar_policies]]
+===== 方针
+
+在制定此提案时，我们努力遵循以下方针：
+
+* 若需在以下两者之间取舍：
+  . 支持算法的多种实现策略；或
+  . 支持性能更高／成本更低的单一实现方式；
+  密码学扩展将选择约束更多但性能更高的选项。
+  这符合 RISC-V 规范其他部分的常见做法，即以示例形式给出执行特定任务的推荐（但非必需）指令序列，使硬件和软件实现者均可仅针对单一用例进行优化。
+
+* 该扩展的设计将为__现有__的标准化密码构造提供良好支持。
+  它不会试图支持尚处于提议阶段的标准，或仅存在于学术研究中的密码构造。
+  与 RISC-V 密码学扩展标准化同时或在其后确定的密码标准，将通过未来对 RISC-V 密码标准扩展的增补或新版本来处理。预计 NIST 轻量级密码学竞赛和 NIST 后量子密码学竞赛也可能采用这种方式处理，具体取决于时间安排。
+
+* 过去，人们曾就通用计算中新支持的操作如何为密码算法提供新的基础开展过一些讨论 cite:[LSYRR:04]。
+  该标准不会试图预判哪些新型实用底层操作__可能__适合作为未来密码构造的构建块。
+
+* 关于侧信道防护措施：
+  在相关情况下，所提出的指令应致力于消除产生任何时序侧信道的可能性。
+  对于基于功耗或电磁（EM）测量的侧信道，该扩展不会致力于支持在 ISA 抽象层之上实现的防护措施。
+  在相关情况下，还将就微架构如何以抗功耗／EM 侧信道的方式实现指令给出建议。
+
+[[crypto_scalar_extensions]]
+==== 扩展概述
+
+下面列出标量密码学指令集扩展引入的一组扩展。
+
+检测各个密码学扩展时，采用统一的基于软件的 RISC-V 发现方法。
+
+[NOTE]
+====
+在撰写本文时，这些发现机制仍在完善之中。
+====
+
+.关于扩展设计依据的说明
+[NOTE, caption="SH"]
+====
+专用加密和解密指令划分到不同的功能组，因为某些用例（例如 TLS 1.3 中的伽罗瓦/计数器模式）不需要解密功能。
+
+NIST 与 ShangMi 算法套件分开设置，是因为它们的实用价值在很大程度上取决于设备预期投入使用的国家。NIST 密码算法是大多数标准化互联网协议的一部分，而中国则要求使用 ShangMi 密码算法。
+====
+
+[[ext:zknd]]
+===== ext:zknd[] NIST 套件：AES 解密
+
+用于加速 AES 分组密码解密和密钥编排功能的指令。
+
+[[norm:Zknd_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+| {check} |          | insn:aes32dsi[]     | <<insns-aes32dsi>>
+| {check} |          | insn:aes32dsmi[]    | <<insns-aes32dsmi>>
+|          | {check} | insn:aes64ds[]      | <<insns-aes64ds>>
+|          | {check} | insn:aes64dsm[]     | <<insns-aes64dsm>>
+|          | {check} | insn:aes64im[]      | <<insns-aes64im>>
+|          | {check} | insn:aes64ks1i[]    | <<insns-aes64ks1i>>
+|          | {check} | insn:aes64ks2[]     | <<insns-aes64ks2>>
+|===
+
+[NOTE]
+====
+insn:aes64ks1i[] 和 insn:aes64ks2[] 指令同时包含在 extlink:zknd[] 和 extlink:zkne[] 扩展中。
+====
+
+[[ext:zkne]]
+===== ext:zkne[] NIST 套件：AES 加密
+
+用于加速 AES 分组密码加密和密钥编排功能的指令。
+
+[[norm:Zkne_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+| {check} |          | insn:aes32esi[]     | <<insns-aes32esi>>
+| {check} |          | insn:aes32esmi[]    | <<insns-aes32esmi>>
+|          | {check} | insn:aes64es[]      | <<insns-aes64es>>
+|          | {check} | insn:aes64esm[]     | <<insns-aes64esm>>
+|          | {check} | insn:aes64ks1i[]    | <<insns-aes64ks1i>>
+|          | {check} | insn:aes64ks2[]     | <<insns-aes64ks2>>
+|===
+
+[NOTE]
+====
+insn:aes64ks1i[] 和 insn:aes64ks2[] 指令同时包含在 extlink:zknd[] 和 extlink:zkne[] 扩展中。
+====
+
+
+[[ext:zknh]]
+===== ext:zknh[] NIST 套件：杂凑函数指令
+
+用于加速 cite:[nist:fips:180:4] 规定的 SHA2 系列密码杂凑函数的指令。
+
+[[norm:Zknh_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+| {check} | {check} | insn:sha256sig0[]   | <<insns-sha256sig0>>
+| {check} | {check} | insn:sha256sig1[]   | <<insns-sha256sig1>>
+| {check} | {check} | insn:sha256sum0[]   | <<insns-sha256sum0>>
+| {check} | {check} | insn:sha256sum1[]   | <<insns-sha256sum1>>
+| {check} |         | insn:sha512sig0h[]  | <<insns-sha512sig0h>>
+| {check} |         | insn:sha512sig0l[]  | <<insns-sha512sig0l>>
+| {check} |         | insn:sha512sig1h[]  | <<insns-sha512sig1h>>
+| {check} |         | insn:sha512sig1l[]  | <<insns-sha512sig1l>>
+| {check} |         | insn:sha512sum0r[]  | <<insns-sha512sum0r>>
+| {check} |         | insn:sha512sum1r[]  | <<insns-sha512sum1r>>
+|         | {check} | insn:sha512sig0[]   | <<insns-sha512sig0>>
+|         | {check} | insn:sha512sig1[]   | <<insns-sha512sig1>>
+|         | {check} | insn:sha512sum0[]   | <<insns-sha512sum0>>
+|         | {check} | insn:sha512sum1[]   | <<insns-sha512sum1>>
+|===
+
+[[ext:zksed]]
+===== ext:zksed[] ShangMi 套件：SM4 分组密码指令
+
+用于加速 SM4 分组密码的指令。
+注意，与 AES 不同，此密码算法的加密和解密使用相同的核心操作，因此只有一个对应扩展。
+
+[[norm:Zksed_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+| {check} | {check} | insn:sm4ed[]        | <<insns-sm4ed>>
+| {check} | {check} | insn:sm4ks[]        | <<insns-sm4ks>>
+|===
+
+[[ext:zksh]]
+===== ext:zksh[] ShangMi 套件：SM3 杂凑函数指令
+
+用于加速 SM3 杂凑函数的指令。
+
+[[norm:Zksh_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+| {check} | {check} | insn:sm3p0[]        | <<insns-sm3p0>>
+| {check} | {check} | insn:sm3p1[]        | <<insns-sm3p1>>
+|===
+
+[[ext:zkr]]
+===== ext:zkr[] 熵源扩展
+
+[[norm:Zkr_seed_addr]]
+熵源扩展在地址 `0x015` 处定义了 csr:seed[] CSR。
+该 CSR 提供至多 16 位物理 csr::[entropy]，这些位可用作密码随机位生成器的种子。
+
+其规范性规定及访问控制说明见 <<crypto_scalar_es>>。<<crypto_scalar_appx_es>> 包含设计依据以及为实现者提供的更多建议。
+
+[[ext:zkn]]
+===== ext:zkn[] NIST 算法套件
+
+此扩展是以下扩展集合的简写：
+
+[[norm:Zkn_def]]
+[%header,cols="^1,4"]
+|===
+|所含扩展
+|描述
+
+| extlink:zbkb[]  | 用于密码学的位操作指令
+| extlink:zbkc[]  | 无进位乘法指令
+| extlink:zbkx[]  | 交叉开关置换指令
+| extlink:zkne[]  | AES 加密指令
+| extlink:zknd[]  | AES 解密指令
+| extlink:zknh[]  | SHA2 杂凑函数指令
+|===
+
+[[norm:Zkn_impl_all]]
+实现 ext:zkn[] 的内核应实现上述所有扩展。
+
+[[ext:zks]]
+===== ext:zks[] ShangMi 算法套件
+
+此扩展是以下扩展集合的简写：
+
+[[norm:Zks_def]]
+[%header,cols="^1,4"]
+|===
+|所含扩展
+|描述
+
+| extlink:zbkb[]  | 用于密码学的位操作指令
+| extlink:zbkc[]  | 无进位乘法指令
+| extlink:zbkx[]  | 交叉开关置换指令
+| extlink:zksed[] | SM4 分组密码指令
+| extlink:zksh[]  | SM3 杂凑函数指令
+|===
+
+[[norm:Zks_impl_all]]
+实现 ext:zks[] 的内核应实现上述所有扩展。
+
+[[ext:zk]]
+===== ext:zk[] 标准标量密码学扩展
+
+此扩展是以下扩展集合的简写：
+
+[[norm:Zk_def]]
+[%header,cols="^1,4"]
+|===
+|所含扩展
+|描述
+
+| extlink:zkn[]  | NIST 算法套件扩展
+| extlink:zkr[]  | 熵源扩展
+| extlink:zkt[] | 数据无关执行延迟扩展
+|===
+
+[[norm:Zk_impl_all]]
+实现 ext:zk[] 的内核应实现上述所有扩展。
+
+// ------------------------------------------------------------
+
+[[crypto_scalar_insns, reftext="Scalar Cryptography Instructions"]]
+==== 指令
+
+[#insns-aes32dsi, reftext="AES final round decrypt (RV32)"]
+===== insn:aes32dsi[]
+
+Synopsis::
+AES final round decryption instruction for RV32.
+
+Mnemonic::
+insn:aes32dsi[rd,rs1,rs2,bs]
+
+Encoding::
+[[norm:aes32dsi_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0x15},
+{bits: 2, name: 'bs'},
+]}
+....
+
+Description::
+This instruction sources a single byte from _rs2_ according to _bs_.
+To this it applies the inverse AES SBox operation, and XOR's the result with
+_rs1_.
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:aes32dsi_op]]
+[source,sail]
+--
+function clause execute (AES32DSI (bs,rs2,rs1,rd)) = {
+  let shamt   : bits( 5) = bs @ 0b000; /* shamt = bs*8 */
+  let si      : bits( 8) = (X(rs2)[31..0] >> shamt)[7..0]; /* SBox Input */
+  let so      : bits(32) = 0x000000 @ aes_sbox_inv(si);
+  let result  : bits(32) = X(rs1)[31..0] ^ rol32(so, unsigned(shamt));
+  X(rd) = EXTS(result); RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknd[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV32)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-aes32dsmi, reftext="AES middle round decrypt (RV32)"]
+===== insn:aes32dsmi[]
+
+Synopsis::
+AES middle round decryption instruction for RV32.
+
+Mnemonic::
+insn:aes32dsmi[rd,rs1,rs2,bs]
+
+Encoding::
+[[norm:aes32dsmi_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0x17},
+{bits: 2, name: 'bs'},
+]}
+....
+
+Description::
+This instruction sources a single byte from _rs2_ according to _bs_.
+To this it applies the inverse AES SBox operation, and a partial inverse
+MixColumn, before XOR'ing the result with _rs1_.
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:aes32dsmi_op]]
+[source,sail]
+--
+function clause execute (AES32DSMI (bs,rs2,rs1,rd)) = {
+  let shamt   : bits( 5) = bs @ 0b000; /* shamt = bs*8 */
+  let si      : bits( 8) = (X(rs2)[31..0] >> shamt)[7..0]; /* SBox Input */
+  let so      : bits( 8) = aes_sbox_inv(si);
+  let mixed   : bits(32) = aes_mixcolumn_byte_inv(so);
+  let result  : bits(32) = X(rs1)[31..0] ^ rol32(mixed, unsigned(shamt));
+  X(rd) = EXTS(result); RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknd[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV32)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-aes32esi, reftext="AES final round encrypt (RV32)"]
+===== insn:aes32esi[]
+
+Synopsis::
+AES final round encryption instruction for RV32.
+
+Mnemonic::
+insn:aes32esi[rd,rs1,rs2,bs]
+
+Encoding::
+[[norm:aes32esi_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0x11},
+{bits: 2, name: 'bs'},
+]}
+....
+
+Description::
+This instruction sources a single byte from _rs2_ according to _bs_.
+To this it applies the forward AES SBox operation,
+before XOR'ing the result with _rs1_.
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:aes32esi_op]]
+[source,sail]
+--
+function clause execute (AES32ESI (bs,rs2,rs1,rd)) = {
+  let shamt   : bits( 5) = bs @ 0b000; /* shamt = bs*8 */
+  let si      : bits( 8) = (X(rs2)[31..0] >> shamt)[7..0]; /* SBox Input */
+  let so      : bits(32) = 0x000000 @ aes_sbox_fwd(si);
+  let result  : bits(32) = X(rs1)[31..0] ^ rol32(so, unsigned(shamt));
+  X(rd) = EXTS(result); RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zkne[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV32)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-aes32esmi, reftext="AES middle round encrypt (RV32)"]
+===== insn:aes32esmi[]
+
+Synopsis::
+AES middle round encryption instruction for RV32.
+
+Mnemonic::
+insn:aes32esmi[rd,rs1,rs2,bs]
+
+Encoding::
+[[norm:aes32esmi_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0x13},
+{bits: 2, name: 'bs'},
+]}
+....
+
+Description::
+This instruction sources a single byte from _rs2_ according to _bs_.
+To this it applies the forward AES SBox operation, and a partial forward
+MixColumn, before XOR'ing the result with _rs1_.
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:aes32esmi_op]]
+[source,sail]
+--
+function clause execute (AES32ESMI (bs,rs2,rs1,rd)) = {
+  let shamt   : bits( 5) = bs @ 0b000; /* shamt = bs*8 */
+  let si      : bits( 8) = (X(rs2)[31..0] >> shamt)[7..0]; /* SBox Input */
+  let so      : bits( 8) = aes_sbox_fwd(si);
+  let mixed   : bits(32) = aes_mixcolumn_byte_fwd(so);
+  let result  : bits(32) = X(rs1)[31..0] ^ rol32(mixed, unsigned(shamt));
+  X(rd) = EXTS(result); RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zkne[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV32)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-aes64ds, reftext="AES decrypt final round (RV64)"]
+===== insn:aes64ds[]
+
+Synopsis::
+AES final round decryption instruction for RV64.
+
+Mnemonic::
+insn:aes64ds[rd,rs1,rs2]
+
+Encoding::
+[[norm:aes64ds_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0x1d},
+{bits: 2, name: 0x0},
+]}
+....
+
+描述::
+使用两个 64 位源寄存器表示整个 AES 状态，执行逆行移位和字节替换步骤，并生成下一轮输出的__一半__。
+此指令应__始终__以其执行延迟与所操作数据无关的方式实现。
+
+.软件开发注意事项
+[NOTE,caption="SH"]
+====
+以下代码片段展示 AES 分组解密的最后一轮。
+`t0` 和 `t1` 保存当前轮状态。
+`t2` 和 `t3` 保存下一轮状态。
+
+  aes64ds t2, t0, t1
+  aes64ds t3, t1, t0
+
+注意，第二条指令的寄存器顺序相反。
+====
+
+操作::
+[[norm:aes64ds_op]]
+[source,sail]
+--
+function clause execute (AES64DS(rs2, rs1, rd)) = {
+  let sr : bits(64) = aes_rv64_shiftrows_inv(X(rs2)[63..0], X(rs1)[63..0]);
+  let wd : bits(64) = sr[63..0];
+  X(rd) = aes_apply_inv_sbox_to_each_byte(wd);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknd[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV64)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-aes64dsm, reftext="AES decrypt middle round (RV64)"]
+===== insn:aes64dsm[]
+
+Synopsis::
+AES middle round decryption instruction for RV64.
+
+Mnemonic::
+insn:aes64dsm[rd,rs1,rs2]
+
+Encoding::
+[[norm:aes64dsm_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0x1f},
+{bits: 2, name: 0x0},
+]}
+....
+
+描述::
+使用两个 64 位源寄存器表示整个 AES 状态，执行逆行移位、字节替换和列混合步骤，并生成下一轮输出的__一半__。
+此指令应__始终__以其执行延迟与所操作数据无关的方式实现。
+
+.软件开发注意事项
+[NOTE,caption="SH"]
+====
+以下代码片段展示 AES 分组解密的一个中间轮。
+`t0` 和 `t1` 保存当前轮状态。
+`t2` 和 `t3` 保存下一轮状态。
+
+  aes64dsm t2, t0, t1
+  aes64dsm t3, t1, t0
+
+注意，第二条指令的寄存器顺序相反。
+====
+
+操作::
+[[norm:aes64dsm_op]]
+[source,sail]
+--
+function clause execute (AES64DSM(rs2, rs1, rd)) = {
+  let sr : bits(64) = aes_rv64_shiftrows_inv(X(rs2)[63..0], X(rs1)[63..0]);
+  let wd : bits(64) = sr[63..0];
+  let sb : bits(64) = aes_apply_inv_sbox_to_each_byte(wd);
+  X(rd)  = aes_mixcolumn_inv(sb[63..32]) @ aes_mixcolumn_inv(sb[31..0]);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknd[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV64)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-aes64es, reftext="AES encrypt final round instruction (RV64)"]
+===== insn:aes64es[]
+
+Synopsis::
+AES final round encryption instruction for RV64.
+
+Mnemonic::
+insn:aes64es[rd,rs1,rs2]
+
+Encoding::
+[[norm:aes64es_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0x19},
+{bits: 2, name: 0x0},
+]}
+....
+
+描述::
+使用两个 64 位源寄存器表示整个 AES 状态，执行行移位和字节替换步骤，并生成下一轮输出的__一半__。
+此指令应__始终__以其执行延迟与所操作数据无关的方式实现。
+
+.软件开发注意事项
+[NOTE,caption="SH"]
+====
+以下代码片段展示 AES 分组加密的最后一轮。
+`t0` 和 `t1` 保存当前轮状态。
+`t2` 和 `t3` 保存下一轮状态。
+
+  aes64es t2, t0, t1
+  aes64es t3, t1, t0
+
+注意，第二条指令的寄存器顺序相反。
+====
+
+操作::
+[[norm:aes64es_op]]
+[source,sail]
+--
+function clause execute (AES64ES(rs2, rs1, rd)) = {
+  let sr : bits(64) = aes_rv64_shiftrows_fwd(X(rs2)[63..0], X(rs1)[63..0]);
+  let wd : bits(64) = sr[63..0];
+  X(rd) = aes_apply_fwd_sbox_to_each_byte(wd);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zkne[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV64)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-aes64esm, reftext="AES encrypt middle round instruction (RV64)"]
+===== insn:aes64esm[]
+
+Synopsis::
+AES middle round encryption instruction for RV64.
+
+Mnemonic::
+insn:aes64esm[rd,rs1,rs2]
+
+Encoding::
+[[norm:aes64esm_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0x1b},
+{bits: 2, name: 0x0},
+]}
+....
+
+描述::
+使用两个 64 位源寄存器表示整个 AES 状态，执行行移位、字节替换和列混合步骤，并生成下一轮输出的__一半__。
+此指令应__始终__以其执行延迟与所操作数据无关的方式实现。
+
+.软件开发注意事项
+[NOTE,caption="SH"]
+====
+以下代码片段展示 AES 分组加密的一个中间轮。
+`t0` 和 `t1` 保存当前轮状态。
+`t2` 和 `t3` 保存下一轮状态。
+
+  aes64esm t2, t0, t1
+  aes64esm t3, t1, t0
+
+注意，第二条指令的寄存器顺序相反。
+====
+
+操作::
+[[norm:aes64esm_op]]
+[source,sail]
+--
+function clause execute (AES64ESM(rs2, rs1, rd)) = {
+  let sr : bits(64) = aes_rv64_shiftrows_fwd(X(rs2)[63..0], X(rs1)[63..0]);
+  let wd : bits(64) = sr[63..0];
+  let sb : bits(64) = aes_apply_fwd_sbox_to_each_byte(wd);
+  X(rd)  =  aes_mixcolumn_fwd(sb[63..32]) @ aes_mixcolumn_fwd(sb[31..0]);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zkne[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV64)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-aes64im, reftext="AES Decrypt KeySchedule MixColumns (RV64)"]
+===== insn:aes64im[]
+
+Synopsis::
+This instruction accelerates the inverse MixColumns step of the AES
+Block Cipher, and is used to aid creation of the decryption KeySchedule.
+
+Mnemonic::
+insn:aes64im[rd,rs1]
+
+Encoding::
+[[norm:aes64im_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0x0},
+{bits: 5, name: 0x18},
+{bits: 2, name: 0x0},
+]}
+....
+
+Description::
+The instruction applies the inverse MixColumns
+transformation to two columns of the state array, packed into a single
+64-bit register.
+It is used to create the inverse cipher KeySchedule, according to
+the equivalent inverse cipher construction in
+cite:[nist:fips:197] (Page 23, Section 5.3.5).
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:aes64im_op]]
+[source,sail]
+--
+function clause execute (AES64IM(rs1, rd)) = {
+  let w0 : bits(32) = aes_mixcolumn_inv(X(rs1)[31.. 0]);
+  let w1 : bits(32) = aes_mixcolumn_inv(X(rs1)[63..32]);
+  X(rd)  = w1 @ w0;
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknd[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV64)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-aes64ks1i, reftext="AES Key Schedule Instruction 1 (RV64)"]
+===== insn:aes64ks1i[]
+
+Synopsis::
+This instruction implements part of the KeySchedule operation for the
+AES Block cipher involving the SBox operation.
+
+Mnemonic::
+insn:aes64ks1i[rd,rs1,rnum]
+
+Encoding::
+[[norm:aes64ks1i_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 4, name: 'rnum'},
+{bits: 1, name: 0x1},
+{bits: 5, name: 0x18},
+{bits: 2, name: 0},
+]}
+....
+
+Description::
+This instruction implements the rotation, SubBytes and Round Constant
+addition steps of the AES block cipher Key Schedule.
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+Note that _rnum_ must be in the range `0x0`{endash}``0xA``.
+The values `0xB`{endash}``0xF`` are reserved.
+
+Operation::
+[[norm:aes64ks1i_op]]
+[source,sail]
+--
+function clause execute (AES64KS1I(rnum, rs1, rd)) = {
+  if(unsigned(rnum) > 10) then {
+    handle_illegal();  RETIRE_SUCCESS
+  } else {
+    let tmp1 : bits(32) = X(rs1)[63..32];
+    let rc   : bits(32) = aes_decode_rcon(rnum); /* round number -> round constant */
+    let tmp2 : bits(32) = if (rnum ==0xA) then tmp1 else ror32(tmp1, 8);
+    let tmp3 : bits(32) = aes_subword_fwd(tmp2);
+    let result : bits(64) = (tmp3 ^ rc) @ (tmp3 ^ rc);
+    X(rd) = EXTZ(result);
+    RETIRE_SUCCESS
+  }
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zkne[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zknd[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV64)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-aes64ks2, reftext="AES Key Schedule Instruction 2 (RV64)"]
+===== insn:aes64ks2[]
+
+Synopsis::
+This instruction implements part of the KeySchedule operation for the
+AES Block cipher.
+
+Mnemonic::
+insn:aes64ks2[rd,rs1,rs2]
+
+Encoding::
+[[norm:aes64ks2_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0x1f},
+{bits: 2, name: 0x1},
+]}
+....
+
+Description::
+This instruction implements the additional XOR'ing of key words as
+part of the AES block cipher Key Schedule.
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:aes64ks2_op]]
+[source,sail]
+--
+function clause execute (AES64KS2(rs2, rs1, rd)) = {
+  let w0 : bits(32) = X(rs1)[63..32] ^ X(rs2)[31..0];
+  let w1 : bits(32) = X(rs1)[63..32] ^ X(rs2)[31..0] ^ X(rs2)[63..32];
+  X(rd)  = w1 @ w0;
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zkne[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zknd[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV64)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-andn-sc,reftext="AND with inverted operand"]
+===== insn:andn[]
+
+Synopsis::
+AND with inverted operand
+
+Mnemonic::
+insn:andn[rd,rs1,rs2]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x7, attr: ['ANDN']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x20, attr: ['ANDN'] },
+]}
+....
+
+Description::
+This instruction performs the bitwise logical AND operation between _rs1_ and the bitwise inversion of _rs2_.
+
+Operation::
+[source,sail]
+--
+X(rd) = X(rs1) & ~X(rs2);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (extlink:zbb[])
+|1.0.0
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-brev8-sc,reftext="Reverse bits in bytes"]
+===== insn:brev8[]
+
+Synopsis::
+Reverse the bits in each byte of a source register.
+
+Mnemonic::
+insn:brev8[rd,rs]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5 },
+    { bits:  5, name: 'rs' },
+    { bits: 12, name: 0x687 }
+]}
+....
+
+Description::
+This instruction reverses the order of the bits in every byte of a register.
+
+Operation::
+[source,sail]
+--
+result : xlenbits = EXTZ(0b0);
+foreach (i from 0 to (xlen - 8) by 8) {
+    result[i+7..i] = reverse_bits_in_byte(X(rs1)[i+7..i]);
+};
+X(rd) = result;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-clmul-sc,reftext="Carry-less multiply (low-part)"]
+===== insn:clmul[]
+
+Synopsis::
+Carry-less multiply (low-part)
+
+Mnemonic::
+insn:clmul[rd,rs1,rs2]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['CLMUL'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x5, attr: ['MINMAX/CLMUL'] },
+]}
+....
+
+Description::
+insn:clmul[] produces the lower half of the 2{times}XLEN carry-less product.
+
+Operation::
+[source,sail]
+--
+let rs1_val = X(rs1);
+let rs2_val = X(rs2);
+let output : xlenbits = 0;
+
+foreach (i from 0 to (xlen - 1) by 1) {
+   output = if   ((rs2_val >> i) & 1)
+            then output ^ (rs1_val << i);
+            else output;
+}
+
+X[rd] = output
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbc (extlink:zbc[])
+|1.0.0
+|已批准
+
+|Zbkc (extlink:zbkc[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-clmulh-sc,reftext="Carry-less multiply (high-part)"]
+===== insn:clmulh[]
+
+Synopsis::
+Carry-less multiply (high-part)
+
+Mnemonic::
+insn:clmulh[rd,rs1,rs2]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x3, attr: ['CLMULH'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x5, attr: ['MINMAX/CLMUL'] },
+]}
+....
+
+Description::
+insn:clmulh[] produces the upper half of the 2{times}XLEN carry-less product.
+
+Operation::
+[source,sail]
+--
+let rs1_val = X(rs1);
+let rs2_val = X(rs2);
+let output : xlenbits = 0;
+
+foreach (i from 1 to (xlen - 1) by 1) {
+   output = if   ((rs2_val >> i) & 1)
+            then output ^ (rs1_val >> (xlen - i));
+            else output;
+}
+
+X[rd] = output
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbc (extlink:zbc[])
+|1.0.0
+|已批准
+
+|Zbkc (extlink:zbkc[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-orn-sc,reftext="OR with inverted operand"]
+===== insn:orn[]
+
+Synopsis::
+OR with inverted operand
+
+Mnemonic::
+insn:orn[rd,rs1,rs2]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x6, attr: ['ORN']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x20, attr: ['ORN'] },
+]}
+....
+
+Description::
+This instruction performs the bitwise logical OR operation between _rs1_ and the bitwise inversion of _rs2_.
+
+Operation::
+[source,sail]
+--
+X(rd) = X(rs1) | ~X(rs2);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (extlink:zbb[])
+|v1.0.0
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-pack-sc,reftext="Pack low halves of registers"]
+===== insn:pack[]
+
+Synopsis::
+Pack the low halves of _rs1_ and _rs2_ into _rd_.
+
+Mnemonic::
+pack _rd_, _rs1_, _rs2_
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    {bits:  7, name: 0x33, attr: ['OP'] },
+    {bits: 5, name: 'rd'},
+    {bits: 3, name: 0x4, attr:['PACK']},
+    {bits: 5, name: 'rs1'},
+    {bits: 5, name: 'rs2'},
+    {bits: 7, name: 0x4, attr:['PACK']},
+]}
+....
+
+Description::
+The pack instruction packs the XLEN/2-bit lower halves of _rs1_ and _rs2_ into
+_rd_, with _rs1_ in the lower half and _rs2_ in the upper half.
+
+Operation::
+[source,sail]
+--
+let lo_half : bits(xlen/2) = X(rs1)[xlen/2-1..0];
+let hi_half : bits(xlen/2) = X(rs2)[xlen/2-1..0];
+X(rd) = EXTZ(hi_half @ lo_half);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-packh-sc,reftext="Pack low bytes of registers"]
+===== insn:packh[]
+
+Synopsis::
+Pack the low bytes of _rs1_ and _rs2_ into _rd_.
+
+Mnemonic::
+insn:packh[rd,rs1,rs2]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    {bits:  7, name: 0x33, attr: ['OP'] },
+    {bits: 5, name: 'rd'},
+    {bits: 3, name: 0x7, attr: ['PACKH']},
+    {bits: 5, name: 'rs1'},
+    {bits: 5, name: 'rs2'},
+    {bits: 7, name: 0x4, attr: ['PACKH']},
+]}
+....
+
+Description::
+And the packh instruction packs the least-significant bytes of
+_rs1_ and _rs2_ into the 16 least-significant bits of _rd_,
+zero extending the rest of _rd_.
+
+Operation::
+[source,sail]
+--
+let lo_half : bits(8) = X(rs1)[7..0];
+let hi_half : bits(8) = X(rs2)[7..0];
+X(rd) = EXTZ(hi_half @ lo_half);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-packw-sc,reftext="Pack low 16-bits of registers (RV64)"]
+===== insn:packw[]
+
+Synopsis::
+Pack the low 16-bits of _rs1_ and _rs2_ into _rd_ on RV64.
+
+Mnemonic::
+insn:packw[rd,rs1,rs2]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 2, name: 0x3},
+{bits: 5, name: 0xe},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x4},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 7, name: 0x4},
+]}
+....
+
+Description::
+This instruction packs the low 16 bits of
+_rs1_ and _rs2_ into the 32 least-significant bits of _rd_,
+sign extending the 32-bit result to the rest of _rd_.
+This instruction only exists on RV64 based systems.
+
+Operation::
+[source,sail]
+--
+let lo_half : bits(16) = X(rs1)[15..0];
+let hi_half : bits(16) = X(rs2)[15..0];
+X(rd) = EXTS(hi_half @ lo_half);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-rev8-sc,reftext="Byte-reverse register"]
+===== insn:rev8[]
+
+Synopsis::
+Byte-reverse register
+
+Mnemonic::
+insn:rev8[rd,rs]
+
+Encoding (RV32)::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5 },
+    { bits:  5, name: 'rs' },
+    { bits: 12, name: 0x698 }
+]}
+....
+
+编码（RV64）::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5 },
+    { bits:  5, name: 'rs' },
+    { bits: 12, name: 0x6b8 }
+]}
+....
+
+Description::
+This instruction reverses the order of the bytes in _rs_.
+
+Operation::
+[source,sail]
+--
+let input = X(rs);
+let output : xlenbits = 0;
+let j = xlen - 1;
+
+foreach (i from 0 to (xlen - 8) by 8) {
+   output[i..(i + 7)] = input[(j - 7)..j];
+   j = j - 8;
+}
+
+X[rd] = output
+--
+
+.注
+[NOTE, caption="A" ]
+===============================================================
+insn:rev8[] 助记符在 RV32 和 RV64 中对应不同的指令编码。
+===============================================================
+
+.软件提示
+[NOTE, caption="SH" ]
+===============================================================
+字节反转操作仅适用于完整的寄存器宽度。模拟字宽和半字宽的字节反转时，先执行 insn:rev8[rd,rs]，再执行 insn:srai[rd,rd,K]，其中 K 分别为 XLEN-32 和 XLEN-16。
+===============================================================
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (extlink:zbb[])
+|v1.0.0
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-rol-sc,reftext="Rotate left (Register)"]
+===== insn:rol[]
+
+Synopsis::
+Rotate Left (Register)
+
+Mnemonic::
+insn:rol[rd,rs1,rs2]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['ROL']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x30, attr: ['ROL'] },
+]}
+....
+
+Description::
+This instruction performs a rotate left of _rs1_ by the amount in least-significant log2(XLEN) bits of _rs2_.
+
+Operation::
+[source,sail]
+--
+let shamt = if   xlen == 32
+            then X(rs2)[4..0]
+            else X(rs2)[5..0];
+let result = (X(rs1) << shamt) | (X(rs1) >> (xlen - shamt));
+
+X(rd) = result;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (extlink:zbb[])
+|v1.0.0
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-rolw-sc,reftext="Rotate Left Word (Register)"]
+===== insn:rolw[]
+
+Synopsis::
+Rotate Left Word (Register)
+
+Mnemonic::
+insn:rolw[rd,rs1,rs2]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x3b, attr: ['OP-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['ROLW']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x30, attr: ['ROLW'] },
+]}
+....
+
+Description::
+This instruction performs a rotate left on the least-significant word of  _rs1_ by the amount in least-significant 5 bits of _rs2_.
+The resulting word value is sign-extended by copying bit 31 to all of the more-significant bits.
+
+Operation::
+[source,sail]
+--
+let rs1 = EXTZ(X(rs1)[31..0])
+let shamt = X(rs2)[4..0];
+let result = (rs1 << shamt) | (rs1 >> (32 - shamt));
+X(rd) = EXTS(result[31..0]);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (extlink:zbb[])
+|v1.0.0
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-ror-sc, reftext="Rotate right (Register)"]
+===== insn:ror[]
+
+Synopsis::
+Rotate Right
+
+Mnemonic::
+insn:ror[rd,rs1,rs2]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['ROR']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x30, attr: ['ROR'] },
+]}
+....
+
+Description::
+This instruction performs a rotate right of _rs1_ by the amount in least-significant log2(XLEN) bits of _rs2_.
+
+Operation::
+[source,sail]
+--
+let shamt = if   xlen == 32
+            then X(rs2)[4..0]
+            else X(rs2)[5..0];
+let result = (X(rs1) >> shamt) | (X(rs1) << (xlen - shamt));
+
+X(rd) = result;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (extlink:zbb[])
+|v1.0.0
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-rori-sc,reftext="Rotate right (Immediate)"]
+===== insn:rori[]
+
+Synopsis::
+Rotate Right (Immediate)
+
+Mnemonic::
+insn:rori[rd,rs1,shamt]
+
+Encoding (RV32)::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['RORI']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'shamt' },
+    { bits:  7, name: 0x30, attr: ['RORI'] },
+]}
+....
+
+编码（RV64）::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['RORI']},
+    { bits:  5, name: 'rs1' },
+    { bits:  6, name: 'shamt' },
+    { bits:  6, name: 0x18, attr: ['RORI'] },
+]}
+....
+
+Description::
+This instruction performs a rotate right of _rs1_ by the amount in the least-significant log2(XLEN) bits of _shamt_.
+For RV32, the encodings corresponding to _shamt[5]_=1 are reserved.
+
+Operation::
+[source,sail]
+--
+let shamt = if   xlen == 32
+            then shamt[4..0]
+            else shamt[5..0];
+let result = (X(rs1) >> shamt) | (X(rs1) << (xlen - shamt));
+
+X(rd) = result;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (extlink:zbb[])
+|v1.0.0
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-roriw-sc,reftext="Rotate right Word (Immediate)"]
+===== insn:roriw[]
+
+Synopsis::
+Rotate Right Word by Immediate
+
+Mnemonic::
+insn:roriw[rd,rs1,shamt]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x1b, attr: ['OP-IMM-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['RORIW']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'shamt' },
+    { bits:  7, name: 0x30, attr: ['RORIW'] },
+]}
+....
+
+Description::
+This instruction performs a rotate right on the least-significant word
+of _rs1_ by the amount in the 5-bit _shamt_ field.
+The resulting word value is sign-extended by copying bit 31 to all of
+the more-significant bits.
+
+
+Operation::
+[source,sail]
+--
+let rs1_data = EXTZ(X(rs1)[31..0]);
+let result = (rs1_data >> shamt) | (rs1_data << (32 - shamt));
+X(rd) = EXTS(result[31..0]);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (extlink:zbb[])
+|v1.0.0
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-rorw-sc,reftext="Rotate right Word (Register)"]
+===== insn:rorw[]
+
+Synopsis::
+Rotate Right Word (Register)
+
+Mnemonic::
+insn:rorw[rd,rs1,rs2]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x3b, attr: ['OP-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['RORW']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x30, attr: ['RORW'] },
+]}
+....
+
+Description::
+This instruction performs a rotate right on the least-significant word of _rs1_ by the amount in least-significant 5 bits of _rs2_.
+The resultant word is sign-extended by copying bit 31 to all of the more-significant bits.
+
+Operation::
+[source,sail]
+--
+let rs1 = EXTZ(X(rs1)[31..0])
+let shamt = X(rs2)[4..0];
+let result = (rs1 >> shamt) | (rs1 << (32 - shamt));
+X(rd) = EXTS(result[31..0]);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (extlink:zbb[])
+|v1.0.0
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-sha256sig0, reftext="SHA2-256 Sigma0 instruction"]
+===== insn:sha256sig0[]
+
+Synopsis::
+Implements the Sigma0 transformation function as used in
+the SHA2-256 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+insn:sha256sig0[rd,rs1]
+
+Encoding::
+[[norm:sha256sig0_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0x2},
+{bits: 5, name: 0x8},
+{bits: 2, name: 0x0},
+]}
+....
+
+Description::
+This instruction is supported for both RV32 and RV64 base architectures.
+For RV32, the entire XLEN source register is operated on.
+For RV64, the low 32 bits of the source register are operated on, and the
+result is sign-extended to XLEN bits.
+Though named for SHA2-256, the instruction works for both the
+SHA2-224 and SHA2-256 parameterizations as described in
+cite:[nist:fips:180:4].
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:sha256sig0_op]]
+[source,sail]
+--
+function clause execute (SHA256SIG0(rs1,rd)) = {
+  let inb    : bits(32) = X(rs1)[31..0];
+  let result : bits(32) = ror32(inb,  7) ^ ror32(inb, 18) ^ (inb >>  3);
+  X(rd)      = EXTS(result);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[]
+| v1.0.0
+| 已批准
+| extlink:zkn[]
+| v1.0.0
+| 已批准
+| extlink:zk[]
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sha256sig1, reftext="SHA2-256 Sigma1 instruction"]
+===== insn:sha256sig1[]
+
+Synopsis::
+Implements the Sigma1 transformation function as used in
+the SHA2-256 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+insn:sha256sig1[rd,rs1]
+
+Encoding::
+[[norm:sha256sig1_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0x3},
+{bits: 5, name: 0x8},
+{bits: 2, name: 0x0},
+]}
+....
+
+Description::
+This instruction is supported for both RV32 and RV64 base architectures.
+For RV32, the entire XLEN source register is operated on.
+For RV64, the low 32 bits of the source register are operated on, and the
+result is sign-extended to XLEN bits.
+Though named for SHA2-256, the instruction works for both the
+SHA2-224 and SHA2-256 parameterizations as described in
+cite:[nist:fips:180:4].
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:sha256sig1_op]]
+[source,sail]
+--
+function clause execute (SHA256SIG1(rs1,rd)) = {
+  let inb    : bits(32) = X(rs1)[31..0];
+  let result : bits(32) = ror32(inb, 17) ^ ror32(inb, 19) ^ (inb >> 10);
+  X(rd)      = EXTS(result);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[]
+| v1.0.0
+| 已批准
+| extlink:zkn[]
+| v1.0.0
+| 已批准
+| extlink:zk[]
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sha256sum0, reftext="SHA2-256 Sum0 instruction"]
+===== insn:sha256sum0[]
+
+Synopsis::
+Implements the Sum0 transformation function as used in
+the SHA2-256 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+sha256sum0 rd, rs1
+
+Encoding::
+[[norm:sha256sum0_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0x0},
+{bits: 5, name: 0x8},
+{bits: 2, name: 0x0},
+]}
+....
+
+Description::
+This instruction is supported for both RV32 and RV64 base architectures.
+For RV32, the entire XLEN source register is operated on.
+For RV64, the low 32 bits of the source register are operated on, and the
+result is sign-extended to XLEN bits.
+Though named for SHA2-256, the instruction works for both the
+SHA2-224 and SHA2-256 parameterizations as described in
+cite:[nist:fips:180:4].
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:sha256sum0_op]]
+[source,sail]
+--
+function clause execute (SHA256SUM0(rs1,rd)) = {
+  let inb    : bits(32) = X(rs1)[31..0];
+  let result : bits(32) = ror32(inb,  2) ^ ror32(inb, 13) ^ ror32(inb, 22);
+  X(rd)      = EXTS(result);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[]
+| v1.0.0
+| 已批准
+| extlink:zkn[]
+| v1.0.0
+| 已批准
+| extlink:zk[]
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sha256sum1, reftext="SHA2-256 Sum1 instruction"]
+===== insn:sha256sum1[]
+
+Synopsis::
+Implements the Sum1 transformation function as used in
+the SHA2-256 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+insn:sha256sum1[rd,rs1]
+
+Encoding::
+[[norm:sha256sum1_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0x1},
+{bits: 5, name: 0x8},
+{bits: 2, name: 0x0},
+]}
+....
+
+Description::
+This instruction is supported for both RV32 and RV64 base architectures.
+For RV32, the entire XLEN source register is operated on.
+For RV64, the low 32 bits of the source register are operated on, and the
+result is sign-extended to XLEN bits.
+Though named for SHA2-256, the instruction works for both the
+SHA2-224 and SHA2-256 parameterizations as described in
+cite:[nist:fips:180:4].
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:sha256sum1_op]]
+[source,sail]
+--
+function clause execute (SHA256SUM1(rs1,rd)) = {
+  let inb    : bits(32) = X(rs1)[31..0];
+  let result : bits(32) = ror32(inb,  6) ^ ror32(inb, 11) ^ ror32(inb, 25);
+  X(rd)      = EXTS(result);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[]
+| v1.0.0
+| 已批准
+| extlink:zkn[]
+| v1.0.0
+| 已批准
+| extlink:zk[]
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sha512sig0h, reftext="SHA2-512 Sigma0 high (RV32)"]
+===== insn:sha512sig0h[]
+
+Synopsis::
+Implements the _high half_ of the Sigma0 transformation, as
+used in the SHA2-512 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+sha512sig0h[rd,rs1,rs2]
+
+Encoding::
+[[norm:sha512sig0h_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0xe},
+{bits: 2, name: 0x1},
+]}
+....
+
+描述::
+该指令仅在 RV32 上实现。
+该指令与 insn:sha512sig0l[] 指令配合，用于计算 SHA2-512 杂凑函数的 Sigma0 变换。
+该变换是从 64 位到 64 位的函数，因此输入和输出各由 2 个 32 位寄存器表示。
+该指令的实现应__始终__确保其执行延迟与所操作的数据无关。
+
+[NOTE]
+.致软件开发者的说明
+====
+在 RV32 上，可使用以下指令序列完成 SHA2-512 的整个 Sigma0 变换：
+
+ sha512sig0l    t0, a0, a1
+ sha512sig0h    t1, a1, a0
+
+====
+
+操作::
+[[norm:sha512sig0h_op]]
+[source,sail]
+--
+function clause execute (SHA512SIG0H(rs2, rs1, rd)) = {
+  X(rd) = EXTS((X(rs1) >>  1) ^ (X(rs1) >>  7) ^ (X(rs1) >>  8) ^
+               (X(rs2) << 31)                  ^ (X(rs2) << 24) );
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV32)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sha512sig0l, reftext="SHA2-512 Sigma0 low (RV32)"]
+===== insn:sha512sig0l[]
+
+Synopsis::
+Implements the _low half_ of the Sigma0 transformation, as
+used in the SHA2-512 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+insn:sha512sig0l[rd,rs1,rs2]
+
+Encoding::
+[[norm:sha512sig0l_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0xa},
+{bits: 2, name: 0x1},
+]}
+....
+
+描述::
+该指令仅在 RV32 上实现。
+该指令与 insn:sha512sig0h[] 指令配合，用于计算 SHA2-512 杂凑函数的 Sigma0 变换。
+该变换是从 64 位到 64 位的函数，因此输入和输出各由 2 个 32 位寄存器表示。
+该指令的实现应__始终__确保其执行延迟与所操作的数据无关。
+
+[NOTE]
+.致软件开发者的说明
+====
+在 RV32 上，可使用以下指令序列完成 SHA2-512 的整个 Sigma0 变换：
+
+ sha512sig0l    t0, a0, a1
+ sha512sig0h    t1, a1, a0
+
+====
+
+操作::
+[[norm:sha512sig0l_op]]
+[source,sail]
+--
+function clause execute (SHA512SIG0L(rs2, rs1, rd)) = {
+  X(rd) = EXTS((X(rs1) >>  1) ^ (X(rs1) >>  7) ^ (X(rs1) >>  8) ^
+               (X(rs2) << 31) ^ (X(rs2) << 25) ^ (X(rs2) << 24) );
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV32)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sha512sig1h, reftext="SHA2-512 Sigma1 high (RV32)"]
+===== insn:sha512sig1h[]
+
+Synopsis::
+Implements the _high half_ of the Sigma1 transformation, as
+used in the SHA2-512 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+insn:sha512sig1h[rd,rs1,rs2]
+
+Encoding::
+[[norm:sha512sig1h_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0xf},
+{bits: 2, name: 0x1},
+]}
+....
+
+描述::
+该指令仅在 RV32 上实现。
+该指令与 insn:sha512sig1l[] 指令配合，用于计算 SHA2-512 杂凑函数的 Sigma1 变换。
+该变换是从 64 位到 64 位的函数，因此输入和输出各由 2 个 32 位寄存器表示。
+该指令的实现应__始终__确保其执行延迟与所操作的数据无关。
+
+[NOTE]
+.致软件开发者的说明
+====
+在 RV32 上，可使用以下指令序列完成 SHA2-512 的整个 Sigma1 变换：
+
+ sha512sig1l    t0, a0, a1
+ sha512sig1h    t1, a1, a0
+
+====
+
+操作::
+[[norm:sha512sig1h_op]]
+[source,sail]
+--
+function clause execute (SHA512SIG1H(rs2, rs1, rd)) = {
+  X(rd) = EXTS((X(rs1) <<  3) ^ (X(rs1) >>  6) ^ (X(rs1) >> 19) ^
+               (X(rs2) >> 29)                  ^ (X(rs2) << 13) );
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV32)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sha512sig1l, reftext="SHA2-512 Sigma1 low (RV32)"]
+===== insn:sha512sig1l[]
+
+Synopsis::
+Implements the _low half_ of the Sigma1 transformation, as
+used in the SHA2-512 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+insn:sha512sig1l[rd,rs1,rs2]
+
+Encoding::
+[[norm:sha512sig1l_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0xb},
+{bits: 2, name: 0x1},
+]}
+....
+
+描述::
+该指令仅在 RV32 上实现。
+该指令与 insn:sha512sig1h[] 指令配合，用于计算 SHA2-512 杂凑函数的 Sigma1 变换。
+该变换是从 64 位到 64 位的函数，因此输入和输出各由 2 个 32 位寄存器表示。
+该指令的实现应__始终__确保其执行延迟与所操作的数据无关。
+
+[NOTE]
+.致软件开发者的说明
+====
+在 RV32 上，可使用以下指令序列完成 SHA2-512 的整个 Sigma1 变换：
+
+ sha512sig1l    t0, a0, a1
+ sha512sig1h    t1, a1, a0
+
+====
+
+操作::
+[[norm:sha512sig1l_op]]
+[source,sail]
+--
+function clause execute (SHA512SIG1L(rs2, rs1, rd)) = {
+  X(rd) = EXTS((X(rs1) <<  3) ^ (X(rs1) >>  6) ^ (X(rs1) >> 19) ^
+               (X(rs2) >> 29) ^ (X(rs2) << 26) ^ (X(rs2) << 13) );
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV32)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sha512sum0r, reftext="SHA2-512 Sum0 (RV32)"]
+===== insn:sha512sum0r[]
+
+Synopsis::
+Implements the Sum0 transformation, as
+used in the SHA2-512 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+insn:sha512sum0r[rd,rs1,rs2]
+
+Encoding::
+[[norm:sha512sum0r_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0x8},
+{bits: 2, name: 0x1},
+]}
+....
+
+描述::
+该指令仅在 RV32 上实现。
+该指令用于计算 SHA2-512 杂凑函数的 Sum0 变换。
+该变换是从 64 位到 64 位的函数，因此输入和输出各由 2 个 32 位寄存器表示。
+该指令的实现应__始终__确保其执行延迟与所操作的数据无关。
+
+[NOTE]
+.致软件开发者的说明
+====
+在 RV32 上，可使用以下指令序列完成 SHA2-512 的整个 Sum0 变换：
+
+ sha512sum0r    t0, a0, a1
+ sha512sum0r    t1, a1, a0
+
+请注意，源寄存器的顺序相反。
+====
+
+操作::
+[[norm:sha512sum0r_op]]
+[source,sail]
+--
+function clause execute (SHA512SUM0R(rs2, rs1, rd)) = {
+  X(rd) = EXTS((X(rs1) << 25) ^ (X(rs1) << 30) ^ (X(rs1) >> 28) ^
+               (X(rs2) >>  7) ^ (X(rs2) >>  2) ^ (X(rs2) <<  4) );
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV32)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sha512sum1r, reftext="SHA2-512 Sum1 (RV32)"]
+===== insn:sha512sum1r[]
+
+Synopsis::
+Implements the Sum1 transformation, as
+used in the SHA2-512 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+insn:sha512sum1r[rd,rs1,rs2]
+
+Encoding::
+[[norm:sha512sum1r_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0x9},
+{bits: 2, name: 0x1},
+]}
+....
+
+描述::
+该指令仅在 RV32 上实现。
+该指令用于计算 SHA2-512 杂凑函数的 Sum1 变换。
+该变换是从 64 位到 64 位的函数，因此输入和输出各由 2 个 32 位寄存器表示。
+该指令的实现应__始终__确保其执行延迟与所操作的数据无关。
+
+[NOTE]
+.致软件开发者的说明
+====
+在 RV32 上，可使用以下指令序列完成 SHA2-512 的整个 Sum1 变换：
+
+ sha512sum1r    t0, a0, a1
+ sha512sum1r    t1, a1, a0
+
+请注意，源寄存器的顺序相反。
+====
+
+操作::
+[[norm:sha512sum1r_op]]
+[source,sail]
+--
+function clause execute (SHA512SUM1R(rs2, rs1, rd)) = {
+  X(rd) = EXTS((X(rs1) << 23) ^ (X(rs1) >> 14) ^ (X(rs1) >> 18) ^
+               (X(rs2) >>  9) ^ (X(rs2) << 18) ^ (X(rs2) << 14) );
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV32)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV32)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sha512sig0, reftext="SHA2-512 Sigma0 instruction (RV64)"]
+===== insn:sha512sig0[]
+
+Synopsis::
+Implements the Sigma0 transformation function as used in
+the SHA2-512 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+insn:sha512sig0[rd,rs1]
+
+Encoding::
+[[norm:sha512sig0_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0x6},
+{bits: 5, name: 0x8},
+{bits: 2, name: 0x0},
+]}
+....
+
+Description::
+This instruction is supported for the RV64 base architecture.
+It implements the Sigma0 transform of the SHA2-512 hash function.
+cite:[nist:fips:180:4].
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:sha512sig0_op]]
+[source,sail]
+--
+function clause execute (SHA512SIG0(rs1, rd)) = {
+  X(rd) = ror64(X(rs1),  1) ^ ror64(X(rs1),  8) ^ (X(rs1) >> 7);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV64)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sha512sig1, reftext="SHA2-512 Sigma1 instruction (RV64)"]
+===== insn:sha512sig1[]
+
+Synopsis::
+Implements the Sigma1 transformation function as used in
+the SHA2-512 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+insn:sha512sig1[rd,rs1]
+
+Encoding::
+[[norm:sha512sig1_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0x7},
+{bits: 5, name: 0x8},
+{bits: 2, name: 0x0},
+]}
+....
+
+Description::
+This instruction is supported for the RV64 base architecture.
+It implements the Sigma1 transform of the SHA2-512 hash function.
+cite:[nist:fips:180:4].
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:sha512sig1_op]]
+[source,sail]
+--
+function clause execute (SHA512SIG1(rs1, rd)) = {
+  X(rd) = ror64(X(rs1), 19) ^ ror64(X(rs1), 61) ^ (X(rs1) >> 6);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV64)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sha512sum0, reftext="SHA2-512 Sum0 instruction (RV64)"]
+===== insn:sha512sum0[]
+
+Synopsis::
+Implements the Sum0 transformation function as used in
+the SHA2-512 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+insn:sha512sum0[rd,rs1]
+
+Encoding::
+[[norm:sha512sum0_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0x4},
+{bits: 5, name: 0x8},
+{bits: 2, name: 0x0},
+]}
+....
+
+Description::
+This instruction is supported for the RV64 base architecture.
+It implements the Sum0 transform of the SHA2-512 hash function.
+cite:[nist:fips:180:4].
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:sha512sum0_op]]
+[source,sail]
+--
+function clause execute (SHA512SUM0(rs1, rd)) = {
+  X(rd) = ror64(X(rs1), 28) ^ ror64(X(rs1), 34) ^ ror64(X(rs1) ,39);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV64)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sha512sum1, reftext="SHA2-512 Sum1 instruction (RV64)"]
+===== insn:sha512sum1[]
+
+Synopsis::
+Implements the Sum1 transformation function as used in
+the SHA2-512 hash function cite:[nist:fips:180:4].
+
+Mnemonic::
+insn:sha512sum1[rd,rs1]
+
+Encoding::
+[[norm:sha512sum1_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0x5},
+{bits: 5, name: 0x8},
+{bits: 2, name: 0x0},
+]}
+....
+
+Description::
+This instruction is supported for the RV64 base architecture.
+It implements the Sum1 transform of the SHA2-512 hash function.
+cite:[nist:fips:180:4].
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:sha512sum1_op]]
+[source,sail]
+--
+function clause execute (SHA512SUM1(rs1, rd)) = {
+  X(rd) = ror64(X(rs1), 14) ^ ror64(X(rs1), 18) ^ ror64(X(rs1) ,41);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zknh[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zkn[] (RV64)
+| v1.0.0
+| 已批准
+| extlink:zk[] (RV64)
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sm3p0, reftext="SM3 P0 transform"]
+===== insn:sm3p0[]
+
+Synopsis::
+Implements the _P0_ transformation function as used in
+the SM3 hash function cite:[gbt:sm3,iso:sm3].
+
+Mnemonic::
+insn:sm3p0[rd,rs1]
+
+Encoding::
+[[norm:sm3p0_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0x8},
+{bits: 5, name: 0x8},
+{bits: 2, name: 0x0},
+]}
+....
+
+描述::
+RV32 和 RV64 基础架构均支持该指令。
+该指令实现 SM3 杂凑函数 cite:[gbt:sm3,iso:sm3] 的 _P0_ 变换。
+该指令的实现应__始终__确保其执行延迟与所操作的数据无关。
+
+.支持材料
+[NOTE]
+====
+该指令以 cite:[MJS:LWSHA:20] 中的工作为基础。
+====
+
+操作::
+[[norm:sm3p0_op]]
+[source,sail]
+--
+function clause execute (SM3P0(rs1, rd)) = {
+  let r1     : bits(32) = X(rs1)[31..0];
+  let result : bits(32) =  r1 ^ rol32(r1,  9) ^ rol32(r1, 17);
+  X(rd) = EXTS(result);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zksh[]
+| v1.0.0
+| 已批准
+| extlink:zks[]
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sm3p1, reftext="SM3 P1 transform"]
+===== insn:sm3p1[]
+
+Synopsis::
+Implements the _P1_ transformation function as used in
+the SM3 hash function cite:[gbt:sm3,iso:sm3].
+
+Mnemonic::
+insn:sm3p1[rd,rs1]
+
+Encoding::
+[[norm:sm3p1_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0x9},
+{bits: 5, name: 0x8},
+{bits: 2, name: 0x0},
+]}
+....
+
+描述::
+RV32 和 RV64 基础架构均支持该指令。
+该指令实现 SM3 杂凑函数 cite:[gbt:sm3,iso:sm3] 的 _P1_ 变换。
+该指令的实现应__始终__确保其执行延迟与所操作的数据无关。
+
+.支持材料
+[NOTE]
+====
+该指令以 cite:[MJS:LWSHA:20] 中的工作为基础。
+====
+
+操作::
+[[norm:sm3p1_op]]
+[source,sail]
+--
+function clause execute (SM3P1(rs1, rd)) = {
+  let r1     : bits(32) = X(rs1)[31..0];
+  let result : bits(32) =  r1 ^ rol32(r1, 15) ^ rol32(r1, 23);
+  X(rd) = EXTS(result);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zksh[]
+| v1.0.0
+| 已批准
+| extlink:zks[]
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sm4ed, reftext="SM4 Encrypt/Decrypt Instruction"]
+===== insn:sm4ed[]
+
+Synopsis::
+Accelerates the block encrypt/decrypt operation of the SM4 block cipher
+cite:[gbt:sm4, iso:sm4].
+
+Mnemonic::
+insn:sm4ed[rd,rs1,rs2,bs]
+
+Encoding::
+[[norm:sm4ed_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0x18},
+{bits: 2, name: 'bs'},
+]}
+....
+
+Description::
+Implements a T-tables in hardware style approach to accelerating the
+SM4 round function.
+A byte is extracted from _rs2_ based on _bs_, to which the SBox and
+linear layer transforms are applied, before the result is XOR'd with
+_rs1_ and written back to _rd_.
+This instruction exists on RV32 and RV64 base architectures.
+On RV64, the 32-bit result is sign-extended to XLEN bits.
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:sm4ed_op]]
+[source,sail]
+--
+function clause execute (SM4ED (bs,rs2,rs1,rd)) = {
+  let shamt : bits(5)  = bs @ 0b000; /* shamt = bs*8 */
+  let sb_in : bits(8)  = (X(rs2)[31..0] >> shamt)[7..0];
+  let x     : bits(32) = 0x000000 @ sm4_sbox(sb_in);
+  let y     : bits(32) = x ^ (x               <<  8) ^ ( x               <<  2) ^
+                             (x               << 18) ^ ((x & 0x0000003F) << 26) ^
+                             ((x & 0x000000C0) << 10);
+  let z     : bits(32) = rol32(y, unsigned(shamt));
+  let result: bits(32) = z ^ X(rs1)[31..0];
+  X(rd)                = EXTS(result);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zksed[]
+| v1.0.0
+| 已批准
+| extlink:zks[]
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-sm4ks, reftext="SM4 Key Schedule Instruction"]
+===== insn:sm4ks[]
+
+Synopsis::
+Accelerates the Key Schedule operation of the SM4 block cipher
+cite:[gbt:sm4, iso:sm4].
+
+Mnemonic::
+insn:sm4ks[rd,rs1,rs2,bs]
+
+Encoding::
+[[norm:sm4ks_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x0},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 5, name: 0x1a},
+{bits: 2, name: 'bs'},
+]}
+....
+
+Description::
+Implements a T-tables in hardware style approach to accelerating the
+SM4 Key Schedule.
+A byte is extracted from _rs2_ based on _bs_, to which the SBox and
+linear layer transforms are applied, before the result is XOR'd with
+_rs1_ and written back to _rd_.
+This instruction exists on RV32 and RV64 base architectures.
+On RV64, the 32-bit result is sign-extended to XLEN bits.
+This instruction must _always_ be implemented such that its execution
+latency does not depend on the data being operated on.
+
+Operation::
+[[norm:sm4ks_op]]
+[source,sail]
+--
+function clause execute (SM4KS (bs,rs2,rs1,rd)) = {
+  let shamt : bits(5)  = (bs @ 0b000); /* shamt = bs*8 */
+  let sb_in : bits(8)  = (X(rs2)[31..0] >> shamt)[7..0];
+  let x     : bits(32) = 0x000000 @ sm4_sbox(sb_in);
+  let y     : bits(32) = x ^ ((x & 0x00000007) << 29) ^ ((x & 0x000000FE) <<  7) ^
+                             ((x & 0x00000001) << 23) ^ ((x & 0x000000F8) << 13) ;
+  let z     : bits(32) = rol32(y, unsigned(shamt));
+  let result: bits(32) = z ^ X(rs1)[31..0];
+  X(rd) = EXTS(result);
+  RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+| extlink:zksed[]
+| v1.0.0
+| 已批准
+| extlink:zks[]
+| v1.0.0
+| 已批准
+|===
+
+<<<
+
+[#insns-unzip-sc,reftext="Bit deinterleave"]
+===== insn:unzip[]
+
+Synopsis::
+Place odd and even bits of the source register into upper and lower halves of
+the destination register, respectively.
+
+Mnemonic::
+insn:unzip[rd,rs]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 2, name: 0x3},
+{bits: 5, name: 0x4},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x5},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0xf},
+{bits: 7, name: 0x4},
+]}
+....
+
+Description::
+This instruction scatters all of the odd and even bits of a source word into
+the high and low halves of a destination word.
+It is the inverse of the insn:zip[] instruction.
+This instruction is available only on RV32.
+
+Operation::
+[source,sail]
+--
+foreach (i from 0 to xlen/2-1) {
+  X(rd)[i] = X(rs1)[2*i]
+  X(rd)[i+xlen/2] = X(rs1)[2*i+1]
+}
+--
+
+.软件提示
+[NOTE, caption="SH" ]
+===============================================================
+该指令有助于在 32 位架构上实现 SHA3 密码杂凑函数，因为它直接实现了用于加速 64 位循环移位的位交错操作。
+===============================================================
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkb (extlink:zbkb[]) (RV32)
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[#insns-xnor-sc,reftext="Exclusive NOR"]
+===== insn:xnor[]
+
+Synopsis::
+Exclusive NOR
+
+Mnemonic::
+insn:xnor[rd,rs1,rs2]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x4, attr: ['XNOR']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x20, attr: ['XNOR'] },
+]}
+....
+
+Description::
+This instruction performs the bit-wise exclusive-NOR operation on _rs1_ and _rs2_.
+
+Operation::
+[source,sail]
+--
+X(rd) = ~(X(rs1) ^ X(rs2));
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (extlink:zbb[])
+|v1.0.0
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+[#insns-xperm8-sc,reftext="Crossbar permutation (bytes)"]
+===== insn:xperm8[]
+
+Synopsis::
+Byte-wise lookup of indices into a vector in registers.
+
+Mnemonic::
+insn:xperm8[rd,rs1,rs2]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 2, name: 0x3},
+{bits: 5, name: 0xc},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x4},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 7, name: 0x14},
+]}
+....
+
+Description::
+The insn:xperm8[] instruction operates on bytes.
+The _rs1_ register contains a vector of XLEN/8 8-bit elements.
+The _rs2_ register contains a vector of XLEN/8 8-bit indexes.
+Each element of the result is formed by using the corresponding index element
+from _rs2_ to select an element from _rs1_, or zero if the index element is out
+of bounds.
+
+Operation::
+[source,sail]
+--
+val xperm8_lookup : (bits(8), xlenbits) -> bits(8)
+function xperm8_lookup (idx, lut) = {
+    (lut >> (idx @ 0b000))[7..0]
+}
+
+function clause execute ( XPERM8 (rs2,rs1,rd)) = {
+    result : xlenbits = EXTZ(0b0);
+    foreach(i from 0 to (xlen - 8) by 8) {
+        result[i+7..i] = xperm8_lookup(X(rs2)[i+7..i], X(rs1));
+    };
+    X(rd) = result;
+    RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkx (extlink:zbkx[])
+|v1.0
+|已批准
+|===
+
+<<<
+
+[#insns-xperm4-sc,reftext="Crossbar permutation (nibbles)"]
+===== insn:xperm4[]
+
+Synopsis::
+Nibble-wise lookup of indices into a vector.
+
+Mnemonic::
+xperm4 _rd_, _rs1_, _rs2_
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 2, name: 0x3},
+{bits: 5, name: 0xc},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x2},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 7, name: 0x14},
+]}
+....
+
+Description::
+The insn:xperm4[] instruction operates on nibbles.
+The _rs1_ register contains a vector of XLEN/4 4-bit elements.
+The _rs2_ register contains a vector of XLEN/4 4-bit indexes.
+Each element of the result is formed by using the corresponding index element
+from _rs2_ to select an element from _rs1_, or zero if the index element is out
+of bounds.
+
+Operation::
+[source,sail]
+--
+val xperm4_lookup : (bits(4), xlenbits) -> bits(4)
+function xperm4_lookup (idx, lut) = {
+    (lut >> (idx @ 0b00))[3..0]
+}
+
+function clause execute ( XPERM4 (rs2,rs1,rd)) = {
+    result : xlenbits = EXTZ(0b0);
+    foreach(i from 0 to (xlen - 4) by 4) {
+        result[i+3..i] = xperm4_lookup(X(rs2)[i+3..i], X(rs1));
+    };
+    X(rd) = result;
+    RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkx (extlink:zbkx[])
+|v1.0
+|已批准
+|===
+
+<<<
+
+[#insns-zip-sc,reftext="Bit interleave"]
+===== insn:zip[]
+
+Synopsis::
+Interleave upper and lower halves of the source register into odd and even
+bits of the destination register, respectively.
+
+Mnemonic::
+insn:zip[rd,rs]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 2, name: 0x3},
+{bits: 5, name: 0x4},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0xf},
+{bits: 7, name: 0x4},
+]}
+....
+
+Description::
+This instruction gathers bits from the high and low halves of the source
+word into odd/even bit positions in the destination word.
+It is the inverse of the insn:unzip[] instruction.
+This instruction is available only on RV32.
+
+Operation::
+[source,sail]
+--
+foreach (i from 0 to xlen/2-1) {
+  X(rd)[2*i] = X(rs1)[i]
+  X(rd)[2*i+1] = X(rs1)[i+xlen/2]
+}
+--
+
+.软件提示
+[NOTE, caption="SH" ]
+===============================================================
+该指令有助于在 32 位架构上实现 SHA3 密码杂凑函数，因为它直接实现了用于加速 64 位循环移位的位交错操作。
+===============================================================
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkb (extlink:zbkb[]) (RV32)
+|v1.0.0-rc4
+|已批准
+|===
+
+<<<
+
+[[crypto_scalar_es]]
+==== 熵源
+
+csr:seed[] CSR 为符合 NIST SP 800-90B cite:[TuBaKe:18] 或 BSI AIS-31 cite:[KiSc11] 的物理熵源（ES）提供接口。
+
+熵源本身并不是密码学安全的随机位生成器（RBG），但可借助对称密码技术，用其构建多种类型的标准（及非标准）RBG。预期用法是对熵源的输出进行调理（通常使用 SHA-2/3），再用所得结果为密码学安全的确定性随机位生成器（DRBG）提供种子，例如基于 AES 的 `CTR_DRBG` cite:[BaKe15]。熵源、调理和 DRBG 的组合可用于安全地生成随机位 cite:[BaKeMc:25]。有关认证和自我认证程序、设计依据的非规范性说明，以及关于如何使用熵源输出的更详细建议，见 <<crypto_scalar_appx_es>>。
+
+[[crypto_scalar_seed_csr]]
+===== csr:seed[] CSR
+
+[#norm:seed_csr_unpriv]##csr:seed[] 是位于地址 `0x015` 的非特权 CSR。##
+csr:seed[] 的 32 位内容如下：
+
+[%autowidth.stretch,cols="^,^,<",options="header",]
+|=======================================================================
+|位 |名称 |描述
+
+|`31:30` |csr::[opst] |状态：`BIST`（00）、`WAIT`（01）、`ES16`（10）、`DEAD`
+（11）。
+
+|`29:24` |__保留__ |供 RISC-V 规范将来使用。
+
+|`23:16` |__自定义__ |指定用于自定义和实验用途。
+
+|`15: 0` |csr::[entropy] |16 位随机数据，仅当 `OPST=ES16` 时有效。
+|=======================================================================
+
+[#norm:seed_ro_illegal]##试图使用只读 CSR 访问指令（_rs1_=`x0` 的 insn:csrrs[]/insn:csrrc[]，或 _uimm_=0 的 insn:csrrsi[]/insn:csrrci[]）访问 csr:seed[] CSR 会触发非法指令异常；任何其他 CSR 访问指令均可用于访问 csr:seed[]。##
+[#norm:seed_write_ignore]##实现应忽略写入值（_rs1_ 或 _uimm_ 中的值）。##
+写入用于发出轮询和冲刷信号。
+
+软件通常使用 insn:csrrw[rd,seed,x0] 指令读取 csr:seed[] CSR。
+
+编码::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x73, attr: "SYSTEM"},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1, attr: "CSRRW"},
+{bits: 5, name: 0x0, attr: "x0"},
+{bits: 12, name: 0x15, attr: "seed = 0x015"},
+]}
+....
+
+[#norm:seed_exec_mode_control]##csr:seed[] CSR 还按执行模式实施访问控制；除非明确授予访问权限，否则在 M 模式以外试图读取或写入该 CSR 均会触发非法指令异常。更多详情见 <<crypto_scalar_es_access>>。##
+
+状态位 csr:seed[][31:30] = csr::[opst] 可为 `ES16`（10），表示轮询成功；也可为下述 3 种熵轮询失败状态之一：`BIST`（00）、`WAIT`（01）或 `DEAD`（11）。
+
+[#norm:seed_entropy_unique]##当 csr::[opst]=`ES16`（`seed[31:30]` = `10`）时，返回的每个 csr:seed[][15:0] = csr::[entropy] 值均代表独有的随机性，即使其数值与先前轮询得到的 csr::[entropy] 值相同也是如此。##
+csr::[entropy] 位的实现要求见 <<crypto_scalar_es_req>>。
+[#norm:seed_entropy_zero_non_es16]##当 csr::[opst] 不为 `ES16` 时，应将 csr::[entropy] 设置为 0。##
+实现可安全地将保留位和自定义位清零。
+
+[#norm:seed_wipe_on_read]##出于安全原因，该接口保证同一秘密 csr::[entropy] 字不会多次提供。因此，轮询（读取）还应产生以下副作用：清除（读后擦除）csr::[entropy] 的内容，并将状态改为 `WAIT`（除非有 csr::[entropy] 可立即供 `ES16` 状态使用）。其他状态（`BIST`、`WAIT` 和 `DEAD`）可能不受轮询影响。##
+
+csr:seed[][31:30]=csr::[opst] 返回的状态位如下：
+
+* `00` - `BIST`
+表示正在执行“按需”内置自测试（BIST）。若 csr::[opst] 从任何其他状态暂时返回 `BIST`，则表示发生非致命自测试报警；除记录该报警外，软件无须采取其他处理。
+[#norm:seed_bist_latch]##此类 `BIST` 报警应锁存，直至至少轮询一次，以便软件记录其发生。##
+
+* `01` - `WAIT`
+表示尚无可用的足量熵。这不是错误状态，并且实际上可能比 `ES16` 更常见，因为物理熵源的带宽通常较低。
+
+* `10` - `ES16`
+表示成功；低位 csr:seed[][15:0] 将包含 16 位随机数据（csr::[entropy]），无论采用何种实现，均保证其满足特定的最低熵要求。
+
+* `11` - `DEAD`
+表示不可恢复的自测试错误。这可能表示硬件故障、安全问题，或（极其罕见地）连续测试程序中的 1 类统计假阳性。发生致命故障时，对于专用安全设备，立即锁定也可能是恰当的响应。
+
+**示例。**
+csr:seed[] 值 `0x8000ABCD` 是有效的 ES16 状态输出，其中 0xABCD 为熵值。
+值 `0xC0000000` 表示熵值无效，因为熵源处于 DEAD 状态。
+值 `0xC0000001` 不可能出现，因为状态不是 ES16 时，seed 必须为 0。
+
+[[crypto_scalar_es_state,reftext="Entropy Source State Transition Diagram"]]
+====
+image::es_state.svg[title="熵源状态转换图。", align="center",scaledwidth=40%]
+通常，运行状态在 `WAIT`（无数据）和 `ES16` 之间交替，后者表示已轮询到 16 位随机数据（csr::[entropy]）。`BIST`（内置自测试）仅在复位后发生，或用于发出非致命自测试报警信号（若在 `WAIT` 或 `ES16` 之后进入该状态）。`DEAD` 是不可恢复的错误状态。
+====
+
+[[crypto_scalar_es_req]]
+===== 熵源要求
+
+由于小型低功耗实现存在硬件和能耗限制，输出的 csr::[entropy]（ES16 状态下的 csr:seed[][15:0]）未必是经过完全调理的随机数据。不过，规范定义了最低要求。主要要求是：以 256 位输入分组进行 2:1 密码学后处理，将产生 128 位的“完全熵”输出分组。熵源用户可作此保守假设，但相对于期望得到的熵，也可使用超过 2 倍数量的种子位。
+
+为使设计被视为安全可靠，熵源实现宜至少满足以下一套要求：
+
+* <<crypto_scalar_es_req_90b>>：符合 NIST SP 800-90B cite:[TuBaKe:18] 标准的物理熵源，每输出 256 位，经评估的最小熵为 192 位（最小熵率为 0.75）。
+
+* <<crypto_scalar_es_req_ptg2>>：符合 AIS-31 PTG.2 cite:[KiSc11] 标准的物理熵源，这意味着平均香农熵率为 0.997。该源还应满足 NIST 800-90B 的 192/256 = 0.75 最小熵率要求。
+
+* <<crypto_scalar_es_req_virt>>：虚拟熵源是由物理熵源提供种子的 DRBG。其内部安全级别应至少为 256 位（后量子安全类别 5）。
+
+所有实现均应按相应标准的要求，发出初始化、测试模式和健康报警信号。为此，实现者可能需以安全可靠的方式添加非标准（自定义）测试接口，<<crypto_scalar_es_getnoise>> 给出了一个示例。
+
+
+[[crypto_scalar_es_req_90b]]
+====== NIST SP 800-90B / FIPS 140-3 要求
+
+应实现 NIST SP 800-90B cite:[TuBaKe:18] 要求的所有组件和健康测试机制。
+
+若使用密码杂凑函数等经过审查的调理算法（见 SP 800-90B cite:[TuBaKe:18] 第 3.1.5.1.1 节），能够从每个成功但可能不连续的 256 位（16{times}16 位）csr::[entropy]（ES16）输出序列中获得 128 位__完全熵__，则满足熵要求。实践中，这要求最小熵率大于或等于 0.75。
+
+请注意，在 SP 800-90B/C 评估中，128 位的估计输入最小熵并不能产生 128 位经过调理的完全熵。相反，这意味着每个 256 位序列的最小熵宜至少为 128+64 = 192 位，如 SP 800-90C cite:[BaKeMc:25] 所述；即使拥有数量（几乎）不受限制的熵源数据和计算能力，成功“猜测”单个 256 位输出序列的概率也不宜高于 2^-192^。
+
+我们没有试图定义熵源应满足的所有数学和架构属性，而是规定：物理熵源应足够强固且稳健，在按 2:1 的比例进行密码学调理并生成 128 位输出分组时，能够通过等同于 NIST SP 800-90 完全熵评估和认证的考核。
+
+尽管要求以 128 位完全熵分组来表述，我们建议采用 256 位安全性。为此，可使用至少 512 个 csr::[entropy] 输出位来初始化具有 256 位安全性的 DRBG。
+
+[[crypto_scalar_es_req_ptg2]]
+====== BSI AIS-31 PTG.2 / 通用准则要求
+
+对于作为替代方案的通用准则认证（或自我认证），应实现 AIS 31 PTG.2 类 cite:[KiSc11]（第 4.3 节）要求的硬件组件和机制。
+除 AIS-31 PTG.2 的随机性要求（按该标准评估的香农熵率为 0.997）外，<<crypto_scalar_es_req_90b>> 所述的总体最小熵要求仍然适用。请注意，800-90B 最小熵可能显著低于 AIS-31 香农熵。不宜将这两种度量等同起来或相互混淆。
+
+
+[[crypto_scalar_es_req_virt]]
+====== 虚拟源：安全要求
+
+NOTE: 虚拟源不是 ISA 合规要求。定义虚拟源旨在惠及 RISC-V 安全生态系统，使虚拟系统可具备一致的安全级别。
+
+虚拟源不是物理熵源，但在不能完全信任其直接访问硬件资源的运行环境中，它可提供针对隐蔽信道、耗尽攻击和宿主机识别的额外保护。尽管信任有限，实现者宜尽力保证即使此类环境也有充足的熵可用于安全密码运算。
+
+虚拟源可使对 csr:seed[] CSR 的访问陷入，模拟该 CSR，或以其他方式实现该 CSR，且可能无法直接访问物理熵源。其输出可以是密码学安全的伪随机数据，而非真实熵，但应具有下文定义的至少 256 位安全性。虚拟源尤其面向客户机操作系统、沙箱、模拟器及类似用例。
+
+作为一项技术定义，针对输出的随机性区分攻击应消耗与对使用 256 位密钥的安全分组密码（如 AES 256）进行穷举密钥搜索相当或更多的计算资源。该定义同时适用于经典计算模型和量子计算模型，但仅涉及经典信息流。虚拟源的安全要求对应于后量子安全类别 5 cite:[NI16]。
+
+[#norm:seed_min_security_256]##csr:seed[] CSR 的实现若限制安全强度，则不应将其降至低于 256 位。## [#norm:seed_disable_if_weak]##若安全级别低于 256 位，则不得提供该接口。##
+
+虚拟熵源不必实现 `WAIT` 或 `BIST` 状态。若宿主机 DRBG 或熵源发生故障，且宿主机 DRBG 的种子材料不足，则宜进入失败状态（`DEAD`）。
+
+
+[[crypto_scalar_es_access]]
+===== 对 csr:seed[] 的访问控制
+
+ext:zkr[] 扩展在 csr:mseccfg[] CSR 中新增 csr::[sseed] 和 csr::[useed] 字段，用于控制 U、S 或 HS 模式对 csr:seed[] CSR 的访问（见 <<sec:mseccfg>>）。
+
+系统宜针对较低特权模式对物理熵源的访问，实施经过审慎考虑的访问控制策略。系统可使对 csr:seed[] 的访问尝试陷入，并向特权较低的客户端提供__虚拟熵源__数据（<<crypto_scalar_es_req_virt>>），而非使用 SP 800-90B（<<crypto_scalar_es_req_90b>>）或 PTG.2（<<crypto_scalar_es_req_ptg2>>）__物理熵源__。模拟生成 csr:seed[] 数据时，使用经过适当播种的安全软件 DRBG。有关直接访问熵源的安全注意事项，见 <<crypto_scalar_appx_es_access>>。
+
+实现 csr:mseccfg[] 时，可将 csr::[sseed] 和 csr::[useed] 固定为只读常量 `0`。软件可向 csr::[sseed] 和 csr::[useed] 写入 `1` 并读回结果，以确定能否在 U 和 S 模式下使能对 csr:seed[] CSR 的访问。
+
+[[crypto_scalar_appx_rationale]]
+==== 指令设计依据
+
+本节介绍标量密码学扩展中各类指令的设计依据、设计说明和使用建议，并尽可能记录这些指令的设计过程及其贡献来源。
+
+[[_aes_instructions]]
+===== AES 指令
+
+32 位指令源自 cite:[MJS:LWAES:20] 中的工作，并贡献给了 RISC-V 密码学扩展。64 位指令则由任务组成员通过我们的邮件列表协作开发。
+
+有关本规范中所有 AES 指令的辅助材料（包括设计依据和设计空间探索），见论文 _“link:https://doi.org/10.46586/tches.v2021.i1.109-136[RISC-V 标量 AES 指令集扩展的设计]”_ cite:[MNPSW:20]。
+
+
+[[_sha2_instructions]]
+===== SHA2 指令
+
+这些指令基于布里斯托大学 XCrypto 项目的学术研究工作 cite:[MPP:19] 开发，并贡献给了 RISC-V 密码学扩展。
+
+RV32 SHA2-512 指令以这项工作为基础，并在 cite:[MJS:LWSHA:20] 中完成开发，随后以同样的方式贡献给了 RISC-V 密码学扩展。
+
+[[_sm3_and_sm4_instructions]]
+===== SM3 和 SM4 指令
+
+SM4 指令源自 cite:[MJS:LWAES:20] 中的工作，因此与 RV32 AES 指令非常相似。
+
+SM3 指令的设计受到 SHA2 指令的启发，并以 cite:[MJS:LWSHA:20] 中的开发工作为基础，随后贡献给了 RISC-V 密码学扩展。
+
+[[crypto_scalar_zkb]]
+===== 用于密码学的位操作指令
+
+RISC-V 位操作扩展能够很好地支持对称密钥密码和密码学杂凑函数使用的许多基本操作（见 <<bits>>）。
+
+NOTE: 本节重述了 extlink:zbkb[]、extlink:zbkc[] 和 extlink:zbkx[] 中的许多信息，但提供了更多设计依据。
+
+我们提议标量密码学扩展直接__复用__位操作扩展 ext:zba[]、ext:zbb[] 和 ext:zbc[] 中的一个指令子集。具体而言，这意味着，内核__要么__实现标量密码学扩展，__要么__实现 ext:zba[]、ext:zbb[] 和 ext:zbc[]，__要么__同时实现二者；无论属于哪种情况，都应实现这些指令。
+
+[[_rotations]]
+====== 循环移位
+
+----
+RV32, RV64:                         RV64 only:
+    ror    rd, rs1, rs2                 rorw   rd, rs1, rs2
+    rol    rd, rs1, rs2                 rolw   rd, rs1, rs2
+    rori   rd, rs1, imm                 roriw  rd, rs1, imm
+----
+
+这些指令的详细信息见 extlink:zbkb[]。
+
+.软件开发人员注意事项
+[NOTE,caption="SH"]
+====
+标准按位循环移位是许多分组密码和杂凑函数中的基本操作；在 ARX（加法、循环移位、异或）类分组密码和序列密码中尤为常见。
+
+* 使用 32 位循环移位的算法：
+  SHA256、AES（行移位）、ChaCha20、SM3。
+* 使用 64 位循环移位的算法：
+  SHA512、SHA3。
+====
+
+[[_bit_byte_permutations]]
+====== 位与字节置换
+
+----
+RV32, RV64:
+    brev8   rd, rs1
+    rev8    rd, rs1
+----
+
+这些指令的详细信息见 extlink:zbkb[]。
+
+.软件开发人员注意事项
+[NOTE,caption="SH"]
+====
+在密码学中，为输入和输出数据设置标准字节序时，经常需要反转字内的字节顺序。字节内的位反转用于实现伽罗瓦/计数器模式（GCM）的 GHASH 组件 cite:[nist:gcm]。
+====
+
+----
+RV32:
+    zip     rd, rs1
+    unzip   rd, rs1
+----
+
+这些指令的详细信息见 extlink:zbkb[]。
+
+.软件开发人员注意事项
+[NOTE,caption="SH"]
+====
+这些指令执行位交织（或解交织）操作，可用于在 32 位体系结构上实现 SHA3 cite:[nist:fips:202] 算法中的 64 位循环移位。在 RV64 上，SHA3 中的相关操作可直接使用循环移位指令完成，因此无须 insn:zip[] 和 insn:unzip[]。
+====
+
+[[_carry_less_multiply]]
+====== 无进位乘法
+
+----
+RV32, RV64:
+    clmul  rd, rs1, rs2
+    clmulh rd, rs1, rs2
+----
+
+这些指令的详细信息见 extlink:zbkc[]。
+
+.软件开发人员注意事项
+[NOTE,caption="SH"]
+====
+如该节所述，无进位乘法在密码学中的一个明显用途是实现伽罗瓦计数器模式（GCM）的分组密码运算。GCM 是 NIST 推荐的分组密码工作模式 cite:[nist:gcm]，也是 TLS 1.3 协议唯一__要求使用__的模式。
+====
+
+[[_logic_with_negate]]
+====== 带取反的逻辑运算
+
+----
+RV32, RV64:
+    andn rd, rs1, rs2
+     orn rd, rs1, rs2
+    xnor rd, rs1, rs2
+----
+
+这些指令的详细信息见 extlink:zbkb[]。这些指令可用于杂凑函数和分组密码，也可用于实现掩码等基于软件的侧信道防护措施。在没有三元位操作 insn:cmov[] 指令的系统中，insn:andn[] 指令还可用于以恒定时间选择字。
+
+.软件开发人员注意事项
+[NOTE,caption="SH"]
+====
+在密码学中，这些指令可用于：SHA3/Keccak 的 Chi 步骤、位切片函数实现，以及基于掩码的软件功耗/EM 侧信道防护措施。
+====
+
+[[_packing]]
+====== 打包
+
+----
+RV32, RV64:                         RV64:
+    pack   rd, rs1, rs2                 packw  rd, rs1, rs2
+    packh  rd, rs1, rs2
+----
+
+这些指令的详细信息见 extlink:zbkb[]。
+
+.软件开发人员注意事项
+[NOTE,caption="SH"]
+====
+insn:pack*[] 指令可用于重新排列字中的半字，通常也可在进行变换前将数据整理为所需形式。这对于以（可能非对齐的）字节串形式传递输入、但可对这些字节串组成的字进行运算的密码算法尤其有用。例如，AES 在将分组和密钥（可能并非按字对齐）加载到寄存器中以执行轮函数时，就会出现这种情况。
+====
+
+[[_crossbar_permutation_instructions]]
+====== 交叉开关置换指令
+
+----
+RV32, RV64:
+    xperm4 rd, rs1, rs2
+    xperm8 rd, rs1, rs2
+----
+
+这些指令的完整说明见 extlink:zbkx[]。
+
+insn:xperm4[] 指令对半字节进行操作。`GPR[rs1]` 包含一个由 `XLEN/4` 个 4 位元素组成的向量。`GPR[rs2]` 包含一个由 `XLEN/4` 个 4 位索引组成的向量。结果的每个元素均由 `GPR[rs2]` 中对应的索引元素从 `GPR[rs1]` 中选择相应元素构成；若索引元素越界，则结果元素为零。
+
+insn:xperm8[] 指令对字节进行操作。`GPR[rs1]` 包含一个由 `XLEN/8` 个 8 位元素组成的向量。`GPR[rs2]` 包含一个由 `XLEN/8` 个 8 位索引组成的向量。结果的每个元素均由 `GPR[rs2]` 中对应的索引元素从 `GPR[rs1]` 中选择相应元素构成；若索引元素越界，则结果元素为零。
+
+.软件开发人员注意事项
+[NOTE,caption="SH"]
+====
+这些指令可用于实现任意位置换操作。在密码学中，它们可加速位切片实现、分组密码的置换层、基于掩码的防护措施以及 SBox 运算。
+
+采用 4 位 SBox 的轻量级分组密码包括：
+PRESENT cite:[block:present]、
+Rectangle cite:[block:rectangle]、
+GIFT cite:[block:gift]、
+Twine cite:[block:twine]、
+Skinny、MANTIS cite:[block:skinny]、
+Midori cite:[block:midori]。
+
+采用 8 位 SBox 的国家标准密码算法包括：
+Camellia cite:[block:camellia]（日本）、
+Aria cite:[block:aria]（韩国）、
+AES cite:[nist:fips:197]（美国、比利时）、
+SM4 cite:[gbt:sm4]（中国）、
+Kuznyechik（俄罗斯）。
+
+使用 insn:xperm8[] 指令，可以高效地以恒定时间实现所有这些 SBox footnote:l[link:https://github.com/riscv/riscv-crypto/blob/9cb90879050f68de8ba0b2f8bc34bec599ac8025/benchmarks/permutation/permutation.c[]]。请注意，该技术也适用于基于掩码的侧信道防护措施。
+====
+
+[[crypto_scalar_appx_es]]
+
+[[crypto_scalar_appx_es]]
+==== 熵源设计依据与建议
+
+本**非规范性**附录重点讨论熵源的设计依据、安全性、自认证以及实现方面的问题。因此，本附录还讨论为符合密码学标准并开展安全测试而可能需要的 ISA 之外的系统特性。
+
+[[_checklists_for_design_and_self_certification]]
+===== 设计与自认证检查清单
+
+密码系统的安全性以秘密位和密钥为基础。这些位需要具有随机性，并源自密码学安全的随机位生成器（RBG）。构建安全的 RBG 需要熵源（ES）。
+
+熵源实现不必采用经过认证的设计，但 RISC-V 期望这些实现以兼容的方式运行，且不给用户带来不必要的安全风险。为此，通常需要依据相应的安全标准开展自评估和测试。
+
+* **ISA 体系结构测试。**在可能范围内验证本规范中的 RISC-V ISA 要求是否得到正确实现。这包括状态转换（<<crypto_scalar_es>> 和 <<crypto_scalar_es_getnoise>>）、访问控制（<<crypto_scalar_es_access>>），以及 csr:seed[] 的 ES16 csr::[entropy] 字只能以破坏性方式读取。RISC-V ISA 体系结构测试的范围是与物理熵源细节无关的行为。在设计阶段，冒烟测试 ES 模块可能会有所帮助。
+* **熵的技术论证。**这可采用随机模型或启发式论证的形式，说明噪声源输出为何来自随机过程而非伪随机（确定性）过程，以及为何既不易预测，也不易从外部观测。无须完整的物理模型，可引用研究文献。例如，可以表明，良好环形振荡器的噪声可从局部自发产生的约翰逊-奈奎斯特热噪声 cite:[Sa21] 中获得一定量的物理熵，因此并非只是“看似随机”。
+* **熵源设计评审。**熵源不仅是噪声源，还应具备健康测试（<<crypto_scalar_es_security_controls>>）、调理器（<<crypto_scalar_appx_es_intro-cond>>）和接口定义清晰的安全边界等特性。可将所采用的 SP 800-90B cite:[TuBaKe:18]、FIPS 140-3 实施指南 cite:[NICC21]、AIS-31 cite:[KiSc11] 或其他标准中的“SHALL”语句汇总成表。官方和非官方的检查清单表格均可从以下地址获取：
+https://github.com/usnistgov/90B-Shall-Statements
+* **实验测试。**按照 NIST 800-90B 第 3 章 cite:[TuBaKe:18] 中的定义，对原始噪声源进行熵估计。
+    为此，可使用 <<crypto_scalar_es_getnoise>> 所述接口记录数据集。还需通过实验表明，调理器和健康测试组件能够正常工作，以满足 <<crypto_scalar_es_req>> 的 ES16 输出熵要求。
+ 对于 SP 800-90B，NIST 已免费发布最小熵估计软件包：
+ https://github.com/usnistgov/SP800-90B_EntropyAssessment
+* **韧性。**上述物理工程步骤需考虑设备的运行环境，该环境可能难以预料或具有敌意（主动试图利用设计中的漏洞）。
+
+有关各种实现方案的讨论，见 <<crypto_scalar_appx_es_implementation>>。
+
+NOTE: RISC-V 熵源规范的目标之一，是使标准的 90B 熵源模块或 AIS-31 RNG IP 可从第三方获得许可，并集成到 RISC-V 处理器设计中。与较早的（FIPS 140-2）RNG 和 DRBG 模块相比，熵源模块的面积可能相对较小（仅几千个 NAND2 等效门）。CMVP 正在引入“熵源验证范围”，这可能使 90B 验证结果能够复用于不同的（FIPS 140-3）模块。
+
+[[_standards_and_terminology]]
+===== 标准与术语
+
+作为一项基础安全功能，随机数生成受众多标准和技术评估方法约束，其中主要包括美国联邦用途所要求的 FIPS 140-3 cite:[NI19,NICC21]，以及国际上高安全等级评估使用的通用准则方法学 cite:[Cr17]。
+
+请注意，与前代标准 FIPS 140-2 相比，FIPS 140-3 有大幅更新，且直到 2020 年代才开始投入使用。
+
+这些标准为 RISC-V 熵源设计规定了许多技术要求，我们尽可能沿用其术语。
+
+
+[[crypto_scalar_es_fig_rng,reftext="TRNG Components"]]
+====
+image::es_dataflow.svg[align="center",scaledwidth=50%]
+csr:seed[] CSR 提供熵源（ES）接口，而非有状态随机数生成器。因此，它能支持任意安全级别。可使用密码学（AES、SHA-2/3）ISA 扩展构建高速 DRBG，并以熵源为其提供种子。
+====
+
+[[crypto_scalar_appx_es_intro-es]]
+====== 熵源（ES）
+
+熵源通过对噪声源（<<crypto_scalar_appx_es_noise_sources>>）的数据进行采样和处理来构建。本文仅考虑真随机物理源。由于这类熵源直接基于自然现象，并受环境条件（可能具有对抗性）影响，因此需要具备监测这些源的“健康状况”和质量的功能。
+
+针对物理熵源的要求，在美国联邦 FIPS 140-3 cite:[NI19] 评估中由 NIST SP 800-90B cite:[TuBaKe:18]（<<crypto_scalar_es_req_90b>>）规定，在高安全等级通用准则评估中则由 BSI AIS-31 cite:[KiSc01,KiSc11]（<<crypto_scalar_es_req_ptg2>>）规定。这些标准要求的健康测试类型和熵度量存在一定差异，RISC-V 可支持这两种备选方案。
+
+[[crypto_scalar_appx_es_intro-cond]]
+====== 调理：密码学方法与非密码学方法
+
+原始物理随机性（噪声）源很少具有完美的统计特性，有些源会生成大量位，需要对其进行“去偏”，并缩减为较少的位。该过程称为调理。安全杂凑函数就是密码学调理器的一个例子。需要注意的是，尽管杂凑可能使任何数据看起来随机，但不会增加数据的熵含量。
+
+冯·诺依曼的“去偏抛硬币” cite:[Ne51] 等非密码学调理器和提取器更易于高效实现，但其熵损失（由去除单个位所致）可能大于密码学杂凑函数；后者能非常高效地混合输入熵。不过，它们不依赖密码分析或计算困难性假设，因此本质上更能适应未来发展。更详细的讨论见 <<crypto_scalar_appx_es_noncrypto>>。
+
+[[crypto_scalar_appx_es_intro-prng]]
+====== 伪随机数生成器（PRNG）
+
+伪随机数生成器（PRNG）使用确定性数学公式，以较少量的“种子”随机性生成大量随机数。PRNG 也分为密码学和非密码学两类。
+
+非密码学 PRNG（例如 LFSR 和许多程序库中的线性同余生成器）可能生成统计特性令人满意的随机数，但不得用于生成密码学密钥。这是因为其设计并未考虑抵御__密码分析__；通常可以获取部分输出，并通过数学方法据此推导出 PRNG 的“种子”或内部状态。攻击者一旦获知该状态，就能计算出未来或过去的输出，因而形成安全问题。
+
+[[crypto_scalar_appx_es_intro-drbg]]
+====== 确定性随机位生成器（DRBG）
+
+密码学 PRNG 也称确定性随机位生成器（DRBG），SP 800-90A cite:[BaKe15] 使用该术语。使用 AES cite:[nist:fips:197] 或 SHA-2/3 cite:[nist:fips:202,nist:fips:180:4] 等强密码算法，从种子生成随机位。秘密种子材料类似于密码密钥；从 DRBG 输出确定种子的难度，与破解 AES 或强杂凑函数相当。这也说明，种子/密钥需要足够长，并来自可信熵源。为获得前向和后向安全性，DRBG 通常仍需频繁刷新（重新播种）。
+
+[[_specific_rationale_and_considerations]]
+===== 具体设计依据与考量
+
+[[_the_seed_csr]]
+======  `seed` CSR
+
+见 <<crypto_scalar_seed_csr>>。
+
+该接口的设计力求简单，使与厂商和设备无关的驱动程序组件（例如 Linux 内核、嵌入式固件或密码学库中的组件）能够使用 csr:seed[] 生成真随机位。
+
+熵源不需要高带宽接口；初始化单个 DRBG 源只需 512 位（256 位熵），任意数量的调用方均可共享 DRBG 输出。DRBG 一旦初始化，只有在降低状态失密风险时才需要新的熵。
+
+从安全角度看，读取时清除秘密熵位这一副作用至关重要。因此，我们要求对这一特定 CSR 执行写操作。
+
+阻塞式指令或许更便于使用，但大多数用户应当查询 (D)RBG，而不是熵源。若没有轮询式机制，熵源在某些情况下可能会阻塞数千个周期。insn:wfi[] 或 insn:pause[] 机制至少有可能支持 MCU 的节能睡眠和高端 CPU 的上下文切换。
+
+采用特定的 csr::[opst] = csr:seed[][31:0] 2 位机制，是为了提供冗余。若特性发现失败且熵源实际不可用，出于电气方面的原因，出现“故障”位组合 `11`（`DEAD`）和 `00`（`BIST`）的可能性更大。
+
+选择 16 位带宽是一种折中，目的是在返回值中提供冗余，对潜在的功耗/EM 泄漏提供一定防护（<<crypto_scalar_appx_es_crypto-cond>> 所述的 2:1 密码学调理可进一步缓解该问题），并让所有位在 RV32 和 RV64 体系结构上都位于“相同的位置”，以方便编程。
+
+[[_nist_sp_800_90b]]
+====== NIST SP 800-90B
+
+见 <<crypto_scalar_es_req_90b>>。
+
+SP 800-90C cite:[BaKeMc:25] 指出，每个经调理的 n 位块需要 n+64 位输入熵才能达到全熵。因此，NIST SP 800-90B cite:[TuBaKe:18] 的最小熵评估应保证每个 256 位块的输入熵至少为 128 + 64 = 192 位（cite:[BaKeMc:25]，第 4.1 节和第 4.3.2 节）。只有这样，对来自熵源的 16{times}16 = 256 位进行杂凑，才能产生所需的 128 位全熵。这一结论源自 SP 800-90C cite:[BaKeMc:25] 附录 A 中的具体要求、威胁模型和可区分性证明。隐含的最小熵率为 192/256=12/16=0.75。预期的香农熵要大得多。
+
+在 FIPS 140-3 / SP 800-90 分类中，RBG2(P) 构造是一种密码学安全的 RBG，它可持续访问物理熵源（`seed`），输出由完成播种的安全 DRBG 生成。该熵源还可用于构建 RBG3 全熵源 cite:[BaKeMc:25]。输出字的拼接对应于 `Get_entropy_bitstring` 函数。
+
+选择 128 位输出块大小，是因为这是 cite:[TuBaKe:18] 附录 F 所规定 CBC-MAC 调理器的输出大小，也是我们预期应用中会出现的最小密钥长度。
+
+若选择进行 NIST SP 800-90B 认证，建议熵源至少实现 cite:[TuBaKe:18] 第 4.4 节定义的健康测试：重复计数测试和自适应比例测试；或者证明厂商定义的测试能够检测出相同的缺陷。
+
+[[_bsi_ais_31]]
+====== BSI AIS-31
+
+见 <<crypto_scalar_es_req_ptg2>>。
+
+PTG.2 是 BSI AIS 20/31 cite:[KiSc11] 定义的安全性和功能性类别之一。PTG.2 源的要求可作为构建其他类型 BSI 生成器的基础，例如 DRBG，或配以相应软件后处理的 PTG.3 TRNG。
+
+为便于验证，可将 PTG.2 要求映射到安全控制 T1-3（<<crypto_scalar_es_security_controls>>）和接口，具体如下：
+
+* P1 *[PTG.2.1]* 启动测试映射到 T1 以及由复位触发（按需）的 `BIST` 测试。
+* P2 *[PTG.2.2]* 连续测试中的完全失效映射到 T2 和 `DEAD` 状态。
+* P3 *[PTG.2.3]* 在线测试是 T2 的连续测试；在 `BIST` 状态下会阻止熵输出。
+* P4 *[PTG.2.4]* 与有效熵源健康测试的设计有关，我们鼓励开展此类设计。
+* P5 *[PTG.2.5]* 可通过 GetNoise 接口（<<crypto_scalar_es_getnoise>>）检查原始随机序列。
+* P6 *[PTG.2.6]* 测试规程 A cite:[KiSc11]（第 2.4.4.1 节）是评估过程的一部分；即使不寻求 AIS-31 认证，我们也建议使用这些测试进行自评估。
+* P7 *[PTG.2.7]* “内部随机位”的平均香农熵大于 0.997。
+
+请注意，P7 关注的是香农熵，而不像 NIST 源那样关注最小熵，因此还需说明最小熵要求。按 AIS-31 标准构建并认证的 PTG.2 模块，经过 2:1 密码学调理后也能符合“全熵”条件，但并非必然如此。两者的技术验证过程有所不同。
+
+[[_virtual_sources]]
+====== 虚拟源
+
+见 <<crypto_scalar_es_req_virt>>。
+
+所有不属于直接物理源（即符合 SP 800-90B 或 AIS-31 PTG.2 要求的物理源）的熵源，都需符合虚拟熵源的安全要求。这里假定虚拟熵源不是带宽受限的共享资源，而是软件 DRBG。
+
+DRBG 可用于为其他（虚拟）DRBG 提供输入，但这不会增加系统中的绝对熵量。熵源应能支持当前和未来的安全标准及应用。256 位要求对应于 NIST 后量子密码学的“类别 5”（cite:[NI16] 中 4.A.5 节“安全强度类别”），以及 Suite B 和较新的美国政府 CNSA Suite cite:[NS15] 中的 TOP SECRET 方案。
+
+[[crypto_scalar_appx_es_access]]
+====== 直接硬件访问的安全考量
+
+见 <<crypto_scalar_es_access>>。
+
+ISA 实现和系统设计应尽力确保软硬件接口将对抗性信息流的途径减至最少，即使规范未明确禁止这些途径也不例外。
+
+为确保安全，虚拟化需要对物理熵输出进行调理和 DRBG 处理。若多个不同虚拟机共享单个物理熵源，或客户机 OS 不受信任，建议采用这种做法。虚拟熵源对耗尽攻击的抵抗能力显著更强，也能降低隐蔽信道带来的风险。
+
+直接使用 csr:mseccfg[sseed] 和 mseccfg[useed] 选项，可针对敏感安全参数（SSP）流围绕组件划定安全边界，即使该组件不处于 M 模式也不例外。这有助于实现可信飞地。此类模块可确保密钥从生成（在熵源中）到销毁（置零）的整个生命周期中，都不会跨越边界传给外部代码。
+
+**耗尽。**主动轮询可能使另一个同时运行的使用方无法访问熵源。例如，若该虚拟机需要熵才能完成初始化，这可能会延迟其实例化。
+
+**隐蔽信道。**直接访问熵源等组件，可用于建立跨越安全边界的通信信道。一个使用方的主动轮询，会使另一个不频繁轮询的使用方获得表示资源不可用的 WAIT，而不是 ES16。这种交互可用于建立低带宽信道。
+
+**硬件指纹。**熵源（及其噪声源电路）可能具有可唯一标识的硬件“特征”。这在某些应用中可能无害甚至有用（因为随机源可能呈现类似物理不可克隆函数（PUF）的特性），但在其他应用中则极不可取（例如匿名化虚拟环境和飞地）。DRBG 可屏蔽这类统计特征。
+
+**侧信道。**针对现实密码系统的一些破坏性最强的实际攻击，利用了看似无关紧要的附加信息，例如填充错误消息 cite:[BaFoKa:12] 或时序信息 cite:[MoSuEi:20]。
+
+我们敦促实现者不要通过状态位或自定义位产生不必要的信息流，也不要允许任何其他机制禁用熵源输出或对其产生影响。应从对抗性视角审视所有信息流和交互机制：越少越好。
+
+以侧信道分析为例，需要注意，熵轮询接口通常不以“恒定时间”运行。需要分析时序预言机会泄露哪些信息；一种分析方法是将 csr:seed[] 建模为拒绝采样器。此类时序预言机可能泄露有关噪声源类型和熵源使用情况的信息，但不会泄露随机输出 csr::[entropy] 位本身的信息。若会泄露这些位本身的信息，则需要采取额外的防护措施。
+
+[[crypto_scalar_es_security_controls]]
+===== 安全控制与健康测试
+
+密码学熵源的主要用途是生成秘密密钥材料。几乎在所有情况下，硬件熵源都应实现适当的__安全控制__，以保证不可预测性、防止泄露、检测攻击，并阻止攻击者控制熵输出或其生成机制。安全测试和认证需要显式的安全控制。
+
+设备内置的许多安全控制称为“健康检查”。健康检查可采用完整性检查、启动测试和按需测试的形式。这些测试可由硬件或固件实现，通常两者兼有。NIST SP 800-90B cite:[NI19] 等标准对其中若干项作出了强制规定。如何选择合适的健康测试，取决于认证目标、系统体系结构、威胁模型、熵源类型及其他因素。
+
+健康检查并非用于硬件诊断，而是用于检测安全问题。因此，发生失败时，默认动作宜以损害控制为目标：限制后续输出，并防止生成弱密钥。
+
+我们讨论 T1～T3 这 3 项具体测试要求。测试要求源自熵源的定义；若不满足这些要求，该模块就只是一个噪声源，无法信赖其安全地生成密钥材料。
+
+[[_t1_on_demand_testing]]
+====== T1：按需测试
+
+复位、重启或硬件上电会启动一系列简单测试（并非由 ISA 信号触发）。在初始启动自检期间，实现只返回 `BIST`；无论何种情况，驱动程序都应等待这些测试完成后再开始密码运算。若测试失败，熵源将进入无输出的 `DEAD` 状态。
+
+**设计依据。**
+软件侧与硬件自检机制的交互需尽可能少；“按需”一词并不意味着最终用户或应用程序应能在部署现场调用这些测试（该术语沿袭自使用独立、非自主密码设备并配有专人操作的时代）。
+
+[[_t2_continuous_checks]]
+====== T2：连续检查
+
+若连续测试或环境传感器检测到错误，熵源将进入无输出状态。我们规定，若熵源从工作（`WAIT` 或 `ES16`）状态返回 `BIST` 状态，则发出非严重警报。严重故障会使熵源立即进入 `DEAD` 状态。基于硬件的连续测试机制不得对外提供统计信息，并应通过复位、上电或类似信号，定期或按需将其清零。
+
+**设计依据。**
+设备运行期间可能发生物理攻击。设计需避免通过泄露详细状态信息来为此类主动攻击提供指引。检测到攻击时，默认动作应以损害控制为目标，防止生成弱密钥。
+
+某些测试的统计特性使“1 类”误报成为可能。还可能存在上报非致命警报的要求；AIS 31 规定了“噪声警报”，即使设备工作正常，此类警报也可能以不可忽略的概率触发；这些警报可通过 `BIST` 发出。在无操作员的自主系统中，对于非致命警报状态，几乎没有可采取或需要采取的措施。
+
+统计运行时健康检查的状态（如计数器）可能与某些秘密密钥材料相关，因此需要清零。
+
+[[_t3_fatal_error_states]]
+====== T3：致命错误状态
+
+由于大多数密码运算的安全依赖于熵源，对于大多数熵源故障，适合在全系统采用“默认拒绝”安全策略。硬件测试失败至少应使熵源进入 `DEAD` 状态，并可能触发复位/停机。这是阻断性故障：若无法保证其安全运行，熵源（或其密码客户端应用程序）__不得__运行。
+
+**设计依据。**
+这些测试可补充其他完整性和防篡改机制（示例见 cite:[An20] 第 18 章）。
+
+某些硬件随机数生成器受其物理结构影响，会面临相对非对抗性的环境和制造问题。然而，即使这种“无害”的故障模式也可能表明存在__故障攻击__ cite:[KaScVe13]，因此应将其作为系统完整性故障处理，而不是作为诊断问题处理。
+
+安全架构师会明白，仅当测试阈值能使整个设备寿命期内的误报概率可忽略不计时，才可采用永久性或难以恢复的“安全熔丝”锁定。
+
+[[_information_flows]]
+====== 信息流
+
+现实密码系统遭受的一些破坏性极强的实际攻击，利用了看似无关紧要的附加信息，例如填充错误消息 cite:[BaFoKa:12] 或时序信息 cite:[MoSuEi:20]。在密码学中，此类带外信息源称为“预言机”。
+
+为保证敏感数据不会被读取两次，且不同调用方不会获得相关输出，硬件应在随机性通路上的每次读取（轮询成功）时实现__读后擦除__。出于同样的原因，仅应通过 csr::[entropy]（csr:seed[] 的 ES16 状态）提供完整且经过充分处理的随机字。
+
+此要求同样适用于原始噪声源。原始源接口已划归可选的供应商专用测试接口。重要的是，测试接口和主接口不宜同时工作。
+
+[quote, NIST SP 800-90B, 噪声源要求]
+应尽可能防止攻击者获知或影响噪声源状态。为此使用的方法应记录在文档中，包括说明（概念性）安全边界在保护噪声源免受攻击者观察或影响方面的作用。
+
+熵源是一种单一资源，可能耗尽，也可能出现隐蔽信道 cite:[EvPo16]。对熵的观察可能等同于对噪声源输出的观察，因为只强制要求在后处理步骤中进行密码学调理。SP 800-90B 和其他安全标准要求保护噪声位，既防止其被观察，也防止其受到影响。
+
+[[crypto_scalar_appx_es_implementation]]
+===== 实现策略
+
+一般而言，RISC-V 仅规定 ISA。我们还提供一些补充建议，以便开发可移植、不依赖供应商的中间件和内核组件。实际硬件实现和认证由供应商与电路设计人员负责；本节的讨论仅为资料性内容。
+
+考虑实现方案及其折中时，需审视整个信息流。
+
+. **噪声源**根据稳定且已被充分理解的物理随机事件生成机密且不可预测的信号。
+. **采样**将噪声信号数字化为原始位流。设计中也需保护这些原始数据。
+. **连续健康测试**确保噪声源及其环境符合其工作参数。
+. **非密码学调理器**消除输入噪声中的大部分偏差和相关性。
+. **密码学调理器**生成全熵输出，与理想随机数完全不可区分。
+. **DRBG**接收 `>=256` 位种子熵作为密钥材料，并使用“单向”密码过程按需快速生成位（不泄露种子/状态）。
+
+步骤 1～4（可能还包括步骤 5）被视为熵源（ES）的一部分，并由 csr:seed[] CSR 提供。再加入软件侧的密码学步骤 5～6 和控制逻辑，便构成真随机数生成器（TRNG）。
+
+[[crypto_scalar_appx_es_noise_sources]]
+====== 环形振荡器
+
+下面给出一些常见噪声源的示例，它们可在处理器内部使用标准单元实现。
+
+目前生产应用中最常见的熵源类型基于“自由运行”的环形振荡器及其时序抖动。在这种结构中，奇数个反相器连接成环路，并以参考时钟为基准从该环路中采样噪声源位 cite:[BaLuMi:11]。若采样率足够低，采样得到的位序列可望具有较低的相关性（接近 IID）cite:[KiSc11]。然而，通常仍需进一步处理。
+
+AMD cite:[AM17]、ARM cite:[AR17] 和 IBM cite:[LiBaBo:13] 是面向高安全应用的环形振荡器 TRNG 示例。
+
+还有基于亚稳态的相关生成器设计，例如跃迁效应环形振荡器（TERO）cite:[VaDr10]。Intel 的差分/反馈结构 cite:[HaKoMa12] 略有不同，但也大致属于基于亚稳态振荡器的同一类别。
+
+环形振荡器的主要优点是：(1) 可使用标准单元库实现，无需外部组件，甚至可在 FPGA 上实现 cite:[VaFiAu:10]；(2) 已有描述其行为的成熟理论 cite:[HaLe98,HaLiLe99,BaLuMi:11]；(3) 已有大量按最高安全等级对其进行测试和认证的先例。
+
+环形振荡器也存在众所周知的实现陷阱。其输出有时高度依赖温度，测试和建模时必须考虑这一点。若环形振荡器结构并行化，每条链的级数、反相器数量或二者均应设置得当，以避免谐波“惠更斯同步”cite:[Ba86] 导致熵降低。攻击者还可通过频率注入攻击恶意引入此类谐波，其后果可能极具破坏性 cite:[MaMo09]。防护措施与电路设计有关；环境传感器、电气滤波器以及差分振荡器的使用可能有所帮助。
+
+[[_shot_noise]]
+====== 散粒噪声
+
+一类由离散事件组成并建模为泊松过程的随机源称为“散粒噪声”。对此类随机源进行认证已有长期先例；AIS 31 文档 cite:[KiSc11] 本身就提供了基于噪声二极管的参考设计。与环形振荡器相比，散粒噪声源通常更不易受温度变化影响。其中一些生成器也可完全用标准单元实现（Rambus / Inside Secure 的通用 TRNG IP cite:[Ra20] 通常称为散粒噪声生成器）。
+
+[[_other_types_of_noise]]
+====== 其他噪声类型
+
+更非常规的噪声源和设计也可能获得认证，但其随机模型同样需要得到充分理解，且其 CPU 接口必须安全。关于量子熵源的讨论，见 <<crypto_scalar_appx_es_quantum>>。
+
+[[crypto_scalar_appx_es_cont-tests]]
+====== 连续健康测试
+
+健康监测需要维护一些与噪声源有关的状态信息。测试应设计成在达到特定样本数时保证清除状态（不会出现挂起状态）。建议将清除大小设为 `W =< 1024`，以与 NIST SP 800-90B 所要求的测试相匹配（见 cite:[TuBaKe:18] 第 4.4 节）。系统复位也会对状态进行完全清零。
+
+这两项强制测试可用极少的电路实现。无需完整直方图，只需简单的计数寄存器：重复计数、窗口计数和样本计数。每当输出样本值发生变化时，重复计数都会复位；若该计数达到某个截止限值，则发出噪声警报（`BIST`）或故障（`DEAD`）信号。窗口计数器用于保存每第 W 个输出（通常 `W` 取自 { 512, 1024 }）。统计该参考样本在随后窗口中出现的次数；截止值由标准规定。可见，强制测试的结构决定了，只要实现得当，信息保留范围就不会超过 `W` 个样本。
+
+cite:[TuBaKe:18] 第 4.5 节明确允许附加的开发者自定义测试；FIPS 140-1 的早期版本也曾定义另外几项测试，后来被“划掉”。附加测试的选择取决于物理源的性质和实现。
+
+特别是在硬件中使用非密码学调理器时，AIS 31 cite:[KiSc11] 在线测试可能由驱动软件实现，也可由硬件实现。对于某些安全配置，AIS 31 要求设置其容差，使“正常使用”时每年发生警报的概率至少为 10^-6^。在现代应用中，此类要求会带来问题，因为这一概率对于关键系统而言过高。
+
+在无操作员的自主系统中，对于非致命警报状态，几乎没有可采取或需要采取的措施。但是，AIS 31 允许 DRBG 组件在其熵源发生故障时继续运行，因此，若有必要发出此类（无法据以采取行动的）信号，我们建议重新进入临时的 `BIST` 状态（<<crypto_scalar_es_security_controls>>），以指示非致命统计错误。驱动程序和应用程序可对此作出适当响应（或仅将其记录下来），但这不会直接影响 TRNG 的可用性。永久性错误状态应使熵源进入 `DEAD` 状态。
+
+[[crypto_scalar_appx_es_noncrypto]]
+====== 非密码学调理器
+
+如 <<crypto_scalar_appx_es_intro-cond>> 所述，物理随机源通常需要经过称为__调理__的后处理步骤，才能满足 <<crypto_scalar_es_req>> 中概述的质量要求。
+
+该接口采用的方法是允许结合使用非密码学过滤和密码学过滤。第一级（硬件）只需能将熵浓缩到明显高于必要水平即可。
+
+* 可从噪声源取出一组位，并对它们一起进行异或运算，以生成偏差更小（且独立性更强）的位。然而，这种异或运算可能引入“伪随机性”，使输出难以分析。
+* 冯·诺依曼提取器 cite:[Ne51] 检查连续的位对，丢弃 00 和 11，并分别对 01 和 10 输出 0 和 1。这会使输出位数不足原位数的 25%，但可证明输出是无偏的（假设各位独立）。
+* Blum 提取器 cite:[Bl86] 可用于行为类似 N 状态马尔可夫链的源。若其假设成立，它也能消除依赖关系，从而产生独立同分布（IID）源。
+* 其他线性和非线性校正器，例如 Dichtl 和 Lacharme cite:[La08] 讨论的校正器。
+
+注意，硬件可在熵源中实现完整的密码学调理器，但软件驱动程序仍需要密码学调理器（<<crypto_scalar_es_req>>）。
+
+**设计依据：**
+非密码学提取器的主要优点是能效高、相对简单且便于进行数学分析。若设计得当，可结合噪声源本身的随机模型对它们进行评估。它们不需要计算困难性假设。
+
+[[crypto_scalar_appx_es_crypto-cond]]
+====== 密码学调理器
+
+为安全使用，ISA 边界的软件侧始终需要密码学调理器。必要时也可在硬件侧实现。无论哪种情况，`entropy` ES16 输出在用作密钥材料或被视为“全熵”之前，都应先按 2:1（或更高比例）压缩。
+
+密码学调理器的示例包括 Linux 操作系统的随机池、安全杂凑函数（SHA-2/3、SHAKE cite:[nist:fips:202,nist:fips:180:4]），以及 SP 800-90B 附录 F 中的 AES / CBC-MAC 结构 cite:[TuBaKe:18]。
+
+在某些结构中，例如 Linux RNG 以及基于 SHA-3/SHAKE cite:[nist:fips:202] 的生成器，密码学调理和输出（DRBG）生成由同一组件完成。
+
+**设计依据：**
+对于许多低功耗目标实现，若仅为 csr:seed[] CSR 服务，单独实现 Intel cite:[Me18] 和 AMD cite:[AM17] 所使用的那类硬件 AES CBC-MAC 调理器会过于复杂且能耗过高。另一方面，若需要高质量的随机输出，较简单的非密码学调理器可能会浪费过多输入熵——（ARM TrustZone TRBG cite:[AR17] 在 200 MHz 下仅输出 10Kbit/sec。）因此，在硬件生成与软件生成之间作出了可节省资源的折中。
+
+[[crypto_scalar_appx_es_drbgs]]
+====== 最终随机数：DRBG
+
+最终用户和应用程序获得的所有随机位均应来自密码学 DRBG。这些 DRBG 通常由软件中的驱动程序组件实现。若可用，建议使用 RISC-V AES 和 SHA 指令集扩展，因为它们能提供抗时序攻击等附加安全特性。
+
+目前推荐的 DRBG 在 NIST SP 800-90A（Rev 1）cite:[BaKe15] 中定义：`CTR_DRBG`、`Hash_DRBG` 和 `HMAC_DRBG`。认证通常要求对对称组件和整个 DRBG 进行已知答案测试（KAT）。这些测试用软件实现比用硬件实现容易得多。除可直接认证的 SP 800-90A DRBG 外，还可使用基于 ChaCha20 cite:[Mu20] 的 Linux 风格随机池结构，或基于 SHAKE256 cite:[nist:fips:202] 的合适结构。
+
+这些只是建议；程序员可调整 CPU 熵源的使用方式，以满足未来的要求。
+
+[[crypto_scalar_appx_es_quantum]]
+====== 量子随机与经典随机
+
+[quote,英国 NCSC QRNG 指南,2020 年 3 月]
+NCSC 认为，在可预见的未来，经典 RNG 将继续满足政府和军事应用的需求。
+
+量子随机数生成器（QRNG）是一类 TRNG，其随机性来源可明确识别为某种特定的量子现象，例如量子态叠加、量子态纠缠、海森堡不确定性、量子隧穿、自发辐射或放射性衰变 cite:[IT19]。
+
+直接量子熵在理论上是可能得到的最佳熵。基于电子噪声的典型 TRNG 也在很大程度上基于量子现象，并且同样不可预测——区别在于，对于经典 TRNG，很难量化其中涉及的量子物理和经典物理的相对占比。
+
+QRNG 的设计使得源自量子的熵量能够建模和估计。这种区分对 QKD（量子密钥分发）安全机制所用的安全模型十分重要；这些机制可直接利用量子力学效应，保护物理层（如光缆）免遭截获。
+
+这种安全模型意味着，许多现有 QRNG 设备并不使用密码学调理，因而可能无法满足密码学统计要求 cite:[HuHe20]。许多实现者可能转而将其视为熵源。
+
+对 QRNG 实现安全性的研究相对较少，但可以说，许多 QRNG 设计比经典生成器（如环形振荡器）更容易泄露信息，因为它们往往采用外部组件和混合材料。例如，功耗分析可能观测到光子探测器信号的放大过程，而基于经典噪声的源则旨在抵抗此类分析。
+
+[[_post_quantum_cryptography]]
+====== 后量子密码学
+
+PQC 公钥密码标准 cite:[NI16] 不要求随机性源自量子，只要求密钥材料足够安全。请记住，密码学旨在保护数据本身的机密性和完整性，并不对物理通信信道提出任何要求（QKD 则不同）。
+
+高质量的经典 TRNG 完全适合为 PQC 协议生成秘密密钥；此类协议令量子计算机难以破解，但可在经典计算机上实现。在密码学中，关键在于秘密密钥具有足够的真随机性（熵），并且其生成和存储过程安全。
+
+当然，应避免使用基于量子计算机可轻易求解的问题的 DRBG，Blum-Blum-Shub 生成器 cite:[BlBlSh86] 所基于的因子分解问题 cite:[Sh94] 就是一例。大多数对称算法不受影响，因为最佳量子攻击的复杂度相对于密钥长度仍呈指数增长 cite:[Gr96]。
+
+例如，最初的 Intel RNG cite:[Me18] 采用 AES-128 生成输出，攻击者可利用 Grover 算法，以约平方根量级的工作量发起攻击 cite:[JaNaRo:20]。尽管连“64 位”量子安全性都极难攻破，但许多应用规定了更高的安全要求。NIST cite:[NI16] 将 AES-128 定义为具有“类别 1”等效后量子安全性，而 AES-256 则为“类别 5”（最高）。我们通过提供对熵源的直接访问来避免这一潜在的未来问题；该熵源的安全性可仅建立在信息论假设之上。
+
+[[crypto_scalar_es_getnoise]]
+===== 建议的 GetNoise 测试接口
+
+熵源的符合性测试、特性分析和配置需要访问原始且未经调理的噪声样本。NIST SP 800-90B cite:[TuBaKe:18] 第 2.3.2 节将这种概念性测试接口命名为 GetNoise。
+
+由于此类接口既是安全测试所必需的，又可能构成密钥生成过程的潜在后门，我们定义了一种安全行为，符合规范的实现可借此在测试期间临时禁用熵源 `seed` CSR 接口。
+
+为使共享的 RISC-V 自认证脚本（和驱动程序）能以安全方式支持该测试接口，我们建议将其实现为仅限 M 模式的自定义 CSR，此处记为 csr:mnoise[]。
+
+此非规范性接口并非旨在用作随机性来源或用于其他生产用途。
+我们定义了该接口中单个位 csr:mnoise[][31] 的语义，该位名为 csr::[noise_test]；若实现该位，它会影响 csr:seed[] 的行为。
+
+当 csr:mnoise[] 中的 csr::[noise_test]=1 时，csr:seed[] CSR 不得通过 `ES16` 返回任何内容；除非熵源处于 `DEAD` 状态，否则其宜处于 `BIST` 状态。再次禁用 csr::[noise_test] 后，熵源应通过适当的零化和自测试机制退出 `BIST` 状态。
+
+其他输入和输出位的行为大多由厂商决定（因为它们取决于物理熵源的技术细节），自定义 csr:mnoise[] CSR 的地址也由厂商决定。该 CSR 的其他内容和行为只能结合 csr:mvendorid[]、csr:marchid[] 和 csr:mimpid[] CSR 标识符来解释。
+
+未实现 csr:mnoise[] 时（例如在虚拟机中），其读取值可始终为零（`0x00000000`），并忽略写操作。
+若该 CSR 可用但 csr::[noise_test]=0，则 csr:mnoise[] 可返回非零常数（例如 `0x00000001`），但不返回噪声样本。
+
+[[crypto_scalar_es_noistest,reftext="Custom Entropy Test Mode Diagram"]]
+====
+image::es_noisetest.svg[title="Entropy source can't be read in test mode.", align="center",scaledwidth=66%]
+在 csr::[noise_test] 模式下，无法进入 WAIT 和 ES16 状态，也不输出任何熵。不建议实现会直接影响 csr:seed[] CSR 接口 ES16 熵输出的测试接口。攻击者曾利用此类厂商测试接口发起攻击。例如，ECDSA cite:[nist:fips:186:4] 签名过程若熵不足，不仅会生成不安全的签名，还可能泄露签名私钥，攻击者可利用该密钥伪造认证信息。因此，即使 `entropy` 安全性只是短暂失效，也可能造成严重的安全后果。
+====
+
+[[crypto_scalar_appx_materials]]
+==== 补充材料
+
+本章包含 RISC-V 密码扩展的规范，同时也开发了众多补充材料和示例代码。与 RISC-V 密码扩展相关的所有补充材料均保存在一个 GitHub 仓库中，地址为
+https://github.com/riscv/riscv-crypto
+
+* `doc/supp/`
+  包含面向软件和硬件实现者的补充信息和建议。
+
+* `benchmarks/`
+  软件实现示例。
+
+* `rtl/`
+  每条指令的 Verilog 实现示例。
+
+* `sail/`
+  使用 Sail 编写的形式化模型实现。
+
+[[crypto_scalar_appx_sail]]
+==== 辅助 Sail 代码
+
+本节包含规范中各指令说明所引用的辅助 Sail 代码。为更好地理解这些辅助代码，建议阅读 link:https://alasdair.github.io/manual.html[Sail 手册]。
+
+[source,sail]
+----
+/* Auxiliary function for performing GF multiplication */
+val xt2 : bits(8) -> bits(8)
+function xt2(x) = {
+  (x << 1) ^ (if bit_to_bool(x[7]) then 0x1b else 0x00)
+}
+
+val xt3 : bits(8) -> bits(8)
+function xt3(x) = x ^ xt2(x)
+
+/* Multiply 8-bit field element by 4-bit value for AES MixCols step */
+val gfmul : (bits(8), bits(4)) -> bits(8)
+function gfmul( x, y) = {
+  (if bit_to_bool(y[0]) then             x    else 0x00) ^
+  (if bit_to_bool(y[1]) then xt2(        x)   else 0x00) ^
+  (if bit_to_bool(y[2]) then xt2(xt2(    x))  else 0x00) ^
+  (if bit_to_bool(y[3]) then xt2(xt2(xt2(x))) else 0x00)
+}
+
+/* 8-bit to 32-bit partial AES Mix Column - forwards */
+val aes_mixcolumn_byte_fwd : bits(8) -> bits(32)
+function aes_mixcolumn_byte_fwd(so) = {
+  gfmul(so, 0x3) @ so @ so @ gfmul(so, 0x2)
+}
+
+/* 8-bit to 32-bit partial AES Mix Column - inverse*/
+val aes_mixcolumn_byte_inv : bits(8) -> bits(32)
+function aes_mixcolumn_byte_inv(so) = {
+  gfmul(so, 0xb) @ gfmul(so, 0xd) @ gfmul(so, 0x9) @ gfmul(so, 0xe)
+}
+
+/* 32-bit to 32-bit AES forward MixColumn */
+val aes_mixcolumn_fwd : bits(32) -> bits(32)
+function aes_mixcolumn_fwd(x) = {
+  let s0 : bits (8) = x[ 7.. 0];
+  let s1 : bits (8) = x[15.. 8];
+  let s2 : bits (8) = x[23..16];
+  let s3 : bits (8) = x[31..24];
+  let b0 : bits (8) = xt2(s0) ^ xt3(s1) ^    (s2) ^    (s3);
+  let b1 : bits (8) =    (s0) ^ xt2(s1) ^ xt3(s2) ^    (s3);
+  let b2 : bits (8) =    (s0) ^    (s1) ^ xt2(s2) ^ xt3(s3);
+  let b3 : bits (8) = xt3(s0) ^    (s1) ^    (s2) ^ xt2(s3);
+  b3 @ b2 @ b1 @ b0 /* Return value */
+}
+
+/* 32-bit to 32-bit AES inverse MixColumn */
+val aes_mixcolumn_inv : bits(32) -> bits(32)
+function aes_mixcolumn_inv(x) = {
+  let s0 : bits (8) = x[ 7.. 0];
+  let s1 : bits (8) = x[15.. 8];
+  let s2 : bits (8) = x[23..16];
+  let s3 : bits (8) = x[31..24];
+  let b0 : bits (8) = gfmul(s0, 0xE) ^ gfmul(s1, 0xB) ^ gfmul(s2, 0xD) ^ gfmul(s3, 0x9);
+  let b1 : bits (8) = gfmul(s0, 0x9) ^ gfmul(s1, 0xE) ^ gfmul(s2, 0xB) ^ gfmul(s3, 0xD);
+  let b2 : bits (8) = gfmul(s0, 0xD) ^ gfmul(s1, 0x9) ^ gfmul(s2, 0xE) ^ gfmul(s3, 0xB);
+  let b3 : bits (8) = gfmul(s0, 0xB) ^ gfmul(s1, 0xD) ^ gfmul(s2, 0x9) ^ gfmul(s3, 0xE);
+  b3 @ b2 @ b1 @ b0 /* Return value */
+}
+
+/* Turn a round number into a round constant for AES. Note that the
+   AES64KS1I instruction is defined such that the r argument is always
+   in the range 0x0..0xA. Values of rnum outside the range 0x0..0xA
+   do not decode to the AES64KS1I instruction. The 0xA case is used
+   specifically for the AES-256 KeySchedule, and this function is never
+   called in that case. */
+val aes_decode_rcon : bits(4) -> bits(32)
+function aes_decode_rcon(r) = {
+  assert(r <_u 0xA);
+  match r {
+    0x0 => 0x00000001,
+    0x1 => 0x00000002,
+    0x2 => 0x00000004,
+    0x3 => 0x00000008,
+    0x4 => 0x00000010,
+    0x5 => 0x00000020,
+    0x6 => 0x00000040,
+    0x7 => 0x00000080,
+    0x8 => 0x0000001b,
+    0x9 => 0x00000036,
+    _   => internal_error(__FILE__, __LINE__, "Unexpected AES r") /* unreachable -- required to silence Sail warning */
+  }
+}
+
+/* SM4 SBox - only one sbox for forwards and inverse */
+let sm4_sbox_table : vector(256, bits(8)) = [
+0xD6, 0x90, 0xE9, 0xFE, 0xCC, 0xE1, 0x3D, 0xB7, 0x16, 0xB6, 0x14, 0xC2, 0x28,
+0xFB, 0x2C, 0x05, 0x2B, 0x67, 0x9A, 0x76, 0x2A, 0xBE, 0x04, 0xC3, 0xAA, 0x44,
+0x13, 0x26, 0x49, 0x86, 0x06, 0x99, 0x9C, 0x42, 0x50, 0xF4, 0x91, 0xEF, 0x98,
+0x7A, 0x33, 0x54, 0x0B, 0x43, 0xED, 0xCF, 0xAC, 0x62, 0xE4, 0xB3, 0x1C, 0xA9,
+0xC9, 0x08, 0xE8, 0x95, 0x80, 0xDF, 0x94, 0xFA, 0x75, 0x8F, 0x3F, 0xA6, 0x47,
+0x07, 0xA7, 0xFC, 0xF3, 0x73, 0x17, 0xBA, 0x83, 0x59, 0x3C, 0x19, 0xE6, 0x85,
+0x4F, 0xA8, 0x68, 0x6B, 0x81, 0xB2, 0x71, 0x64, 0xDA, 0x8B, 0xF8, 0xEB, 0x0F,
+0x4B, 0x70, 0x56, 0x9D, 0x35, 0x1E, 0x24, 0x0E, 0x5E, 0x63, 0x58, 0xD1, 0xA2,
+0x25, 0x22, 0x7C, 0x3B, 0x01, 0x21, 0x78, 0x87, 0xD4, 0x00, 0x46, 0x57, 0x9F,
+0xD3, 0x27, 0x52, 0x4C, 0x36, 0x02, 0xE7, 0xA0, 0xC4, 0xC8, 0x9E, 0xEA, 0xBF,
+0x8A, 0xD2, 0x40, 0xC7, 0x38, 0xB5, 0xA3, 0xF7, 0xF2, 0xCE, 0xF9, 0x61, 0x15,
+0xA1, 0xE0, 0xAE, 0x5D, 0xA4, 0x9B, 0x34, 0x1A, 0x55, 0xAD, 0x93, 0x32, 0x30,
+0xF5, 0x8C, 0xB1, 0xE3, 0x1D, 0xF6, 0xE2, 0x2E, 0x82, 0x66, 0xCA, 0x60, 0xC0,
+0x29, 0x23, 0xAB, 0x0D, 0x53, 0x4E, 0x6F, 0xD5, 0xDB, 0x37, 0x45, 0xDE, 0xFD,
+0x8E, 0x2F, 0x03, 0xFF, 0x6A, 0x72, 0x6D, 0x6C, 0x5B, 0x51, 0x8D, 0x1B, 0xAF,
+0x92, 0xBB, 0xDD, 0xBC, 0x7F, 0x11, 0xD9, 0x5C, 0x41, 0x1F, 0x10, 0x5A, 0xD8,
+0x0A, 0xC1, 0x31, 0x88, 0xA5, 0xCD, 0x7B, 0xBD, 0x2D, 0x74, 0xD0, 0x12, 0xB8,
+0xE5, 0xB4, 0xB0, 0x89, 0x69, 0x97, 0x4A, 0x0C, 0x96, 0x77, 0x7E, 0x65, 0xB9,
+0xF1, 0x09, 0xC5, 0x6E, 0xC6, 0x84, 0x18, 0xF0, 0x7D, 0xEC, 0x3A, 0xDC, 0x4D,
+0x20, 0x79, 0xEE, 0x5F, 0x3E, 0xD7, 0xCB, 0x39, 0x48
+]
+
+let aes_sbox_fwd_table : vector(256, bits(8)) = [
+0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe,
+0xd7, 0xab, 0x76, 0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4,
+0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0, 0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7,
+0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15, 0x04, 0xc7, 0x23, 0xc3,
+0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75, 0x09,
+0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3,
+0x2f, 0x84, 0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe,
+0x39, 0x4a, 0x4c, 0x58, 0xcf, 0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85,
+0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8, 0x51, 0xa3, 0x40, 0x8f, 0x92,
+0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2, 0xcd, 0x0c,
+0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19,
+0x73, 0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14,
+0xde, 0x5e, 0x0b, 0xdb, 0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2,
+0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79, 0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5,
+0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08, 0xba, 0x78, 0x25,
+0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
+0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86,
+0xc1, 0x1d, 0x9e, 0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e,
+0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf, 0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42,
+0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16
+]
+
+let aes_sbox_inv_table : vector(256, bits(8)) = [
+0x52, 0x09, 0x6a, 0xd5, 0x30, 0x36, 0xa5, 0x38, 0xbf, 0x40, 0xa3, 0x9e, 0x81,
+0xf3, 0xd7, 0xfb, 0x7c, 0xe3, 0x39, 0x82, 0x9b, 0x2f, 0xff, 0x87, 0x34, 0x8e,
+0x43, 0x44, 0xc4, 0xde, 0xe9, 0xcb, 0x54, 0x7b, 0x94, 0x32, 0xa6, 0xc2, 0x23,
+0x3d, 0xee, 0x4c, 0x95, 0x0b, 0x42, 0xfa, 0xc3, 0x4e, 0x08, 0x2e, 0xa1, 0x66,
+0x28, 0xd9, 0x24, 0xb2, 0x76, 0x5b, 0xa2, 0x49, 0x6d, 0x8b, 0xd1, 0x25, 0x72,
+0xf8, 0xf6, 0x64, 0x86, 0x68, 0x98, 0x16, 0xd4, 0xa4, 0x5c, 0xcc, 0x5d, 0x65,
+0xb6, 0x92, 0x6c, 0x70, 0x48, 0x50, 0xfd, 0xed, 0xb9, 0xda, 0x5e, 0x15, 0x46,
+0x57, 0xa7, 0x8d, 0x9d, 0x84, 0x90, 0xd8, 0xab, 0x00, 0x8c, 0xbc, 0xd3, 0x0a,
+0xf7, 0xe4, 0x58, 0x05, 0xb8, 0xb3, 0x45, 0x06, 0xd0, 0x2c, 0x1e, 0x8f, 0xca,
+0x3f, 0x0f, 0x02, 0xc1, 0xaf, 0xbd, 0x03, 0x01, 0x13, 0x8a, 0x6b, 0x3a, 0x91,
+0x11, 0x41, 0x4f, 0x67, 0xdc, 0xea, 0x97, 0xf2, 0xcf, 0xce, 0xf0, 0xb4, 0xe6,
+0x73, 0x96, 0xac, 0x74, 0x22, 0xe7, 0xad, 0x35, 0x85, 0xe2, 0xf9, 0x37, 0xe8,
+0x1c, 0x75, 0xdf, 0x6e, 0x47, 0xf1, 0x1a, 0x71, 0x1d, 0x29, 0xc5, 0x89, 0x6f,
+0xb7, 0x62, 0x0e, 0xaa, 0x18, 0xbe, 0x1b, 0xfc, 0x56, 0x3e, 0x4b, 0xc6, 0xd2,
+0x79, 0x20, 0x9a, 0xdb, 0xc0, 0xfe, 0x78, 0xcd, 0x5a, 0xf4, 0x1f, 0xdd, 0xa8,
+0x33, 0x88, 0x07, 0xc7, 0x31, 0xb1, 0x12, 0x10, 0x59, 0x27, 0x80, 0xec, 0x5f,
+0x60, 0x51, 0x7f, 0xa9, 0x19, 0xb5, 0x4a, 0x0d, 0x2d, 0xe5, 0x7a, 0x9f, 0x93,
+0xc9, 0x9c, 0xef, 0xa0, 0xe0, 0x3b, 0x4d, 0xae, 0x2a, 0xf5, 0xb0, 0xc8, 0xeb,
+0xbb, 0x3c, 0x83, 0x53, 0x99, 0x61, 0x17, 0x2b, 0x04, 0x7e, 0xba, 0x77, 0xd6,
+0x26, 0xe1, 0x69, 0x14, 0x63, 0x55, 0x21, 0x0c, 0x7d
+]
+
+/* Lookup function - takes an index and a table, and retrieves the
+ * x'th element of that table. Note that the Sail vector literals
+ * start at index 255, and go down to 0.
+ */
+val sbox_lookup : (bits(8), vector(256, bits(8))) -> bits(8)
+function sbox_lookup(x, table) = {
+  table[255 - unsigned(x)]
+}
+
+/* Easy function to perform a forward AES SBox operation on 1 byte. */
+val aes_sbox_fwd : bits(8) -> bits(8)
+function aes_sbox_fwd(x) = sbox_lookup(x, aes_sbox_fwd_table)
+
+/* Easy function to perform an inverse AES SBox operation on 1 byte. */
+val aes_sbox_inv : bits(8) -> bits(8)
+function aes_sbox_inv(x) = sbox_lookup(x, aes_sbox_inv_table)
+
+/* AES SubWord function used in the key expansion
+ * - Applies the forward sbox to each byte in the input word.
+ */
+val aes_subword_fwd : bits(32) -> bits(32)
+function aes_subword_fwd(x) = {
+  aes_sbox_fwd(x[31..24]) @
+  aes_sbox_fwd(x[23..16]) @
+  aes_sbox_fwd(x[15.. 8]) @
+  aes_sbox_fwd(x[ 7.. 0])
+}
+
+/* AES Inverse SubWord function.
+ * - Applies the inverse sbox to each byte in the input word.
+ */
+val aes_subword_inv : bits(32) -> bits(32)
+function aes_subword_inv(x) = {
+  aes_sbox_inv(x[31..24]) @
+  aes_sbox_inv(x[23..16]) @
+  aes_sbox_inv(x[15.. 8]) @
+  aes_sbox_inv(x[ 7.. 0])
+}
+
+/* Easy function to perform an SM4 SBox operation on 1 byte. */
+val sm4_sbox : bits(8) -> bits(8)
+function sm4_sbox(x) = sbox_lookup(x, sm4_sbox_table)
+
+val aes_get_column : (bits(128), nat) -> bits(32)
+function aes_get_column(state,c) = (state >> (to_bits(7, 32 * c)))[31..0]
+
+/* 64-bit to 64-bit function which applies the AES forward sbox to each byte
+ * in a 64-bit word.
+ */
+val aes_apply_fwd_sbox_to_each_byte : bits(64) -> bits(64)
+function aes_apply_fwd_sbox_to_each_byte(x) = {
+  aes_sbox_fwd(x[63..56]) @
+  aes_sbox_fwd(x[55..48]) @
+  aes_sbox_fwd(x[47..40]) @
+  aes_sbox_fwd(x[39..32]) @
+  aes_sbox_fwd(x[31..24]) @
+  aes_sbox_fwd(x[23..16]) @
+  aes_sbox_fwd(x[15.. 8]) @
+  aes_sbox_fwd(x[ 7.. 0])
+}
+
+/* 64-bit to 64-bit function which applies the AES inverse sbox to each byte
+ * in a 64-bit word.
+ */
+val aes_apply_inv_sbox_to_each_byte : bits(64) -> bits(64)
+function aes_apply_inv_sbox_to_each_byte(x) = {
+  aes_sbox_inv(x[63..56]) @
+  aes_sbox_inv(x[55..48]) @
+  aes_sbox_inv(x[47..40]) @
+  aes_sbox_inv(x[39..32]) @
+  aes_sbox_inv(x[31..24]) @
+  aes_sbox_inv(x[23..16]) @
+  aes_sbox_inv(x[15.. 8]) @
+  aes_sbox_inv(x[ 7.. 0])
+}
+
+/*
+ * AES full-round transformation functions.
+ */
+
+val getbyte : (bits(64), int) -> bits(8)
+function getbyte(x, i) = (x >> to_bits(6, i * 8))[7..0]
+
+val aes_rv64_shiftrows_fwd : (bits(64), bits(64)) -> bits(64)
+function aes_rv64_shiftrows_fwd(rs2, rs1) = {
+  getbyte(rs1, 3) @
+  getbyte(rs2, 6) @
+  getbyte(rs2, 1) @
+  getbyte(rs1, 4) @
+  getbyte(rs2, 7) @
+  getbyte(rs2, 2) @
+  getbyte(rs1, 5) @
+  getbyte(rs1, 0)
+}
+
+val aes_rv64_shiftrows_inv : (bits(64), bits(64)) -> bits(64)
+function aes_rv64_shiftrows_inv(rs2, rs1) = {
+  getbyte(rs2, 3) @
+  getbyte(rs2, 6) @
+  getbyte(rs1, 1) @
+  getbyte(rs1, 4) @
+  getbyte(rs1, 7) @
+  getbyte(rs2, 2) @
+  getbyte(rs2, 5) @
+  getbyte(rs1, 0)
+}
+
+/* 128-bit to 128-bit implementation of the forward AES ShiftRows transform.
+ * Byte 0 of state is input column 0, bits  7..0.
+ * Byte 5 of state is input column 1, bits 15..8.
+ */
+val aes_shift_rows_fwd : bits(128) -> bits(128)
+function aes_shift_rows_fwd(x) = {
+  let ic3 : bits(32) = aes_get_column(x, 3);
+  let ic2 : bits(32) = aes_get_column(x, 2);
+  let ic1 : bits(32) = aes_get_column(x, 1);
+  let ic0 : bits(32) = aes_get_column(x, 0);
+  let oc0 : bits(32) = ic3[31..24] @ ic2[23..16] @ ic1[15.. 8] @ ic0[ 7.. 0];
+  let oc1 : bits(32) = ic0[31..24] @ ic3[23..16] @ ic2[15.. 8] @ ic1[ 7.. 0];
+  let oc2 : bits(32) = ic1[31..24] @ ic0[23..16] @ ic3[15.. 8] @ ic2[ 7.. 0];
+  let oc3 : bits(32) = ic2[31..24] @ ic1[23..16] @ ic0[15.. 8] @ ic3[ 7.. 0];
+  (oc3 @ oc2 @ oc1 @ oc0) /* Return value */
+}
+
+/* 128-bit to 128-bit implementation of the inverse AES ShiftRows transform.
+ * Byte 0 of state is input column 0, bits  7..0.
+ * Byte 5 of state is input column 1, bits 15..8.
+ */
+val aes_shift_rows_inv : bits(128) -> bits(128)
+function aes_shift_rows_inv(x) = {
+  let ic3 : bits(32) = aes_get_column(x, 3); /* In column 3 */
+  let ic2 : bits(32) = aes_get_column(x, 2);
+  let ic1 : bits(32) = aes_get_column(x, 1);
+  let ic0 : bits(32) = aes_get_column(x, 0);
+  let oc0 : bits(32) = ic1[31..24] @ ic2[23..16] @ ic3[15.. 8] @ ic0[ 7.. 0];
+  let oc1 : bits(32) = ic2[31..24] @ ic3[23..16] @ ic0[15.. 8] @ ic1[ 7.. 0];
+  let oc2 : bits(32) = ic3[31..24] @ ic0[23..16] @ ic1[15.. 8] @ ic2[ 7.. 0];
+  let oc3 : bits(32) = ic0[31..24] @ ic1[23..16] @ ic2[15.. 8] @ ic3[ 7.. 0];
+  (oc3 @ oc2 @ oc1 @ oc0) /* Return value */
+}
+
+/* Applies the forward sub-bytes step of AES to a 128-bit vector
+ * representation of its state.
+ */
+val aes_subbytes_fwd : bits(128) -> bits(128)
+function aes_subbytes_fwd(x) = {
+  let oc0 : bits(32) = aes_subword_fwd(aes_get_column(x, 0));
+  let oc1 : bits(32) = aes_subword_fwd(aes_get_column(x, 1));
+  let oc2 : bits(32) = aes_subword_fwd(aes_get_column(x, 2));
+  let oc3 : bits(32) = aes_subword_fwd(aes_get_column(x, 3));
+  (oc3 @ oc2 @ oc1 @ oc0) /* Return value */
+}
+
+/* Applies the inverse sub-bytes step of AES to a 128-bit vector
+ * representation of its state.
+ */
+val aes_subbytes_inv : bits(128) -> bits(128)
+function aes_subbytes_inv(x) = {
+  let oc0 : bits(32) = aes_subword_inv(aes_get_column(x, 0));
+  let oc1 : bits(32) = aes_subword_inv(aes_get_column(x, 1));
+  let oc2 : bits(32) = aes_subword_inv(aes_get_column(x, 2));
+  let oc3 : bits(32) = aes_subword_inv(aes_get_column(x, 3));
+  (oc3 @ oc2 @ oc1 @ oc0) /* Return value */
+}
+
+/* Applies the forward MixColumns step of AES to a 128-bit vector
+ * representation of its state.
+ */
+val aes_mixcolumns_fwd : bits(128) -> bits(128)
+function aes_mixcolumns_fwd(x) = {
+  let oc0 : bits(32) = aes_mixcolumn_fwd(aes_get_column(x, 0));
+  let oc1 : bits(32) = aes_mixcolumn_fwd(aes_get_column(x, 1));
+  let oc2 : bits(32) = aes_mixcolumn_fwd(aes_get_column(x, 2));
+  let oc3 : bits(32) = aes_mixcolumn_fwd(aes_get_column(x, 3));
+  (oc3 @ oc2 @ oc1 @ oc0) /* Return value */
+}
+
+/* Applies the inverse MixColumns step of AES to a 128-bit vector
+ * representation of its state.
+ */
+val aes_mixcolumns_inv : bits(128) -> bits(128)
+function aes_mixcolumns_inv(x) = {
+  let oc0 : bits(32) = aes_mixcolumn_inv(aes_get_column(x, 0));
+  let oc1 : bits(32) = aes_mixcolumn_inv(aes_get_column(x, 1));
+  let oc2 : bits(32) = aes_mixcolumn_inv(aes_get_column(x, 2));
+  let oc3 : bits(32) = aes_mixcolumn_inv(aes_get_column(x, 3));
+  (oc3 @ oc2 @ oc1 @ oc0) /* Return value */
+}
+----
+
+//

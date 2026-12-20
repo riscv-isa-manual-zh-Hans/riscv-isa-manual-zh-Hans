@@ -1,0 +1,256 @@
+[[trigger]]
+== Sdtrig（ISA 扩展）
+
+本章介绍 Sdtrig ISA 扩展，其实现可独立于其他章节所述功能。该扩展仅由触发器模块（TM）组成。
+
+触发器无须执行特殊指令，即可引发断点异常、进入调试模式或执行跟踪操作。因此，在调试 ROM 中的代码时，触发器非常有用。触发器可在执行给定内存地址处的指令时触发，也可在加载/存储的地址或数据符合设定时触发。
+
+[#norm:Sdtrig_num_trigs_ge1]##若实现 Sdtrig，触发器模块应至少支持 1 个触发器。## [#norm:Sdtrig_unimp_csr_illegal]##访问未被任何已实现触发器使用的触发器 CSR，应产生非法指令异常。## [#norm:Sdtrig_csr_mode]##无论当前所选触发器的类型如何，M 模式和调试模式访问由任一已实现触发器使用的触发器 CSR 均应成功。##
+
+当满足触发器指定的条件（例如，从特定地址加载）时，该触发器发生匹配。当匹配的触发器执行为其配置的动作时，该触发器触发。
+
+[#norm:Sdtrig_debug_mode_no_fire]##调试模式下触发器不触发。##
+
+[[_enumeration]]
+=== 枚举
+
+每个触发器可支持多种特性。调试器可按以下步骤列出所有触发器及其特性：
+
+. 向 {csr-tselect} 写入 0。若因此产生非法指令异常，则未实现任何触发器。
+. 回读 {csr-tselect}，检查其中是否为写入的值。若不是，则退出循环。
+. 读取 {csr-tinfo}。
+. 若该操作导致异常，调试器应读取 {csr-tdata1} 以查明类型。（若 {tdata1-type} 为 0，则此触发器不存在。退出循环。）
+. 若 {tinfo-info} 为 1，则此触发器不存在。退出循环。
+. 否则，所选触发器支持 {tinfo-info} 中所发现的类型。
+. 递增 {csr-tselect} 中的值，重复上述过程。
+
+[NOTE]
+====
+上述算法回读 {csr-tselect}，使仅实现 2^n^ 个触发器的实现只需实现 {csr-tselect} 的 _n_ 位。
+
+该算法检查 {csr-tinfo} 和 {tdata1-type}，以应对实现虽有 _m_ 位 {csr-tselect}、但触发器数量少于 2^m^ 个的情况。
+====
+
+[[_actions]]
+=== 动作
+
+触发器可配置为在触发时执行几种动作之一。<<tab:action>> 列出了所有选项。
+
+[[tab:action]]
+.`action` 编码
+[align="center",float="center",cols=">1,<10",options="header"]
+|===
+^| 值 | 描述
+|0 | [#norm:Sdtrig_action_breakpoint]##产生断点异常。##（用于软件希望在不连接外部调试器的情况下使用触发器模块。）[#norm:Sdtrig_action_breakpoint_xepc]##为保持程序流，`xepc` 应包含下一条必须执行的指令的虚拟地址。##
+|1 | [#norm:Sdtrig_action_debug_mode]##进入调试模式。为保持程序流，{csr-dpc} 应包含下一条必须执行的指令的虚拟地址。## +
+[#norm:Sdtrig_action_debug_mode_dmode]##仅当触发器的 {mcontrol-dmode} 为 1 时，此动作才合法。由于
+{csr-tdata1} 为 WARL，硬件应确保其中不会同时出现 {tdata1-dmode}=0
+和 action=1。## +
+[#norm:Sdtrig_action_debug_mode_Sdext]##只有硬件线程实现 `Sdext` 时，才能支持此动作。##
+| 2 | [#norm:Sdtrig_action_trace_on]##开启跟踪，见跟踪规范中的描述。##
+| 3 | [#norm:Sdtrig_action_trace_off]##关闭跟踪，见跟踪规范中的描述。##
+| 4 | [#norm:Sdtrig_action_trace_notify]##跟踪通知，见跟踪规范中的描述。##
+| 5 | [#norm:Sdtrig_action_trace_rsv]##保留给跟踪规范使用。##
+| 8 - 9 | [#norm:Sdtrig_action_ext_trigger_out]##分别向 TM 外部触发输出 0 或 1 发送信号。##
+| 其他 | [#norm:Sdtrig_action_rsv]##保留供将来使用。##
+|===
+
+[NOTE]
+====
+动作 8 和 9 旨在递增自定义事件计数器，但也可将这些信号引至输出端，供外部逻辑使用。
+====
+
+[[_priority]]
+=== 优先级
+
+<<norm:Sdtrig_priority_tbl>> 列出了 <<vol:priv,第 II 卷>> 中的同步异常，以及各种类型触发器在其中的位置。前 3 列来自 <<vol:priv,第 II 卷>>，最后一列说明触发器的位置。表中用横线分隔不同优先级，例如 etrigger 和 itrigger 的优先级相同。若本表与 <<vol:priv,第 II 卷>> 中的表矛盾，以后者为准。
+
+[#norm:Sdtrig_priority_precise_only]##本表仅适用于精确触发器。##否则，触发器将在事件发生后的某个不确定时间触发，优先级也就无关紧要。[#norm:Sdtrig_chain_priority]##链式连接触发器时，该链的优先级取链中各触发器的最低优先级。##
+
+[[norm:Sdtrig_priority_tbl]]
+.同步异常优先级，按优先级从高到低排列
+[align="center",float="center", cols="^1,<1,<2,<2", options="header"]
+|===
+| 优先级 | 异常代码 | 描述 | 触发器
+| __最高__
+| 3 +
+3 +
+3 +
+3
+|
+| etrigger +
+icount +
+itrigger +
+mcontrol/mcontrol6 之后（针对前一条指令） +
+|| 3 | 指令地址断点 | mcontrol/mcontrol6 执行地址之前
+|| 12, 20, 1 | 指令地址转换期间：首先遇到的页错误、客户机页错误或访问错误 |
+|| 1 | 具有指令物理地址时：指令访问错误 |
+|| 3 || mcontrol/mcontrol6 执行数据之前
+|| 2 +
+22 +
+0 +
+8, 9, 10, 11 +
+3 +
+3 +
+| 非法指令 +
+虚拟指令 +
+指令地址非对齐 +
+环境调用 +
+环境断点 +
+加载/存储/AMO 地址断点
+.>| mcontrol/mcontrol6 加载/存储地址之前、存储数据之前
+|| 4, 6 | 可选：加载/存储/AMO 地址非对齐 |
+|| 13, 15, 21, 23, 5, 7 | 显式访存的地址转换期间：首先遇到的页错误、客户机页错误或访问错误 |
+|| 5, 7 | 具有显式访存的物理地址时：加载/存储/AMO 访问错误 |
+|| 4, 6 | 若无更高优先级：加载/存储/AMO 地址非对齐 |
+| __最低__ | 3 || mcontrol/mcontrol6 加载数据之前
+|===
+
+[#norm:Sdtrig_simul_fire_hit]##当同一优先级的多个触发器同时触发时，所有触发器的 {mcontrol-hit}（若实现）均置位。## [#norm:Sdtrig_simul_fire_tval]##若其中多个触发器的 {mcontrol-action}=0，则根据其中之一更新 `tval`，但具体根据哪一个并未规定。## [#norm:Sdtrig_simul_dbg_bp_both]##若其中一个触发器的动作为“进入调试模式”（1），另一个触发器的动作为“产生断点异常”（0），则首选行为是让两种动作均发生。二者何者先发生由实现决定。##这既可确保外部调试器的存在不影响执行，也可确保用户代码设置的触发器不影响外部调试器。[#norm:Sdtrig_simul_dbg_bp_fallback]##若未实现此行为，硬件线程应进入调试模式并忽略断点异常。在后一种情况下，动作为 0 的触发器的 {mcontrol-hit} 仍应置位##，使调试器有机会处理这种情况。
+[#norm:Sdtrig_other_actions_indep]##由于动作不为 0 或 1 的触发器不影响硬件线程的执行，优先级表中未列出此类触发器。此类触发器的触发独立于动作为 0 或 1 的触发器。##
+
+[[nativetrigger]]
+=== 本地触发器
+
+当 {mcontrol-action}=0 时，触发器可用于本地调试。若硬件线程支持且调试器有需要，通常会将触发器编程为 {mcontrol-m}=0，使其触发时产生断点异常，并陷入特权更高的模式。该断点异常可在 M 模式中处理，也可委托给特权更低的模式处理。不过，触发器也可能在处理所生异常的同一模式中触发。
+
+在这些情况下，此类触发器可能在已处于陷阱处理程序中时引发断点异常。这可能导致硬件线程无法恢复正常执行，因为 `mcause` 和 `mepc` 等状态会被覆盖。
+
+[NOTE]
+====
+具体而言，当 {mcontrol-action}=0 时：
+
+. {mcontrol-m}=1 的 mcontrol 和 mcontrol6 触发器可引发从 M 模式陷入 M 模式的断点异常（无论委托设置如何）。
+. 若 `medeleg` [3]=1，{mcontrol-s}=1 的 mcontrol 和 mcontrol6 触发器可引发从 S 模式陷入 S 模式的断点异常。
+. 若 `medeleg` [3]=1 且 `hedeleg` [3]=1，{mcontrol6-vs}=1 的 mcontrol6 触发器可引发从 VS 模式陷入 VS 模式的断点异常。
+. {icount-m}=1 的 icount 触发器可引发从 M 模式陷入 M 模式的断点异常（无论委托设置如何）。
+. 若 `medeleg` [3]=1，{icount-s}=1 的 icount 触发器可引发从 S 模式陷入 S 模式的断点异常。
+. 若 `medeleg` [3]=1 且 `hedeleg` [3]=1，{icount-vs}=1 的 icount 触发器可引发从 VS 模式陷入 VS 模式的断点异常。
+. etrigger 和 itrigger 触发器总是在陷阱处理程序中、处理程序第一条指令之前陷入。若将 etrigger/itrigger 设置为在异常/中断 X 上触发，且 X 被委托给模式 Y，则该触发器将引发从模式 Y 陷入模式 Y 的断点异常，除非断点异常被委托给比 Y 特权更高的模式。
+. tmexttrigger 触发器是异步的，可在任何模式下随时发生。
+====
+
+支持 {mcontrol-action}=0 触发器的硬件线程宜实现以下两种方案之一，以解决可重入问题：
+
+. 在 M 模式下且 `mstatus` 中的 `MIE` 为 0 时，硬件阻止 {mcontrol-action}=0 的触发器匹配和触发。若 `medeleg` [3]=1，则在 S 模式下且 `sstatus` 中的 `SIE` 为 0 时，硬件阻止 {mcontrol-action}=0 的触发器匹配和触发。若 `medeleg` [3]=1 且 `hedeleg` [3]=1，则在 VS 模式下且 `vsstatus` 中的 `SIE` 为 0 时，硬件阻止 {mcontrol-action}=0 的触发器匹配和触发。
+
+. 实现 {csr-tcontrol} 中的 {tcontrol-mte} 和 {tcontrol-mpte}。`medeleg` [3] 硬连线为 0。
+
+[NOTE]
+====
+第一种方案的局限在于，某些时刻用户可能仍希望触发器触发，而中断却被禁用。其优点是不要求在 M 模式中处理断点。
+
+第二种方案的优点是仅在陷阱处理程序期间禁用触发器，但要求 M 模式陷阱处理程序中的软件专门支持此调试特性。只有不将断点委托给特权更低的模式时，该方案才有效，因此主要面向不具备 S 模式的实现。
+
+由于 S 模式无法访问 {csr-tcontrol}，若不增加其他 S 模式和 VS 模式 CSR，第二种方案便无法扩展以支持委托。
+
+两种方案都会使 etrigger 和 itrigger 对在 M 模式中处理的异常和中断不起任何作用，还会阻止在每个处理程序的某些初始部分触发。调试器应使用其他机制调试这些情况，例如修补处理程序，或在清除 `MIE` 后的指令上设置断点。
+====
+
+[[_memory_access_triggers]]
+=== 访存触发器
+
+{csr-mcontrol} 和 {csr-mcontrol6} 均可启用针对访存的触发器。本节介绍二者如何处理某些边界情形。
+
+[[_a_extension]]
+==== A 扩展
+
+若支持 A 扩展，针对加载/存储的触发器按以下方式处理这些指令：
+
+. [#norm:Sdtrig_A_lr_load]##`lr` 指令属于加载。##
+. [#norm:Sdtrig_A_sc_store]##成功的 `sc` 指令属于存储。##
+. [#norm:Sdtrig_A_sc_fail_store]##失败的 `sc` 指令是否属于存储并未规定。##
+. [#norm:Sdtrig_A_amo_load]##对于操作的读取部分，每条 AMO 指令均属于加载。地址始终可供触发器匹配，但所加载的值是否可供匹配则取决于硬件实现。##
+. [#norm:Sdtrig_A_amo_store]##对于操作的写入部分，每条 AMO 指令均属于存储。地址始终可供触发器匹配。## [#norm:Sdtrig_A_amo_data_store]##数据存储触发器是否会在 AMO 上匹配并未规定。##
+. [#norm:Sdtrig_A_zero_rd_data_load]##若任何加载或 AMO 的目标寄存器为 `zero`，数据加载触发器是否会匹配并未规定。##
+
+[[_combined_accesses]]
+==== 合并访问
+
+某些指令会使硬件线程执行多次访存，包括向量加载和存储，以及 `cm.push` 和 `cm.pop` 指令。触发器模块宜按每次访问均单独发生的方式匹配此类访问。例如，向量加载宜视为执行了多次大小为 SEW（所选元素宽度）的加载，`cm.push` 则宜视为执行了多次大小为 XLEN 的存储。
+
+[[_cache_operations]]
+==== 缓存操作
+
+[[norm:Sdtrig_cache_match_store]]
+--
+缓存操作较少执行，使用这些操作的代码可能存在难以发现的缺陷。就调试触发器而言，以下两类缓存操作应按存储进行匹配：
+
+. 使软件能够在原本不一致的隐式访存与显式访存之间保持一致性的缓存操作。
+. 执行常量数据块写入的缓存操作。
+--
+
+[[norm:Sdtrig_cache_compare]]
+--
+只有 {mcontrol6-size}=0 且 {mcontrol6-select}=0 的触发器才会匹配。由于缓存操作会影响多个地址，因此有多个可能的比较值。实现应采用以下选项之一。按优先采用顺序排列如下：
+
+. 从有效地址向下舍入到最近的缓存块边界（含该边界），到有效地址向上舍入到最近的缓存块边界（不含该边界），此范围内的每个地址均为比较值。
+. 有效地址向下舍入到最近的缓存块边界，所得地址为比较值。
+. 指令的有效地址为比较值。
+--
+
+[#norm:Sdtrig_cache_hints_no_match]##编码为 HINT 的缓存操作不与调试触发器匹配。##
+
+[NOTE]
+====
+上述文字旨在描述 forthcoming I/D 一致性扩展将引入的缓存操作所对应的触发器行为。
+
+对于 RISC-V 基础缓存管理操作 ISA 扩展 1.0.1，其含义如下：
+
+. `cbo.clean`、`cbo.flush` 和 `cbo.inval` 会影响一致性，因此按存储进行匹配。
+. `cbo.zero` 会执行常量数据块写入，因此按存储进行匹配。
+. 预取指令完全不匹配。
+====
+
+[[_address_matches]]
+==== 地址匹配
+
+[#norm:tdata2_addr_sz]##对于不带掩码的地址匹配，{csr-tdata2} 应能保存所有受支持地址转换模式下的所有有效地址。这意味着，写入其中任何一个有效地址后，回读得到完全相同的 XLEN 位值，包括所有高位。##实现可根据其支持的最大地址宽度，优化所需的存储空间。
+
+[NOTE]
+====
+若物理地址的宽度小于 XLEN 位，则对其进行零扩展。
+若虚拟地址的宽度小于 XLEN 位，则对其进行符号扩展。
+{csr-tdata2} 应实现足够的存储位数，以便在软件读取和硬件使用时，能够表示受支持的物理地址和虚拟地址值的完整范围。
+====
+
+[[_invalid_addresses]]
+===== 无效地址
+
+若 {csr-tdata2} 可以保存某些无效地址，则写入无法原样表示的无效地址时，宜将其转换为另一种可以表示的无效地址。
+
+[[norm:Sdtrig_inval_addr_cmp_val]]
+对于无效的取指地址以及加载和存储有效地址，可将比较值改为另一个无效地址。
+
+[[norm:Sdtrig_inval_addr_inhibit]]
+此外，实现可选择禁止所有触发器与无效地址匹配，尤其是在 {csr-tdata2} 不支持存储任何无效地址值时。
+
+[[multistate]]
+=== 多状态变更指令
+
+[[norm:Sdtrig_multistate_partial]]
+执行多次架构状态变更（例如，寄存器更新、访存或二者兼有）的指令，可能会在其执行过程中的某个中间点导致触发器触发。因此，截至该点的架构状态变更可能已经执行，而从激活触发器的事件开始的后续状态变更可能尚未执行。此类指令的定义会规定架构状态变更的发生顺序。或者，其定义可声明不允许部分执行，这意味着执行中途的触发应阻止任何架构状态变更发生。
+
+调试器无法得知一条指令是否已部分执行。恢复执行时，调试器会再次执行同一指令。因此，至关重要的一点是，部分执行该指令后再重新执行，应使硬件线程所处的状态非常接近该指令仅执行一次后所处的状态。
+
+[[_trigger_module_registers]]
+=== 触发器模块寄存器
+
+[#norm:Sdtrig_csr_access]##这些寄存器均为 CSR，可使用 RISC-V 的 `csr` 操作码访问##，也可选择使用抽象调试命令访问。它们是访问触发器的唯一机制。
+
+几乎所有触发器功能均为可选。[#norm:tdata_warl]##所有 `tdata` 寄存器均遵循任意写入、合法读取语义。##若调试器写入不支持的配置，读回的寄存器值将是受支持的值（也可能只是禁用了触发器）。因此，除非调试器已经知晓支持哪些配置，否则每次写入 `tdata` 寄存器后都应读回所写入的值。[#norm:tdata_write_isolation]##写入一个 `tdata` 寄存器时，不得修改其他 `tdata` 寄存器的内容，也不得修改当前所选触发器以外任何触发器的配置。##
+
+综合上述规则，调试器不能仅通过依次写入 {csr-tdata1}、{csr-tdata2} 等寄存器来设置触发器。{csr-tdata2} 的当前值与 {csr-tdata1} 的新值组合后可能不合法。为解决这一问题，[#norm:tdata1_write0_tdata_any]##规范保证：向 {csr-tdata1} 写入 0 会禁用触发器，并使其处于这样一种状态，即 {csr-tdata2} 和 {csr-tdata3} 可写入对该触发器所支持的任一触发器类型而言有意义的任意值。##
+
+因此，调试器可按以下步骤配置任意受支持的触发器：
+
+. 将 0 写入 {csr-tdata1}。[#norm:tdata1_write0_nonzero]##（由于该寄存器为 *WARL*，这会使 {csr-tdata1} 包含非零值。）##
+. 将所需值写入 {csr-tdata2} 和 {csr-tdata3}。
+. 将所需值写入 {csr-tdata1}。
+
+若某些触发器可能配置为在当前特权模式下触发，则恢复其 CSR 上下文的代码应使用相同的序列来恢复这些触发器。这样可避免部分写入的触发器在与预期不同的时间触发。
+
+[[norm:Sdtrig_unimp_tm_reg_illegal]]
+尝试访问未实现的触发器模块寄存器将引发非法指令异常。
+
+include::{debug-registers}hwbp_registers.adoc[]

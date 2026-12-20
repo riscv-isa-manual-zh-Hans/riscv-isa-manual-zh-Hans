@@ -1,0 +1,8 @@
+[[ext:zce]]
+=== 用于增强指令压缩的 ext:zce[] 扩展
+
+本节介绍 ext:zce[] 扩展，其中包含专为微控制器设计的压缩指令集扩展。与 ext:c[] 扩展不同，ext:zce[] 扩展包含以性能换取代码密度的扩展。
+
+[#norm:Zce_dep]##ext:zce[] 扩展依赖于 extlink:zca[]、extlink:zcb[]、extlink:zcmp[] 和 extlink:zcmt[] 扩展。##
+
+[#norm:Zce_dep_Zcf]##若 XLEN=32 且存在 F 扩展，则 ext:zce[] 扩展还依赖于 extlink:zcf[] 扩展。##

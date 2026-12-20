@@ -1,0 +1,114 @@
+[[ext:svnapot]]
+=== ext:svnapot[] NAPOT 地址转换连续性扩展
+
+
+[#norm:Svnapot_pte_n]##在 Sv39、Sv48 和 Sv57 中，当 PTE 的 N=1 时，该 PTE 表示一个地址转换，它属于一段连续的虚拟地址到物理地址转换范围，且该范围内各 PTE 的位 5–0 取值相同。##
+[#norm:Svnapot_range_napot]##此类范围应采用自然对齐的 2 的幂（NAPOT）粒度，且该粒度大于基本页大小##。
+
+[#norm:Svnapot_depends_Sv39]##Svnapot 扩展依赖于 Sv39 扩展##。
+
+[[norm:Svnapot_enc_tbl]]
+.__pte__.N=1 时的页表项编码
+[%autowidth,float="center",align="center",cols="^,^,<,^",options="header"]
+|===
+|i |_pte_._ppn_[_i_] |说明 |_pte_.__napot_bits__
+|0 +
+0 +
+0 +
+0 +
+0 +
+{ge}1
+|`x xxxx xxx1` +
+`x xxxx xx1x` +
+`x xxxx x1xx` +
+`x xxxx 1000` +
+`x xxxx 0xxx` +
+`x xxxx xxxx`
+|__保留__ +
+__保留__ +
+__保留__ +
+64 KiB 连续区域 +
+__保留__ +
+__保留__
+| - +
+- +
+- +
+4 +
+- +
+-
+|===
+
+NAPOT PTE 在 <<sv32algorithm>> 的地址转换算法中的行为与非 NAPOT PTE 相同，但有以下例外：
+
+* [#norm:Svnapot_valid_encoding_ppn_subst]##若 _pte_ 中的编码按 <<norm:Svnapot_enc_tbl>> 属于有效编码，则对 NAPOT PTE 的隐式读取不再返回 _pte_ 的原值，而是返回 _pte_ 的副本，其中 __pte__.__ppn__[__i__][__pte__.__napot_bits__-1:0] 由 __vpn__[__i__][__pte__.__napot_bits__-1:0] 替换。##
+若 _pte_ 中的编码按
+[#norm:Svnapot_reserved_encoding_fault]##<<norm:Svnapot_enc_tbl>> 的规定属于保留编码，则应触发页错误异常##。
+
+* [#norm:Svnapot_cache_entries]##对 NAPOT 页表项的隐式读取可创建地址转换缓存项，将 _a_ + _j_×PTESIZE 映射到 _pte_ 的一个副本，在该副本中，_pte_._ppn_[_i_][_pte_.__napot_bits__-1:0] 由 __j__[__pte__.__napot_bits__-1:0] 替换；这适用于满足 __j__ >> __napot_bits__ = __vpn__[__i__] >> __napot_bits__ 的任意或全部 _j_，并且均针对第 1 步加载的 _satp_ 所标识的地址空间##。
+
+
+[NOTE]
+====
+NAPOT PTE 的设计动机是，可将其作为一项或多项 TLB 表项缓存起来，把连续区域表示为仿佛由单个地址转换覆盖的一个（大）页。这种紧凑表示在某些场景下有助于缓解 TLB 压力。该编码设计为可容纳于现有 Sv39、Sv48 和 Sv57 PTE 格式内，以免扰乱现有实现或选择不实现该方案的设计。其设计还避免使地址转换算法的定义复杂化。
+
+地址转换缓存抽象描述了创建一个覆盖整个 NAPOT 区域的单个 TLB 表项时会产生的行为。其设计还与以下实现保持一致：这些实现通过将 NAPOT 区域拆分为多个 TLB 表项来支持 NAPOT PTE，每个表项覆盖任意较小的 2 的幂大小区域。例如，一个 64 KiB NAPOT PTE 可能触发创建 16 个标准 4 KiB TLB 表项，其内容均由该 NAPOT PTE 生成（即使其他 4 KiB 区域的 PTE 内容不同）。
+
+在典型使用场景中，同一区域内的 NAPOT PTE 将具有相同的属性、相同的 PPN，且位 5-0 的取值相同。RSW 仍保留给监管软件控制。OS、虚拟机监控器或二者负责配置页表，使 NAPOT PTE 与覆盖同一地址范围的其他 NAPOT 或非 NAPOT PTE 之间不存在不一致。若需要更新，OS 通常应先将所有 PTE 标记为无效，再发出覆盖该范围内所有 4 KiB 区域的一条或多条 SFENCE.VMA 指令（可使用 _rs1_=`x0` 的单条 SFENCE.VMA，或使用多条 _rs1_≠`x0` 的 SFENCE.VMA 指令），然后按 <<sfence.vma>> 所述更新 PTE，但已知任何不一致均无影响的情况除外。若确实存在任何不一致，其效果与错误使用 SFENCE.VMA 时相同：将选择其中一个地址转换，但无法预测选择哪一个。
+
+若实现选择使用 NAPOT PTE（或其缓存版本），它可能完全不查阅 <<sv32algorithm>> 中算法直接指定的 PTE。因此，即使在典型使用场景中，同一地址范围的所有映射之间的 D 位和 A 位也可能不相同。操作系统应查询一个页的所有 NAPOT 别名，以确定该页是否已被访问、是否为脏或二者兼有。若 OS 手动设置某页的 A 位、D 位或二者，建议 OS 也按需为其他 NAPOT 别名设置 A 位、D 位或二者，以避免不必要的陷阱。
+
+与普通 PTE 一样，TLB 可缓存 V（有效）位已清零的 NAPOT PTE。
+
+未来可根据需要将 NAPOT 方案扩展到其他中间页大小、其他页表层级或二者。该编码的设计可在出现此类需求时容纳其他 NAPOT 大小。例如：
+
+__
+
+[%autowidth,float="center",align="center",cols="^,^,<,^",options="header"]
+|===
+|i |_pte_._ppn_[_i_] |说明 |_pte_.__napot_bits__
+|0 +
+0 +
+0 +
+0 +
+0 +
+... +
+1 +
+1 +
+...
+|`x xxxx xxx1` +
+`x xxxx xx10` +
+`x xxxx x100` +
+`x xxxx 1000` +
+`x xxx1 0000` +
+... +
+`x xxxx xxx1` +
+`x xxxx xx10` +
+...
+|8 KiB 连续区域 +
+16 KiB 连续区域 +
+32 KiB 连续区域 +
+64 KiB 连续区域 +
+128 KiB 连续区域 +
+... +
+4 MiB 连续区域 +
+8 MiB 连续区域 +
+...
+| 1 +
+2 +
+3 +
+4 +
+5 +
+... +
+1 +
+2 +
+...
+|===
+
+在这种情况下，实现可支持所有选项，也可仅支持部分选项。此扩展的可发现机制将随之扩展，使系统软件能确定支持哪些大小。
+
+其他大小可能会有意继续排除在外，以便将来将未用于指示有效 NAPOT 区域大小的 PPN 位（例如 _pte_._ppn_[_i_] 的最低有效位）改作其他用途。
+
+不过，考虑到更细粒度的中间页大小支持可能并无实际用途，我们选择首先仅对 64 KiB 支持进行标准化。
+====
+
+若还实现了虚拟机监控器扩展，[#norm:Svnapot_hyp_gstage]##G 阶段地址转换也支持 Svnapot##。

@@ -1,0 +1,34 @@
+[[za]]
+== 原子指令
+
+NOTE: 本章目前正在重构。
+其内容具有规范性，但编排可能显得不连贯。
+
+RISC-V 提供若干对内存执行原子读-改-写的扩展，以支持在同一内存空间中运行的多个 RISC-V 硬件线程之间的同步。提供的原子指令有 2 种形式：加载保留/条件存储指令和原子取回并操作内存指令。两类原子指令均支持多种内存一致性排序，包括无序、获取、释放和顺序一致语义。这些指令使 RISC-V 能够支持__具有顺序一致同步操作的释放一致性__（RCsc）内存一致性模型 cite:[Gharachorloo90memoryconsistency]。
+
+[NOTE]
+====
+经过大量争论，编程语言界和体系结构界似乎最终达成一致，将释放一致性作为标准内存一致性模型，因此 RISC-V 的原子支持围绕该模型构建。
+====
+
+:sectnums!:
+[discrete]
+[[_specifying_ordering_of_atomic_instructions]]
+=== 指定原子指令的排序
+:sectnums:
+
+基础 RISC-V ISA 采用宽松内存模型 <<rvwmo,RVWMO>>，并提供 insn:fence[] 指令以施加额外的排序约束。执行环境将地址空间划分为内存域和 I/O 域，insn:fence[] 指令提供选项，用于对其中一个地址域或两个地址域的访问进行排序。
+
+为了更高效地支持释放一致性，[#norm:A_aq_rl_bits]##每条原子指令都有 __aq__ 和 __rl__ 两个位，用于指定其他 RISC-V 硬件线程所观察到的额外内存排序约束。##[#norm:A_domain_specific_ordering]##这两位根据原子指令所访问的地址域，对内存域或 I/O 域这两个地址域之一的访问进行排序。这些位不对另一地址域的访问隐含任何排序约束；如需跨两个地址域排序，宜使用 insn:fence[] 指令。##
+
+[#norm:A_no_aq_rl]##若两位均清零，则不对该原子内存操作施加额外的排序约束。##[#norm:A_acquire_semantics]##若仅 __aq__ 位置位，则该原子内存操作被视为__获取__访问，即此 RISC-V 硬件线程上的任何后续内存操作，都不会被观察到发生在该获取内存操作之前。##[#norm:A_release_semantics]##若仅 __rl__ 位置位，则该原子内存操作被视为__释放__访问，即该释放内存操作不会被观察到早于此 RISC-V 硬件线程上的任何先前内存操作发生。##[#norm:A_seq_cst_semantics]##若 __aq__ 和 __rl__ 位均置位，则该原子内存操作具有__顺序一致性__；对于同一 RISC-V 硬件线程中针对同一地址域的内存操作，它不会被观察到发生在任何先前内存操作之前，或任何后续内存操作之后。##
+
+include::a-st-ext.adoc[]
+include::zalrsc.adoc[]
+include::zars.adoc[]
+include::zawrs.adoc[]
+include::zaamo.adoc[]
+include::zalasr.adoc[]
+include::zabha.adoc[]
+include::zacas.adoc[]
+include::zama.adoc[]

@@ -1,0 +1,46 @@
+[[ext:zabha]]
+=== 用于字节和半字原子内存操作的 ext:zabha[] 扩展
+
+ext:zaamo[] 和 ext:zacas[] 扩展提供针对__字__、__双字__和__四字__的原子内存操作（AMO）指令（仅 insn:amocas[] 支持四字）。由于缺少针对子字数据类型的原子操作，因此需要采用模拟策略。对于按位操作，可通过字宽的按位 insn:amo*[] 指令进行模拟。对于非按位操作，则可使用字宽的 insn:lr[]/insn:sc[] 指令实现模拟。
+
+这种模拟方法存在以下几项限制：
+
+. 在大规模配置或非统一内存访问（NUMA）配置的系统中，基于 insn:lr[]/insn:sc[] 的模拟会引发可扩展性和公平性问题，在高竞争条件下尤为如此。
+
+. 在非幂等 I/O 内存区域中，通过较宽的 insn:amo*[] 指令模拟较窄的 AMO，可能产生意外副作用。
+
+. 使用较宽的 insn:amo*[] 指令模拟较窄的 AMO，可能误触发无关的断点或观察点。
+
+. 在缺乏对子字原子操作的原生支持时，编译器往往通过内联代码序列来提供所需的模拟。这种做法会增大代码体积，进而影响系统性能和内存利用率。
+
+ext:zabha[] 扩展通过为 RISC-V 非特权 ISA 添加__字节__和__半字__原子内存操作支持，解决了这些限制。ext:zabha[] 扩展依赖于 ext:zaamo[] 标准扩展。
+
+[[_byte_and_halfword_atomic_memory_operation_instructions]]
+==== 字节和半字原子内存操作指令
+
+ext:zabha[] 扩展提供 insn:amoadd.b/h[]、insn:amoand.b/h[]、insn:amoor.b/h[]、insn:amoxor.b/h[]、insn:amoswap.b/h[]、insn:amomin.b/h[]、insn:amominu.b/h[]、insn:amomax.b/h[] 和 insn:amomaxu.b/h[] 指令。若还实现了 ext:zacas[] 扩展，ext:zabha[] 将进一步提供 insn:amocas.b/h[] 指令。
+
+[wavedrom, zabha-ext-wavedrom-reg,svg]
+....
+{reg: [
+  {bits:  7, name: 'opcode', attr:['AMO','AMO','AMO','AMO','AMO','AMO','AMO','AMO']},
+  {bits:  5, name: 'rd', attr:['dest','dest','dest','dest','dest','dest','dest','dest']},
+  {bits:  3, name: 'funct3', attr:['width=0/1','width=0/1','width=0/1','width=0/1','width=0/1','width=0/1','width=0/1','width=0/1']},
+  {bits:  5, name: 'rs1', attr:['addr','addr','addr','addr','addr','addr','addr','addr']},
+  {bits:  5, name: 'rs2', attr:['src','src','src','src','src','src','src','src']},
+  {bits:  1, name: 'rl'},
+  {bits:  1, name: 'aq', attr:['ordering','ordering','ordering','ordering','ordering','ordering','ordering','ordering']},
+  {bits:  5, name: 'funct5', attr:['AMOSWAP.B/H','AMOADD.B/H','AMOAND.B/H','AMOOR.B/H','AMOXOR.B/H','AMOMAX[U].B/H','AMOMIN[U].B/H','AMOCAS.B/H']},
+], config:{lanes: 1, hspace:1024}}
+....
+
+[#norm:Zabha_rd_sign_extension]##字节和半字 AMO 总是对放入 `rd` 的值进行符号扩展，并忽略 `rs2` 原始值中 XLEN-1:2^(width+3)^ 范围内的各位。##[#norm:Zabha_amocas-bh_ignore_bits]##insn:amocas.b/h[] 指令同样忽略 `rd` 原始值中 XLEN-1:2^(width+3)^ 范围内的各位。##
+
+[#norm:Zabha_rs1_align_addr]##与 ext:zaamo[] 扩展规定的 AMO 类似，ext:zabha[] 扩展规定 `rs1` 寄存器中的地址应按操作数大小自然对齐。##地址未自然对齐时，可采用 ext:zaamo[] 扩展规定的相同异常处理方式。
+
+与 ext:zaamo[] 和 ext:zacas[] 扩展规定的 AMO 类似，ext:zabha[] 扩展中的 AMO 使用 `aq` 和 `rl` 位，可选地提供释放一致性语义，以帮助实现多处理器同步。
+
+[NOTE]
+====
+由于实用性较低，ext:zabha[] 未为 insn:lr[] 和 insn:sc[] 提供__字节__和__半字__支持。
+====

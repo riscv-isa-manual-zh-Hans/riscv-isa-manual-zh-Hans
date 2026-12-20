@@ -1,0 +1,5 @@
+[[ext:ziccamoa]]
+=== ext:ziccamoa[] 主存原子操作扩展
+
+[[norm:Ziccamoa_amo_pma]]
+若实现 ext:ziccamoa[] 扩展，则同时具有一致性和可缓存性 PMA 的主存区域应提供 <<sec:amo-pma>> 所定义的 AMOArithmetic 级 PMA 支持。

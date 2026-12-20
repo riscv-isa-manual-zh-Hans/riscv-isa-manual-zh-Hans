@@ -1,0 +1,5 @@
+[[shtvala]]
+=== Shtvala 陷阱值报告扩展，版本 1.0
+
+[[norm:Shtvala_htval_faulting_gpa]]
+若实现了 Shtvala 扩展，则在 ISA 允许的所有情形下，均应将引发故障的客户机物理地址写入 `htval`。

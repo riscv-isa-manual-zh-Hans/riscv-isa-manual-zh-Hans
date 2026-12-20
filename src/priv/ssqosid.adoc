@@ -1,0 +1,69 @@
+[[ext:ssqosid]]
+=== ext:ssqosid[] 服务质量（QoS）标识符扩展
+
+服务质量（QoS）定义为服务级别协议（SLA）预先为工作负载保证的最低端到端性能。性能指标可能包括每周期指令数（IPC）、服务延迟等。
+
+现代处理器具有众多核心、多个缓存层次结构和多个内存控制器。多个工作负载在此类处理器上并发执行时，共享资源争用会使任一工作负载的性能确定性降低，甚至变得完全不确定。
+
+为管理性能波动，系统软件需要具备资源分配与监控能力。这些能力可预留缓存和带宽等资源，从而在尽量减少干扰的同时满足各项性能目标。对于资源管理，硬件宜提供监控功能，使系统软件能够分析工作负载的资源消耗特征，并据此分配资源。
+
+
+[#norm:Ssqosid_srmcfg_introduced]##为此，服务质量标识符扩展（Ssqosid）引入了 `srmcfg` 寄存器，该寄存器为硬件线程配置 2 个标识符：资源控制 ID（`RCID`）和监控计数器 ID（`MCID`）。这些标识符随硬件线程向共享资源控制器发出的每个请求一同传递。##
+
+其他元数据（如访存性质以及发起方监管域的 ID）可随 `RCID` 和 `MCID` 一同传递。资源控制器可使用这些元数据提供差异化服务，例如为代码存储和数据存储分配不同的容量。资源控制器还能利用这些数据实施安全策略，例如不向另一安全域公开某一安全域的统计信息。
+
+这些标识符对于 RISC-V 容量和带宽控制器 QoS 寄存器接口（CBQRI）规范至关重要，该规范提供了设置资源使用上限和监控资源消耗的方法。`RCID` 控制资源分配，而 `MCID` 用于跟踪资源使用情况。
+
+NOTE: Ssqosid 扩展不要求实现 S 模式。
+
+[[_supervisor_resource_management_configuration_srmcfg_register]]
+==== 监管级资源管理配置（`srmcfg`）寄存器
+
+[#norm:Ssqosid_srmcfg_register_size]##`srmcfg` 寄存器是一个 SXLEN 位读写寄存器，用于配置资源控制 ID（`RCID`）和监控计数器 ID（`MCID`）。`RCID` 和 `MCID` 均为 WARL 字段。##该寄存器在 SXLEN=64 时的格式见 <<norm:srmcfg_enc_img>>，在 SXLEN=32 时的格式见 <<SRMCFG32>>。
+
+[#norm:Ssqosid_rcid_mcid_accompany_requests]##硬件线程向共享资源控制器发出的每个请求都携带 `RCID` 和 `MCID`。`RCID` 用于确定要实施的资源分配方案（例如缓存占用上限、内存带宽上限等）。`MCID` 用于标识一个监控资源使用情况的计数器。##
+
+[[norm:srmcfg_enc_img]]
+.Supervisor Resource Management Configuration (`srmcfg`) register for SXLEN=64
+
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits: 12, name: 'RCID'},
+  {bits:  4, name: 'WPRI'},
+  {bits: 12, name: 'MCID'},
+  {bits: 36, name: 'WPRI'},
+], config:{lanes: 2, hspace:1024}}
+....
+
+[[SRMCFG32]]
+.Supervisor Resource Management Configuration (`srmcfg`) register for SXLEN=32
+
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits: 12, name: 'RCID'},
+  {bits:  4, name: 'WPRI'},
+  {bits: 12, name: 'MCID'},
+  {bits:  4, name: 'WPRI'},
+], config:{lanes: 1, hspace:1024}}
+....
+
+[#norm:Ssqosid_srmcfg_csr_applies_to_all_modes]##默认情况下，`srmcfg` CSR 中配置的 `RCID` 和 `MCID` 适用于软件在该硬件线程上执行时的所有特权模式，但未来扩展可改变此行为。##
+
+[#norm:Ssqosid_Smstateen_srmcfg_requires_mstateen0]##若同时实现 Smstateen 扩展和 Ssqosid 扩展，则 Ssqosid 还要求实现 `mstateen0` 中的 SRMCFG 位。##
+[#norm:Ssqosid_srmcfg_access_illegal_instruction]##若 `mstateen0`.SRMCFG 为 0，则在低于 M 模式的特权模式下尝试访问 `srmcfg`，会触发非法指令异常。##
+[#norm:Ssqosid_srmcfg_access_virtual_instruction]##若 `mstateen0`.SRMCFG 为 1，或者未实现 Smstateen 扩展，则在 `V=1` 时尝试访问 `srmcfg` 会触发虚拟指令异常。##
+
+[NOTE]
+====
+资源控制器默认将全部容量关联到 `RCID=0`，为与此默认行为相匹配，建议将 `RCID` 字段的复位值设为 0。`MCID` 的复位值不影响功能，可由实现定义。
+
+`RCID` 分配的位数通常少于 `MCID`（例如，前者支持数十个 RCID，后者支持数百个 MCID）。通常使用共用的 `RCID` 对应用或 VM 进行分组，将其资源分配汇总，以满足整体 SLA。若发生 SLA 违约，为各成员分配唯一的 MCID 可实现细粒度监控，从而帮助决定如何调整资源、是否为部分成员关联不同的 `RCID`，或是否将成员迁移到其他机器。较大的 MCID 池可加快这一分析过程。
+
+`srmcfg` 中的 `RCID` 和 `MCID` 适用于该硬件线程上的所有特权级。较高特权模式通常不修改 `srmcfg`，因为它们经常为较低特权的任务服务。若需要加以区分，较高特权级代码可更新 `srmcfg`，并在返回较低特权级之前将其恢复。
+
+在 VM 环境中，虚拟机监控器通常管理资源分配，使客户机 OS 不参与 QoS 流程。若有需要，虚拟机监控器可利用客户机访问时触发的虚拟指令异常，为 VM 虚拟化 `srmcfg` CSR。若 VM 直接选择 `RCID` 和 `MCID` 的做法变得普遍，且模拟开销成为问题，未来扩展可允许 VS 模式使用选择器，从虚拟机监控器配置的一组 CSR 中进行选择；这组 CSR 保存指定供该客户机 OS 使用的 `RCID` 和 `MCID` 值。
+
+在上下文切换期间，监管级软件可选择使用切出上下文的 `srmcfg` 执行，以将此次执行归因于该上下文。在恢复新上下文之前，监管级软件切换到新 VM 的 `srmcfg`。对于无需归因于任一上下文的执行，监管级软件还可使用单独的配置。
+====

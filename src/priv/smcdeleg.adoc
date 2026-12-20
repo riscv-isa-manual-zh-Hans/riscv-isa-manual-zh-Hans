@@ -1,0 +1,96 @@
+[[ext:smcdeleg]]
+=== ext:smcdeleg[] 和 ext:ssccfg[] 计数器委派扩展
+
+在现代“富操作系统”环境中，硬件性能监控资源由内核、内核驱动程序、虚拟机监控器中的一方或多方管理。计数器可配置为不同的作用范围，在某些情况下对全系统范围内的事件计数，在另一些情况下则为单个虚拟机或应用程序执行事件计数。在此类环境中，由于下列操作期间会频繁写入计数器，计数器写入延迟会直接影响总体性能分析开销：
+
+. 样本采集，以清除上溢指示，并重载已上溢的计数器
+. 在进程、线程、容器或虚拟机之间进行上下文切换
+
+这些扩展提供了一种机制，M 模式可借此允许 S/HS 模式写入选定的计数器和事件选择器。其目的是避免进出 M 模式的转换，以免增加这些性能关键的监管级软件/虚拟机监控器代码段的延迟。这些扩展还定义了一个新的 CSR，即 scountinhibit。
+
+[[ext:ssccfg]]
+对于机器级环境，*Smcdeleg* 扩展（‘Sm’表示特权架构和机器级扩展，‘cdeleg’表示计数器委派）涵盖硬件线程在所有特权级别下新增的所有 CSR 及所有行为变更。对于监管级环境，*Ssccfg* 扩展（‘Ss’表示特权架构和监管级扩展，‘ccfg’表示计数器配置）提供对已委派计数器和新增监管级状态的访问。[#norm:Smcdeleg_Ssccfg_tandem]##对于 RISC-V 硬件平台，Smcdeleg 和 Ssccfg 应始终同时实现##。
+
+Smcdeleg 和 Ssccfg 扩展均依赖 Sscsrind 扩展。
+
+[[_counter_delegation]]
+==== 计数器委派
+
+`mcounteren` 寄存器允许 M 模式向低一级的特权模式提供对选定计数器的读访问。[#norm:Smcdeleg_cde_en]##启用 Smcdeleg/Ssccfg 扩展（`menvcfg`.CDE=1）时，该寄存器还允许 M 模式将选定计数器委派给 S 模式##。
+
+[#norm:Smcdeleg_delegated_access]##`siselect`（以及 `vsiselect`）的索引范围 0x40-0x5F 保留用于访问已委派的计数器。当计数器 _i_ 已委派（`mcounteren`[_i_]=1 且 `menvcfg`.CDE=1）且 `siselect` 为 0x40+__i__ 时，`sireg*` 是计数器 _i_ 的别名##。可通过别名 CSR 访问的计数器状态如下表所示。
+
+[[norm:Smcdeleg_hpm_state_map_tbl]]
+.间接 HPM 状态映射
+[width="100%",cols="21%,20%,21%,18%,20%",options="header",]
+|===
+|**`siselect` 值** |*`sireg*` |*`sireg4`* |*`sireg2`* |*`sireg5`*
+|0x40 |`cycle`^1^ |`cycleh`^1^ |`cyclecfg`^14^ |`cyclecfgh`^14^
+|0x41 4+^|__见下文__
+|0x42 |`instret`^1^ |`instreth`^1^ |`instretcfg`^14^ |`instretcfgh`^14^
+|0x43 |`hpmcounter3`^2^ |`hpmcounter3h`^2^ |`hpmevent3`^2^ |`hpmevent3h`^23^
+|… |… |… |… |…
+|0x5F |`hpmcounter31`^2^ |`hpmcounter31h`^2^ |`hpmevent31`^2^ |`hpmevent31h`^23^
+|===
+
+^1^ 取决于是否支持 Zicntr +
+^2^ 取决于是否支持 Zihpm +
+^3^ 取决于是否支持 Sscofpmf +
+^4^ 取决于是否支持 Smcntrpmf
+
+`hpmevent__i__` 可表示 `mhpmevent__i__` 寄存器所访问状态的一个子集。具体而言，若实现了 Sscofpmf，通过 `sireg*` 访问时，事件选择器的位 62（MINH）为只读 0。
+
+同样，`cyclecfg` 和 `instretcfg` 可分别表示 `mcyclecfg` 和 `minstretcfg` 寄存器所访问状态的一个子集。若实现了 Smcntrpmf，通过 `sireg*` 访问时，计数器配置寄存器的位 62（MINH）为只读 0。
+
+若实现了 Smstateen 扩展，则将 CSR `mstateen0` 的位 60 清零可阻止特权级别低于 M 模式的模式访问寄存器 `siselect`、`sireg*`、`vsiselect` 和 `vsireg*`；同样，将 `hstateen0` 的位 60 清零可阻止 VS 模式访问 `siselect` 和 `sireg*`（实际为 `vsiselect` 和 `vsireg*`）。具体机制见 Smcsrind/Sscsrind 扩展（<<ext:smcsrind>>）。
+
+本节其余规则仅适用于 CSR 访问未因 `mstateen0`[60] = 0 或 `hstateen0`[60] = 0 而受阻的情况。
+
+当特权模式为 M 模式或 S 模式，且 `siselect` 保存 0x40-0x5F 范围内的值时，以下情况会引发非法指令异常：
+
+* [#norm:Ssccfg_illegal_sireg_cde0]##`menvcfg`.CDE = 0 时尝试访问任何 `sireg*`##；
+* [#norm:Ssccfg_illegal_sireg3_6]##尝试访问 `sireg3` 或 `sireg6`##；
+* [#norm:Ssccfg_illegal_sireg4_5_xlen64]##XLEN = 64 时尝试访问 `sireg4` 或 `sireg5`##；
+* [#norm:Ssccfg_illegal_sireg_not_delegated]##`siselect` = 0x41 时，或 `siselect` 选择的计数器未委派给 S 模式（`mcounteren` 中的相应位 = 0）时，尝试访问 `sireg*`##。
+
+NOTE: __内存映射的 `mtime` 寄存器并非由监管级软件管理的性能监控计数器，因此上文对 `siselect` 值 0x41 作了特殊处理。__
+
+对于 <<norm:Smcdeleg_hpm_state_map_tbl>> 中定义的每种 `siselect` 和 `sireg*` 组合，该表还给出了底层计数器状态所依赖的扩展。[#norm:Ssccfg_missing_extension_illegal]##若底层状态所依赖的任一扩展未实现，则尝试从 M 模式或 S 模式通过 `sireg*` 访问给定状态时，会引发非法指令异常##。
+
+[[norm:Ssccfg_hyp_vs_or_vu_access_vsireg_illegal]]
+若还实现了虚拟机监控器（H）扩展，则按 Smcsrind/Sscsrind 扩展的规定，VS 模式或 VU 模式尝试直接访问 `vsiselect` 或 `vsireg*`，或者 VU 模式尝试访问 `siselect` 或 `sireg*`，均会引发虚拟指令异常。此外，当 `vsiselect` 保存 0x40-0x5F 范围内的值时：
+
+* [#norm:Ssccfg_hyp_m_s_vsireg_illegal]##从 M 模式或 S 模式尝试访问任何 `vsireg*` 会引发非法指令异常。##
+* [#norm:Ssccfg_hyp_vs_access_sireg_conditional]##从 VS 模式尝试访问任何 `sireg*`（实际为 `vsireg*`）时，若 `menvcfg`.CDE = 0，则引发非法指令异常；若 `menvcfg`.CDE = 1，则引发虚拟指令异常。##
+
+[[_supervisor_counter_inhibit_scountinhibit_register]]
+==== 监管计数器禁止（`scountinhibit`）寄存器
+
+
+[#norm:Ssccfg_scountinhibit_exists]##Smcdeleg/Ssccfg 定义了新的 `scountinhibit` 寄存器，该寄存器是 `mcountinhibit` 的带掩码别名##。[#norm:Ssccfg_scountinhibit_delegated_rw]##对于委派给 S 模式的计数器，可通过 `scountinhibit` 访问 `mcountinhibit` 中的相应位##。[#norm:Ssccfg_scountinhibit_nondelegated_ro]##对于未委派给 S 模式的计数器，`scountinhibit` 中的相应位为只读 0##。
+
+[#norm:Ssccfg_illegal_scountinhibit_cde0]##当 `menvcfg`.CDE=0 时，尝试访问 `scountinhibit` 会引发非法指令异常##。[#norm:Ssccfg_illegal_scountinhibit_vs_vu]##启用监管计数器委派时，从 VS 模式或 VU 模式尝试访问 `scountinhibit` 会引发虚拟指令异常##。
+
+[[_virtualizing_scountovf]]
+==== `scountovf` 的虚拟化
+
+[[norm:Ssccfg_virtual_scountovf_vs_vu]]
+对于支持 Smcdeleg/Ssccfg、Sscofpmf 和 H 扩展的实现，当 `menvcfg`.CDE=1 时，从 VS 模式或 VU 模式尝试读取 `scountovf` 会引发虚拟指令异常。
+
+[[_virtualizing_local_counter_overflow_interrupts]]
+==== 本地计数器上溢中断的虚拟化
+
+[[norm:Ssccfg_lcofi_mvip_mvien]]
+对于支持 Smcdeleg、Sscofpmf 和 Smaia 的实现，CSR `mvip` 和 `mvien` 中的本地计数器上溢中断（LCOFI）位（位 13）均已实现且可写。
+
+[[norm:Ssccfg_lcofi_hvip_hvien]]
+对于支持 Smcdeleg/Ssccfg、Sscofpmf、Smaia/Ssaia 和 H 扩展的实现，`hvip` 和 `hvien` 中的 LCOFI 位（位 13）均已实现且可写。
+
+[NOTE]
+====
+__`hvip` 寄存器由虚拟机监控器（H）扩展定义，而 `mvip`、`mvien` 和 `hvien` 寄存器由 Smaia/Ssaia 扩展定义。__
+
+__实现 `hvip`.LCOFI 意味着 `vsie` 和 `vsip` 中的 LCOFI 位（位 13）也已实现。__
+
+__要求支持上述 LCOFI 位，可确保能将虚拟 LCOFI 投递给在 S 模式下运行的 OS 和在 VS 模式下运行的客户机 OS。`mideleg` 和 `hideleg` 中的 LCOFI 位（位 13）是否实现并可写是可选的；这两个位分别允许将所有 LCOFI 委派给 S 模式和 VS 模式。__
+====

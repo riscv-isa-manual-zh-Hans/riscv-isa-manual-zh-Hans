@@ -1,0 +1,24 @@
+[[tci-preface]]
+== 前言
+
+本章介绍 RISC-V 跟踪控制接口。
+其中包含以下已获批准的 RISC-V 跟踪控制模块版本：
+
+[%autowidth,float="center",align="center",cols="^,<",options="header",]
+|===
+|模块 |版本
+|跟踪控制接口 |1.0
+|===
+
+RISC-V 跟踪控制接口规范的主要贡献者如下，按字母顺序排列： +
+
+Bruce Ableidinger (SiFive) => SiFive 初始捐赠、审阅 +
+Robert Chyla (IAR, SiFive, MIPS) => 大部分主题、编辑、发布 +
+Ernie Edgar (SiFive) => SiFive 初始捐赠、审阅 +
+Jay Gamoneda (NXP) => 审阅、ARC 评审后的编辑和更新 +
+Markus Goehrle (Lauterbach) => 审阅、更新 +
+Iain Robertson (UltraSoC, Siemens) => E-Trace 兼容性、过滤一章、审阅 +
+Ved Shanbhogue (Rivos) => 详尽的架构评审委员会意见 +
+Nino Vidovic (Segger) => 审阅
+
+//

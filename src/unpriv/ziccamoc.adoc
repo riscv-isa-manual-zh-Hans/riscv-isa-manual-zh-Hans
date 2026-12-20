@@ -1,0 +1,5 @@
+[[ext:ziccamoc]]
+=== ext:ziccamoc[] 主存比较并交换扩展
+
+[[norm:Ziccamoc_casq_pma]]
+若实现 ext:ziccamoc[] 扩展，则同时具有一致性和可缓存性 PMA 的主存区域应提供 <<sec:amo-pma>> 所定义的 AMOCASQ 级 PMA 支持。

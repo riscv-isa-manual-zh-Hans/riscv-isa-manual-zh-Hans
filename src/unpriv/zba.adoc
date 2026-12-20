@@ -1,0 +1,60 @@
+[[ext:zba]]
+=== ext:zba[] 地址生成扩展
+
+ext:zba[] 指令可用于加速生成基本类型（半字、字、双字）数组的索引地址，支持无符号字宽和 XLEN 宽索引：将移位后的索引与基地址相加。
+
+移位加法指令执行左移 1 位、2 位或 3 位，因为实际代码中常见这些移位，而且在简单加法器的基础上，只需增加极少量硬件即可实现这些指令。这样可避免延长实现中的关键路径。
+
+虽然移位加法指令最多只能左移 3 位，但可使用基础 ISA 中的 insn:slli[] 指令执行类似移位，以索引元素更宽的数组。若需将索引解释为无符号字，可使用本扩展新增的 insn:slli.uw[]。
+
+以下指令构成 ext:zba[] 扩展：
+
+[[norm:Zba_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+|
+|{check}
+|insn:add.uw[rd,rs1,rs2]
+|<<#insns-add_uw>>
+
+|{check}
+|{check}
+|insn:sh1add[rd,rs1,rs2]
+|<<#insns-sh1add>>
+
+|
+|{check}
+|insn:sh1add.uw[rd,rs1,rs2]
+|<<#insns-sh1add_uw>>
+
+|{check}
+|{check}
+|insn:sh2add[rd,rs1,rs2]
+|<<#insns-sh2add>>
+
+|
+|{check}
+|insn:sh2add.uw[rd,rs1,rs2]
+|<<#insns-sh2add_uw>>
+
+|{check}
+|{check}
+|insn:sh3add[rd,rs1,rs2]
+|<<#insns-sh3add>>
+
+|
+|{check}
+|insn:sh3add.uw[rd,rs1,rs2]
+|<<#insns-sh3add_uw>>
+
+|
+|{check}
+|insn:slli.uw[rd,rs1,imm]
+|<<#insns-slli_uw>>
+
+|===

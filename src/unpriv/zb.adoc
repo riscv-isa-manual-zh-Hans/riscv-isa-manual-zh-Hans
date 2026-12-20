@@ -1,0 +1,2866 @@
+[[bits]]
+== 位操作扩展
+
+NOTE: 本章目前正在重构。
+其内容具有规范性，但编排可能显得不连贯。
+
+位操作（bitmanip）扩展集由基础 RISC-V 架构的若干组件扩展组成，旨在综合实现代码体积缩减、性能提升和能耗降低。
+这些指令虽面向通用用途，但某些指令在特定领域比其他领域更有用。
+因此，提供了若干较小的 bitmanip 扩展。这些较小的 ext:zb*[] 扩展分别按共同功能和用例划分。
+面向应用处理器的 extlink:b[] 扩展组合了对通用代码最有用的 ext:zb*[] 扩展。
+
+[#norm:bitmanip_rv32_rv64]##位操作扩展针对 RV32 和 RV64 定义。##
+
+[#norm:bitmanip_w_suffix_semantics]##位操作扩展遵循 RV64 的约定：带 insn:*w[] 后缀的指令（insn:w[] 前无点号）忽略输入的高 32 位，将最低有效 32 位作为有符号值进行运算，并生成 32 位有符号结果，再将其符号扩展至 XLEN。##
+
+[#norm:bitmanip_uw_suffix_semantics]##带 insn:.uw[] 后缀的位操作指令有一个无符号 32 位操作数，该操作数取自指定寄存器的最低有效 32 位。除此之外，这些指令按完整 XLEN 位宽执行操作。##
+
+[#norm:bitmanip_bhw_suffix_semantics]##分别带 insn:.b[]、insn:.h[] 和 insn:.w[] 后缀的位操作指令仅查看输入的最低有效 8 位、16 位和 32 位，并根据具体指令生成经符号扩展或零扩展的 XLEN 位结果。##
+
+位操作指令由以下扩展组成：
+
+* extlink:zba[]：地址生成
+* extlink:zbb[]：基本位操作
+* extlink:zbs[]：单比特操作
+* extlink:b[]：应用处理器位操作
+* extlink:zbc[]：无进位乘法
+* extlink:zbkb[]：密码学位操作
+* extlink:zbkc[]：密码学无进位乘法
+* extlink:zbkx[]：交叉开关置换
+
+include::zba.adoc[]
+include::zbb.adoc[]
+include::zbs.adoc[]
+include::b-st-ext.adoc[]
+include::zbc.adoc[]
+include::zbkb.adoc[]
+include::zbkc.adoc[]
+include::zbkx.adoc[]
+
+[#insns-b,reftext="Instructions (in alphabetical order)"]
+=== 指令（按字母顺序排列）
+
+每条指令的语义均采用类 SAIL 语法表示。
+
+[#insns-add_uw,reftext=Add unsigned word]
+==== insn:add.uw[]
+
+Synopsis::
+Add unsigned word
+
+Mnemonic::
+insn:add.uw[rd,rs1,rs2]
+
+
+Pseudoinstructions::
+insn:zext.w[rd,rs1] {rightarrow} insn:add.uw[rd,rs1,zero]
+
+Encoding::
+[[norm:add-uw_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x3b, attr: ['OP-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x0, attr: ['ADD.UW'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x04, attr: ['ADD.UW'] },
+]}
+....
+
+Description::
+This instruction performs an XLEN-wide addition between _rs2_ and the zero-extended least-significant word of _rs1_.
+
+Operation::
+[[norm:add-uw_op]]
+[source,sail]
+--
+let base = X(rs2);
+let index = EXTZ(X(rs1)[31..0]);
+
+X(rd) = base + index;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|extlink:zba[]
+|0.93
+|已批准
+|===
+
+<<<
+[#insns-andn,reftext="AND with inverted operand"]
+==== insn:andn[]
+
+Synopsis::
+AND with inverted operand
+
+Mnemonic::
+insn:andn[rd,rs1,rs2]
+
+Encoding::
+[[norm:andn_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x7, attr: ['ANDN']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x20, attr: ['ANDN'] },
+]}
+....
+
+Description::
+This instruction performs the bitwise logical AND operation between _rs1_ and the bitwise inversion of _rs2_.
+
+Operation::
+[[norm:andn_op]]
+[source,sail]
+--
+X(rd) = X(rs1) & ~X(rs2);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-bclr,reftext="Single-Bit Clear (Register)"]
+==== insn:bclr[]
+
+Synopsis::
+Single-Bit Clear (Register)
+
+Mnemonic::
+insn:bclr[rd,rs1,rs2]
+
+Encoding::
+[[norm:bclr_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['BCLR'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x24, attr: ['BCLR/BEXT'] },
+]}
+....
+
+Description::
+This instruction returns _rs1_ with a single bit cleared at the index specified in _rs2_.
+The index is read from the lower log2(XLEN) bits of _rs2_.
+
+Operation::
+[[norm:bclr_op]]
+[source,sail]
+--
+let index = X(rs2) & (XLEN - 1);
+X(rd) = X(rs1) & ~(1 << index)
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbs (extlink:zbs[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-bclri,reftext="Single-Bit Clear (Immediate)"]
+==== insn:bclri[]
+
+Synopsis::
+Single-Bit Clear (Immediate)
+
+Mnemonic::
+insn:bclri[rd,rs1,shamt]
+
+Encoding (RV32)::
+[[norm:bclri_rv32_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['BCLRI'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'shamt' },
+    { bits:  7, name: 0x24, attr: ['BCLRI'] },
+]}
+....
+
+编码（RV64）::
+[[norm:bclri_rv64_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['BCLRI'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  6, name: 'shamt' },
+    { bits:  6, name: 0x12, attr: ['BCLRI'] },
+]}
+....
+
+Description::
+This instruction returns _rs1_ with a single bit cleared at the index specified in _shamt_.
+The index is read from the lower log2(XLEN) bits of _shamt_.
+[#norm:bclri_shamt_rsv_rv32]#For RV32, the encodings corresponding to _shamt[5]_=1 are reserved.#
+
+Operation::
+[[norm:bclri_op]]
+[source,sail]
+--
+let index = shamt & (XLEN - 1);
+X(rd) = X(rs1) & ~(1 << index)
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbs (extlink:zbs[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-bext,reftext="Single-Bit Extract (Register)"]
+==== insn:bext[]
+
+Synopsis::
+Single-Bit Extract (Register)
+// Should we describe this as a Set-if-bit-is-set?
+
+Mnemonic::
+insn:bext[rd,rs1,rs2]
+
+Encoding::
+[[norm:bext_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['BEXT'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x24, attr: ['BCLR/BEXT'] },
+]}
+....
+
+Description::
+This instruction returns a single bit extracted from _rs1_ at the index specified in _rs2_.
+The index is read from the lower log2(XLEN) bits of _rs2_.
+
+Operation::
+[[norm:bext_op]]
+[source,sail]
+--
+let index = X(rs2) & (XLEN - 1);
+X(rd) = (X(rs1) >> index) & 1;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbs (extlink:zbs[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-bexti,reftext="Single-Bit Extract (Immediate)"]
+==== insn:bexti[]
+
+Synopsis::
+Single-Bit Extract (Immediate)
+
+Mnemonic::
+insn:bexti[rd,rs1,shamt]
+
+Encoding (RV32)::
+[[norm:bexti_rv32_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['BEXTI'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'shamt' },
+    { bits:  7, name: 0x24, attr: ['BEXTI/BCLRI'] },
+]}
+....
+
+编码（RV64）::
+[[norm:bexti_rv64_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['BEXTI'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  6, name: 'shamt' },
+    { bits:  6, name: 0x12, attr: ['BEXTI/BCLRI'] },
+]}
+....
+
+Description::
+This instruction returns a single bit extracted from _rs1_ at the index specified in _shamt_.
+The index is read from the lower log2(XLEN) bits of _shamt_.
+[#norm:bexti_shamt_rsv_rv32]#For RV32, the encodings corresponding to _shamt[5]_=1 are reserved.#
+
+Operation::
+[[norm:bexti_op]]
+[source,sail]
+--
+let index = shamt & (XLEN - 1);
+X(rd) = (X(rs1) >> index) & 1;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbs (extlink:zbs[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-binv,reftext="Single-Bit Invert (Register)"]
+==== insn:binv[]
+
+Synopsis::
+Single-Bit Invert (Register)
+
+Mnemonic::
+insn:binv[rd,rs1,rs2]
+
+Encoding::
+[[norm:binv_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['BINV'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x34, attr: ['BINV'] },
+]}
+....
+
+Description::
+This instruction returns _rs1_ with a single bit inverted at the index specified in _rs2_.
+The index is read from the lower log2(XLEN) bits of _rs2_.
+
+Operation::
+[[norm:binv_op]]
+[source,sail]
+--
+let index = X(rs2) & (XLEN - 1);
+X(rd) = X(rs1) ^ (1 << index)
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbs (extlink:zbs[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-binvi,reftext="Single-Bit Invert (Immediate)"]
+==== insn:binvi[]
+
+Synopsis::
+Single-Bit Invert (Immediate)
+
+Mnemonic::
+insn:binvi[rd,rs1,shamt]
+
+Encoding (RV32)::
+[[norm:binvi_rv32_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['BINV'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'shamt' },
+    { bits:  7, name: 0x34, attr: ['BINVI'] },
+]}
+....
+
+编码（RV64）::
+[[norm:binvi_rv64_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['BINV'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  6, name: 'shamt' },
+    { bits:  6, name: 0x1a, attr: ['BINVI'] },
+]}
+....
+
+Description::
+This instruction returns _rs1_ with a single bit inverted at the index specified in _shamt_.
+The index is read from the lower log2(XLEN) bits of _shamt_.
+[#norm:binvi_shamt_rsv_rv32]#For RV32, the encodings corresponding to _shamt[5]_=1 are reserved.#
+
+Operation::
+[[norm:binvi_op]]
+[source,sail]
+--
+let index = shamt & (XLEN - 1);
+X(rd) = X(rs1) ^ (1 << index)
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbs (extlink:zbs[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-bset,reftext="Single-Bit Set (Register)"]
+==== insn:bset[]
+
+Synopsis::
+Single-Bit Set (Register)
+
+Mnemonic::
+insn:bset[rd,rs1,rs2]
+
+Encoding::
+[[norm:bset_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['BSET'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x14, attr: ['BSET'] },
+]}
+....
+
+Description::
+This instruction returns _rs1_ with a single bit set at the index specified in _rs2_.
+The index is read from the lower log2(XLEN) bits of _rs2_.
+
+Operation::
+[[norm:bset_op]]
+[source,sail]
+--
+let index = X(rs2) & (XLEN - 1);
+X(rd) = X(rs1) | (1 << index)
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbs (extlink:zbs[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-bseti,reftext="Single-Bit Set (Immediate)"]
+==== insn:bseti[]
+
+Synopsis::
+Single-Bit Set (Immediate)
+
+Mnemonic::
+insn:bseti[rd,rs1,shamt]
+
+Encoding (RV32)::
+[[norm:bseti_rv32_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['BSETI'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'shamt' },
+    { bits:  7, name: 0x14, attr: ['BSETI'] },
+]}
+....
+
+编码（RV64）::
+[[norm:bseti_rv64_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['BSETI'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  6, name: 'shamt' },
+    { bits:  6, name: 0x0a, attr: ['BSETI'] },
+]}
+....
+
+Description::
+This instruction returns _rs1_ with a single bit set at the index specified in _shamt_.
+The index is read from the lower log2(XLEN) bits of _shamt_.
+[#norm:bseti_shamt_rsv_rv32]#For RV32, the encodings corresponding to _shamt[5]_=1 are reserved.#
+
+Operation::
+[[norm:bseti_op]]
+[source,sail]
+--
+let index = shamt & (XLEN - 1);
+X(rd) = X(rs1) | (1 << index)
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbs (extlink:zbs[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-clmul,reftext="Carry-less multiply (low-part)"]
+==== insn:clmul[]
+
+Synopsis::
+Carry-less multiply (low-part)
+
+Mnemonic::
+insn:clmul[rd,rs1,rs2]
+
+Encoding::
+[[norm:clmul_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['CLMUL'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x5, attr: ['MINMAX/CLMUL'] },
+]}
+....
+
+Description::
+insn:clmul[] produces the lower half of the 2·XLEN carry-less product.
+
+Operation::
+[[norm:clmul_op]]
+[source,sail]
+--
+let rs1_val = X(rs1);
+let rs2_val = X(rs2);
+let output : xlenbits = 0;
+
+foreach (i from 0 to (xlen - 1) by 1) {
+   output = if   ((rs2_val >> i) & 1)
+            then output ^ (rs1_val << i);
+            else output;
+}
+
+X[rd] = output
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbc (extlink:zbc[])
+|v1.0
+|已批准
+
+|Zbkc (extlink:zbkc[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-clmulh,reftext="Carry-less multiply (high-part)"]
+==== insn:clmulh[]
+
+Synopsis::
+Carry-less multiply (high-part)
+
+Mnemonic::
+insn:clmulh[rd,rs1,rs2]
+
+Encoding::
+[[norm:clmulh_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x3, attr: ['CLMULH'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x5, attr: ['MINMAX/CLMUL'] },
+]}
+....
+
+Description::
+insn:clmulh[] produces the upper half of the 2·XLEN carry-less product.
+
+Operation::
+[[norm:clmulh_op]]
+[source,sail]
+--
+let rs1_val = X(rs1);
+let rs2_val = X(rs2);
+let output : xlenbits = 0;
+
+foreach (i from 1 to (xlen - 1) by 1) {
+   output = if   ((rs2_val >> i) & 1)
+            then output ^ (rs1_val >> (xlen - i));
+            else output;
+}
+
+X[rd] = output
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbc (extlink:zbc[])
+|v1.0
+|已批准
+
+|Zbkc (extlink:zbkc[])
+|v1.0
+|已批准
+|===
+
+
+<<<
+[#insns-clmulr,reftext="Carry-less multiply (reversed)"]
+==== insn:clmulr[]
+
+Synopsis::
+Carry-less multiply (reversed)
+
+Mnemonic::
+insn:clmulr[rd,rs1,rs2]
+
+Encoding::
+[[norm:clmulr_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x2, attr: ['CLMULR'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x5, attr: ['MINMAX/CLMUL'] },
+]}
+....
+
+Description::
+insn:clmulr[] produces bits 2·XLEN−2:XLEN-1 of the 2·XLEN carry-less
+product.
+
+Operation::
+[[norm:clmulr_op]]
+[source,sail]
+--
+let rs1_val = X(rs1);
+let rs2_val = X(rs2);
+let output : xlenbits = 0;
+
+foreach (i from 0 to (xlen - 1) by 1) {
+   output = if   ((rs2_val >> i) & 1)
+            then output ^ (rs1_val >> (xlen - i - 1));
+            else output;
+}
+
+X[rd] = output
+--
+
+.注
+[NOTE, caption="A" ]
+===============================================================
+insn:clmulr[] 指令用于加速 CRC 计算。
+该指令助记符中的 insn:r[] 表示 __reversed__（反转），因为该指令等价于先将输入按位反转，再执行 insn:clmul[]，最后将输出按位反转。
+===============================================================
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbc (extlink:zbc[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-clz,reftext="Count leading zero bits"]
+==== insn:clz[]
+
+Synopsis::
+Count leading zero bits
+
+Mnemonic::
+insn:clz[rd,rs]
+
+Encoding::
+[[norm:clz_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['CLZ']  },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 0x0, attr: ['CLZ'] },
+    { bits:  7, name: 0x30, attr: ['CLZ']  },
+]}
+....
+
+Description::
+This instruction counts the number of 0's before the first 1, starting at the most-significant bit (i.e., XLEN-1) and progressing to bit 0. Accordingly, if the input is 0, the output is XLEN, and if the most-significant bit of the input is a 1, the output is 0.
+
+Operation::
+[[norm:clz_op]]
+[source,sail]
+--
+val HighestSetBit : forall ('N : Int), 'N >= 0. bits('N) -> int
+
+function HighestSetBit x = {
+  foreach (i from (xlen - 1) to 0 by 1 in dec)
+    if [x[i]] == 0b1 then return(i) else ();
+  return -1;
+}
+
+let rs = X(rs);
+X[rd] = (xlen - 1) - HighestSetBit(rs);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-clzw,reftext="Count leading zero bits in word"]
+==== insn:clzw[]
+
+Synopsis::
+Count leading zero bits in word
+
+Mnemonic::
+insn:clzw[rd,rs]
+
+Encoding::
+[[norm:clzw_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x1b, attr: ['OP-IMM-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['CLZW'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 0x0, attr: ['CLZW'] },
+    { bits:  7, name: 0x30, attr: ['CLZW'] },
+]}
+....
+
+Description::
+This instruction counts the number of 0's before the first 1 starting at bit 31 and progressing to bit 0.
+Accordingly, if the least-significant word is 0, the output is 32, and if the most-significant bit of the word (i.e., bit 31) is a 1, the output is 0.
+
+Operation::
+[[norm:clzw_op]]
+[source,sail]
+--
+val HighestSetBit32 : forall ('N : Int), 'N >= 0. bits('N) -> int
+
+function HighestSetBit32 x = {
+  foreach (i from 31 to 0 by 1 in dec)
+    if [x[i]] == 0b1 then return(i) else ();
+  return -1;
+}
+
+let rs = X(rs);
+X[rd] = 31 - HighestSetBit32(rs);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-cpop,reftext="Count set bits"]
+==== insn:cpop[]
+
+Synopsis::
+Count set bits
+
+Mnemonic::
+insn:cpop[rd,rs]
+
+Encoding::
+[[norm:cpop_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['CPOP'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 0x2, attr: ['CPOP'] },
+    { bits:  7, name: 0x30, attr: ['CPOP'] },
+]}
+....
+Description::
+This instructions counts the number of 1's (i.e., set bits) in the source register.
+
+Operation::
+[[norm:cpop_op]]
+[source,sail]
+--
+let bitcount = 0;
+let rs = X(rs);
+
+foreach (i from 0 to (xlen - 1) in inc)
+    if rs[i] == 0b1 then bitcount = bitcount + 1 else ();
+
+X[rd] = bitcount
+--
+
+.软件提示
+[NOTE, caption="SH" ]
+===============================================================
+此操作称为置位计数（population count）、popcount、横向求和（sideways sum）、位求和或汉明重量。
+
+GCC 内置函数 `+__builtin_popcount (unsigned int x)+` 在 RV32 上由 insn:cpop[] 实现，在 RV64 上由 insn:cpopw[] 实现。
+面向 LP64 的 GCC 内置函数 `+__builtin_popcountl (unsigned long x)+` 在 RV64 上由 insn:cpop[] 实现。
+===============================================================
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-cpopw,reftext="Count set bits in word"]
+==== insn:cpopw[]
+
+Synopsis::
+Count set bits in word
+
+Mnemonic::
+insn:cpopw[rd,rs]
+
+Encoding::
+[[norm:cpopw_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x1b, attr: ['OP-IMM-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['CPOPW'] },
+    { bits:  5, name: 'rs' },
+    { bits:  5, name: 0x2, attr: ['CPOPW'] },
+    { bits:  7, name: 0x30, attr: ['CPOPW'] },
+]}
+....
+Description::
+This instructions counts the number of 1's (i.e., set bits) in the least-significant word of the source register.
+
+Operation::
+[[norm:cpopw_op]]
+[source,sail]
+--
+let bitcount = 0;
+let val = X(rs);
+
+foreach (i from 0 to 31 in inc)
+    if val[i] == 0b1 then bitcount = bitcount + 1 else ();
+
+X[rd] = bitcount
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-ctz,reftext="Count trailing zero bits"]
+==== insn:ctz[]
+
+Synopsis::
+Count trailing zeros
+
+Mnemonic::
+insn:ctz[rd,rs]
+
+Encoding::
+[[norm:ctz_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['CTZ/CTZW'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 0x1, attr: ['CTZ/CTZW'] },
+    { bits:  7, name: 0x30, attr: ['CTZ/CTZW'] },
+]}
+....
+
+Description::
+This instruction counts the number of 0's before the first 1, starting at the least-significant bit (i.e., 0) and progressing to the most-significant bit (i.e., XLEN-1).
+Accordingly, if the input is 0, the output is XLEN, and if the least-significant bit of the input is a 1, the output is 0.
+
+Operation::
+[[norm:ctz_op]]
+[source,sail]
+--
+val LowestSetBit : forall ('N : Int), 'N >= 0. bits('N) -> int
+
+function LowestSetBit x = {
+  foreach (i from 0 to (xlen - 1) by 1 in inc)
+    if [x[i]] == 0b1 then return(i) else ();
+  return xlen;
+}
+
+let rs = X(rs);
+X[rd] = LowestSetBit(rs);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-ctzw,reftext="Count trailing zero bits in word"]
+==== insn:ctzw[]
+
+Synopsis::
+Count trailing zero bits in word
+
+Mnemonic::
+insn:ctzw[rd,rs]
+
+Encoding::
+[[norm:ctzw_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x1b, attr: ['OP-IMM-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['CTZ/CTZW'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 0x1, attr: ['CTZ/CTZW'] },
+    { bits:  7, name: 0x30, attr: ['CTZ/CTZW'] },
+]}
+....
+
+Description::
+This instruction counts the number of 0's before the first 1, starting at the least-significant bit (i.e., 0) and progressing to the most-significant bit of the least-significant word (i.e., 31). Accordingly, if the least-significant word is 0, the output is 32, and if the least-significant bit of the input is a 1, the output is 0.
+
+Operation::
+[[norm:ctzw_op]]
+[source,sail]
+--
+val LowestSetBit32 : forall ('N : Int), 'N >= 0. bits('N) -> int
+
+function LowestSetBit32 x = {
+  foreach (i from 0 to 31 by 1 in inc)
+    if [x[i]] == 0b1 then return(i) else ();
+  return 32;
+}
+
+let rs = X(rs);
+X[rd] = LowestSetBit32(rs);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-max,reftext="Maximum"]
+==== insn:max[]
+
+Synopsis::
+Maximum
+
+Mnemonic::
+insn:max[rd,rs1,rs2]
+
+Encoding::
+[[norm:max_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x6, attr: ['MAX']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x05, attr: ['MINMAX/CLMUL'] },
+]}
+....
+
+Description::
+This instruction returns the larger of two signed integers.
+
+Operation::
+[[norm:max_op]]
+[source,sail]
+--
+let rs1_val = X(rs1);
+let rs2_val = X(rs2);
+
+let result = if   rs1_val <_s rs2_val
+             then rs2_val
+             else rs1_val;
+
+X(rd) = result;
+--
+
+.软件提示
+[NOTE, caption="SW"]
+===============================================================
+可使用以下指令序列计算有符号整数的绝对值：先执行 insn:neg[rD,rS]，再执行 insn:max[rD,rS,rD]。
+使用此常用序列时，建议在调度时不在两条指令之间插入其他指令，以便采用相应优化的实现能够将其融合。
+===============================================================
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-maxu,reftext="Unsigned maximum"]
+==== insn:maxu[]
+
+Synopsis::
+Unsigned maximum
+
+Mnemonic::
+insn:maxu[rd,rs1,rs2]
+
+Encoding::
+[[norm:maxu_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x7, attr: ['MAXU']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x05, attr: ['MINMAX/CLMUL'] },
+]}
+....
+
+Description::
+This instruction returns the larger of two unsigned integers.
+
+Operation::
+[[norm:maxu_op]]
+[source,sail]
+--
+let rs1_val = X(rs1);
+let rs2_val = X(rs2);
+
+let result = if   rs1_val <_u rs2_val
+             then rs2_val
+             else rs1_val;
+
+X(rd) = result;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-min,reftext="Minimum"]
+==== insn:min[]
+
+Synopsis::
+Minimum
+
+Mnemonic::
+insn:min[rd,rs1,rs2]
+
+Encoding::
+[[norm:min_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x4, attr: ['MIN']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x05, attr: ['MINMAX/CLMUL'] },
+]}
+....
+
+Description::
+This instruction returns the smaller of two signed integers.
+
+Operation::
+[[norm:min_op]]
+[source,sail]
+--
+let rs1_val = X(rs1);
+let rs2_val = X(rs2);
+
+let result = if   rs1_val <_s rs2_val
+             then rs1_val
+             else rs2_val;
+
+X(rd) = result;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-minu,reftext="Unsigned minimum"]
+==== insn:minu[]
+
+Synopsis::
+Unsigned minimum
+
+Mnemonic::
+insn:minu[rd,rs1,rs2]
+
+Encoding::
+[[norm:minu_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['MINU']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x05, attr: ['MINMAX/CLMUL'] },
+]}
+....
+
+Description::
+This instruction returns the smaller of two unsigned integers.
+
+Operation::
+[[norm:minu_op]]
+[source,sail]
+--
+let rs1_val = X(rs1);
+let rs2_val = X(rs2);
+
+let result = if   rs1_val <_u rs2_val
+             then rs1_val
+             else rs2_val;
+
+X(rd) = result;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-orc_b,reftext="Bitwise OR-Combine, byte granule"]
+==== insn:orc.b[]
+
+Synopsis::
+Bitwise OR-Combine, byte granule
+
+Mnemonic::
+insn:orc.b[rd,rs]
+
+Encoding::
+[[norm:orc-b_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5 },
+    { bits:  5, name: 'rs' },
+    { bits: 12, name: 0x287 }
+]}
+....
+
+Description::
+Combines the bits within each byte using bitwise logical OR.
+This sets the bits of each byte in the result _rd_ to all zeros if no bit within the respective byte of _rs_ is set, or to all ones if any bit within the respective byte of _rs_ is set.
+
+Operation::
+[[norm:orc-b_op]]
+[source,sail]
+--
+let input = X(rs);
+let output : xlenbits = 0;
+
+foreach (i from 0 to (xlen - 8) by 8) {
+   output[(i + 7)..i] = if   input[(i + 7)..i] == 0
+                        then 0b00000000
+                        else 0b11111111;
+}
+
+X[rd] = output;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-orn,reftext="OR with inverted operand"]
+==== insn:orn[]
+
+Synopsis::
+OR with inverted operand
+
+Mnemonic::
+insn:orn[rd,rs1,rs2]
+
+Encoding::
+[[norm:orn_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x6, attr: ['ORN']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x20, attr: ['ORN'] },
+]}
+....
+
+Description::
+This instruction performs the bitwise logical OR operation between _rs1_ and the bitwise inversion of _rs2_.
+
+Operation::
+[[norm:orn_op]]
+[source,sail]
+--
+X(rd) = X(rs1) | ~X(rs2);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-pack,reftext="Pack low halves of registers"]
+==== insn:pack[]
+
+Synopsis::
+Pack the low halves of _rs1_ and _rs2_ into _rd_.
+
+Mnemonic::
+insn:pack[rd,rs1,rs2]
+
+Encoding::
+[[norm:pack_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    {bits:  7, name: 0x33, attr: ['OP'] },
+    {bits: 5, name: 'rd'},
+    {bits: 3, name: 0x4, attr:['PACK']},
+    {bits: 5, name: 'rs1'},
+    {bits: 5, name: 'rs2'},
+    {bits: 7, name: 0x4, attr:['PACK']},
+]}
+....
+
+Description::
+The pack instruction packs the XLEN/2-bit lower halves of _rs1_ and _rs2_ into
+_rd_, with _rs1_ in the lower half and _rs2_ in the upper half.
+
+Operation::
+[[norm:pack_op]]
+[source,sail]
+--
+let lo_half : bits(xlen/2) = X(rs1)[xlen/2-1..0];
+let hi_half : bits(xlen/2) = X(rs2)[xlen/2-1..0];
+X(rd) = EXTZ(hi_half @ lo_half);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+NOTE: 对于 RV32，__rs2__=`x0` 的 insn:pack[] 指令即为 insn:zext.h[] 指令。
+因此，对于 RV32，任何包含 insn:pack[] 指令的扩展也包含 insn:zext.h[] 指令。
+
+<<<
+[#insns-packh,reftext="Pack low bytes of registers"]
+==== insn:packh[]
+
+Synopsis::
+Pack the low bytes of _rs1_ and _rs2_ into _rd_.
+
+Mnemonic::
+insn:packh[rd,rs1,rs2]
+
+Encoding::
+[[norm:packh_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    {bits:  7, name: 0x33, attr: ['OP'] },
+    {bits: 5, name: 'rd'},
+    {bits: 3, name: 0x7, attr: ['PACKH']},
+    {bits: 5, name: 'rs1'},
+    {bits: 5, name: 'rs2'},
+    {bits: 7, name: 0x4, attr: ['PACKH']},
+]}
+....
+
+Description::
+The packh instruction packs the least-significant bytes of
+_rs1_ and _rs2_ into the 16 least-significant bits of _rd_,
+zero extending the rest of _rd_.
+
+Operation::
+[[norm:packh_op]]
+[source,sail]
+--
+let lo_half : bits(8) = X(rs1)[7..0];
+let hi_half : bits(8) = X(rs2)[7..0];
+X(rd) = EXTZ(hi_half @ lo_half);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-packw,reftext="Pack low 16-bits of registers (RV64)"]
+==== insn:packw[]
+
+Synopsis::
+Pack the low 16-bits of _rs1_ and _rs2_ into _rd_ on RV64.
+
+Mnemonic::
+insn:packw[rd,rs1,rs2]
+
+Encoding::
+[[norm:packw_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x3b, attr: ['OP-32']},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x4},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 7, name: 0x4},
+]}
+....
+
+Description::
+This instruction packs the low 16 bits of
+_rs1_ and _rs2_ into the 32 least-significant bits of _rd_,
+sign extending the 32-bit result to the rest of _rd_.
+This instruction only exists on RV64 based systems.
+
+Operation::
+[[norm:packw_op]]
+[source,sail]
+--
+let lo_half : bits(16) = X(rs1)[15..0];
+let hi_half : bits(16) = X(rs2)[15..0];
+X(rd) = EXTS(hi_half @ lo_half);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+NOTE: 对于 RV64，__rs2__=`x0` 的 insn:packw[] 指令即为 insn:zext.h[] 指令。
+因此，对于 RV64，任何包含 insn:packw[] 指令的扩展也包含 insn:zext.h[] 指令。
+
+<<<
+[#insns-rev8,reftext="Byte-reverse register"]
+==== insn:rev8[]
+
+Synopsis::
+Byte-reverse register
+
+Mnemonic::
+insn:rev8[rd,rs]
+
+Encoding (RV32)::
+[[norm:rev8_rv32_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5 },
+    { bits:  5, name: 'rs' },
+    { bits: 12, name: 0x698 }
+]}
+....
+
+编码（RV64）::
+[[norm:rev8_rv64_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5 },
+    { bits:  5, name: 'rs' },
+    { bits: 12, name: 0x6b8 }
+]}
+....
+
+Description::
+This instruction reverses the order of the bytes in _rs_.
+
+Operation::
+[[norm:rev8_op]]
+[source,sail]
+--
+let input = X(rs);
+let output : xlenbits = 0;
+let j = xlen - 1;
+
+foreach (i from 0 to (xlen - 8) by 8) {
+   output[i..(i + 7)] = input[(j - 7)..j];
+   j = j - 8;
+}
+
+X[rd] = output
+--
+
+.注
+[NOTE, caption="A" ]
+===============================================================
+insn:rev8[] 助记符在 RV32 和 RV64 中对应不同的指令编码。
+===============================================================
+
+.软件提示
+[NOTE, caption="SH" ]
+===============================================================
+字节反转操作仅适用于完整的寄存器宽度。模拟字宽和半字宽的字节反转时，先执行 insn:rev8[rd,rs]，再执行 insn:srai[rd,rd,K]，其中 K 分别为 XLEN-32 和 XLEN-16。
+===============================================================
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|v1.0
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-brev8,reftext="Reverse bits in bytes"]
+==== insn:brev8[]
+
+Synopsis::
+Reverse the bits in each byte of a source register.
+
+Mnemonic::
+insn:brev8[rd,rs]
+
+Encoding::
+[[norm:brev8_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5 },
+    { bits:  5, name: 'rs' },
+    { bits: 12, name: 0x687 }
+]}
+....
+
+Description::
+This instruction reverses the order of the bits in every byte of a register.
+
+Operation::
+[[norm:brev8_op]]
+[source,sail]
+--
+result : xlenbits = EXTZ(0b0);
+foreach (i from 0 to (xlen - 8) by 8) {
+    result[i+7..i] = reverse_bits_in_byte(X(rs1)[i+7..i]);
+};
+X(rd) = result;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-rol,reftext="Rotate left (Register)"]
+==== insn:rol[]
+
+Synopsis::
+Rotate Left (Register)
+
+Mnemonic::
+insn:rol[rd,rs1,rs2]
+
+Encoding::
+[[norm:rol_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['ROL']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x30, attr: ['ROL'] },
+]}
+....
+
+Description::
+This instruction performs a rotate left of _rs1_ by the amount in least-significant log2(XLEN) bits of _rs2_.
+
+Operation::
+[[norm:rol_op]]
+[source,sail]
+--
+let shamt = if   xlen == 32
+            then X(rs2)[4..0]
+            else X(rs2)[5..0];
+let result = (X(rs1) << shamt) | (X(rs1) >> (xlen - shamt));
+
+X(rd) = result;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|0.93
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-rolw,reftext="Rotate Left Word (Register)"]
+==== insn:rolw[]
+
+Synopsis::
+Rotate Left Word (Register)
+
+Mnemonic::
+insn:rolw[rd,rs1,rs2]
+
+Encoding::
+[[norm:rolw_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x3b, attr: ['OP-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['ROLW']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x30, attr: ['ROLW'] },
+]}
+....
+
+Description::
+This instruction performs a rotate left on the least-significant word of  _rs1_ by the amount in least-significant 5 bits of _rs2_.
+The resulting word value is sign-extended by copying bit 31 to all of the more-significant bits.
+
+Operation::
+[[norm:rolw_op]]
+[source,sail]
+--
+let rs1 = EXTZ(X(rs1)[31..0])
+let shamt = X(rs2)[4..0];
+let result = (rs1 << shamt) | (rs1 >> (32 - shamt));
+X(rd) = EXTS(result[31..0]);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|0.93
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-ror,reftext="Rotate right (Register)"]
+==== insn:ror[]
+
+Synopsis::
+Rotate Right
+
+Mnemonic::
+insn:ror[rd,rs1,rs2]
+
+Encoding::
+[[norm:ror_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['ROR']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x30, attr: ['ROR'] },
+]}
+....
+
+Description::
+This instruction performs a rotate right of _rs1_ by the amount in least-significant log2(XLEN) bits of _rs2_.
+
+Operation::
+[[norm:ror_op]]
+[source,sail]
+--
+let shamt = if   xlen == 32
+            then X(rs2)[4..0]
+            else X(rs2)[5..0];
+let result = (X(rs1) >> shamt) | (X(rs1) << (xlen - shamt));
+
+X(rd) = result;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|0.93
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-rori,reftext="Rotate right (Immediate)"]
+==== insn:rori[]
+
+Synopsis::
+Rotate Right (Immediate)
+
+Mnemonic::
+insn:rori[rd,rs1,shamt]
+
+Encoding (RV32)::
+[[norm:rori_rv32_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['RORI']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'shamt' },
+    { bits:  7, name: 0x30, attr: ['RORI'] },
+]}
+....
+
+编码（RV64）::
+[[norm:rori_rv64_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['RORI']},
+    { bits:  5, name: 'rs1' },
+    { bits:  6, name: 'shamt' },
+    { bits:  6, name: 0x18, attr: ['RORI'] },
+]}
+....
+
+Description::
+This instruction performs a rotate right of _rs1_ by the amount in the least-significant log2(XLEN) bits of _shamt_.
+For RV32, the encodings corresponding to _shamt[5]_=1 are reserved.
+
+Operation::
+[[norm:rori_op]]
+[source,sail]
+--
+let shamt = if   xlen == 32
+            then shamt[4..0]
+            else shamt[5..0];
+let result = (X(rs1) >> shamt) | (X(rs1) << (xlen - shamt));
+
+X(rd) = result;
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|0.93
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-roriw,reftext="Rotate right Word (Immediate)"]
+==== insn:roriw[]
+
+Synopsis::
+Rotate Right Word by Immediate
+
+Mnemonic::
+insn:roriw[rd,rs1,shamt]
+
+Encoding::
+[[norm:roriw_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x1b, attr: ['OP-IMM-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['RORIW']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'shamt' },
+    { bits:  7, name: 0x30, attr: ['RORIW'] },
+]}
+....
+
+Description::
+This instruction performs a rotate right on the least-significant word
+of _rs1_ by the amount in the 5-bit _shamt_ field.
+The resulting word value is sign-extended by copying bit 31 to all of
+the more-significant bits.
+
+
+Operation::
+[[norm:roriw_op]]
+[source,sail]
+--
+let rs1_data = EXTZ(X(rs1)[31..0]);
+let result = (rs1_data >> shamt) | (rs1_data << (32 - shamt));
+X(rd) = EXTS(result[31..0]);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|0.93
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-rorw,reftext="Rotate right Word (Register)"]
+==== insn:rorw[]
+
+Synopsis::
+Rotate Right Word (Register)
+
+Mnemonic::
+insn:rorw[rd,rs1,rs2]
+
+Encoding::
+[[norm:rorw_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x3b, attr: ['OP-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['RORW']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x30, attr: ['RORW'] },
+]}
+....
+
+Description::
+This instruction performs a rotate right on the least-significant word of  _rs1_ by the amount in least-significant 5 bits of _rs2_.
+The resultant word is sign-extended by copying bit 31 to all of the more-significant bits.
+
+Operation::
+[[norm:rorw_op]]
+[source,sail]
+--
+let rs1 = EXTZ(X(rs1)[31..0])
+let shamt = X(rs2)[4..0];
+let result = (rs1 >> shamt) | (rs1 << (32 - shamt));
+X(rd) = EXTS(result[31..0]);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|0.93
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-sext_b,reftext="Sign-extend byte"]
+==== insn:sext.b[]
+
+Synopsis::
+Sign-extend byte
+
+Mnemonic::
+insn:sext.b[rd,rs]
+
+Encoding::
+[[norm:sext-b_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['SEXT.B/SEXT.H'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 0x04, attr: ['SEXT.B'] },
+    { bits:  7, name: 0x30 },
+]}
+....
+
+Description::
+This instruction sign-extends the least-significant byte in the source to XLEN by copying the most-significant bit in the byte (i.e., bit 7) to all of the more-significant bits.
+
+Operation::
+[[norm:sext-b_op]]
+[source,sail]
+--
+X(rd) = EXTS(X(rs)[7..0]);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|0.93
+|已批准
+|===
+
+<<<
+[#insns-sext_h,reftext="Sign-extend halfword"]
+==== insn:sext.h[]
+
+Synopsis::
+Sign-extend halfword
+
+Mnemonic::
+insn:sext.h[rd,rs]
+
+Encoding::
+[[norm:sext-h_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x13, attr: ['OP-IMM'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['SEXT.B/SEXT.H'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 0x05, attr: ['SEXT.H'] },
+    { bits:  7, name: 0x30 },
+]}
+....
+
+Description::
+This instruction sign-extends the least-significant halfword in _rs_ to XLEN by copying the most-significant bit in the halfword (i.e., bit 15) to all of the more-significant bits.
+
+Operation::
+[[norm:sext-h_op]]
+[source,sail]
+--
+X(rd) = EXTS(X(rs)[15..0]);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|0.93
+|已批准
+|===
+
+
+<<<
+[#insns-sh1add,reftext=Shift left by 1 and add]
+==== insn:sh1add[]
+
+Synopsis::
+Shift left by 1 and add
+
+Mnemonic::
+insn:sh1add[rd,rs1,rs2]
+
+Encoding::
+[[norm:sh1add_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x2, attr: ['SH1ADD'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x10, attr: ['SH1ADD'] },
+]}
+....
+
+Description::
+This instruction shifts _rs1_ to the left by 1 bit and adds it to _rs2_.
+
+Operation::
+[[norm:sh1add_op]]
+[source,sail]
+--
+X(rd) = X(rs2) + (X(rs1) << 1);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zba (extlink:zba[])
+|0.93
+|已批准
+|===
+
+// We have decided that this and all other instructions will not have reserved encodings for "useless encodings"
+// We could follow suit of the base ISA and create HINTs if there is some recognized value for doing so
+
+<<<
+[#insns-sh1add_uw,reftext=Shift unsigned word left by 1 and add]
+==== insn:sh1add.uw[]
+
+Synopsis::
+Shift unsigned word left by 1 and add
+
+Mnemonic::
+insn:sh1add.uw[rd,rs1,rs2]
+
+Encoding::
+[[norm:sh1add-uw_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x3b, attr: ['OP-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x2, attr: ['SH1ADD.UW'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x10, attr: ['SH1ADD.UW']  },
+]}
+....
+
+Description::
+This instruction performs an XLEN-wide addition of two addends.
+The first addend is _rs2_. The second addend is the unsigned value formed by extracting the least-significant word of _rs1_ and shifting it left by 1 place.
+
+Operation::
+[[norm:sh1add-uw_op]]
+[source,sail]
+--
+let base = X(rs2);
+let index = EXTZ(X(rs1)[31..0]);
+
+X(rd) = base + (index << 1);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zba (extlink:zba[])
+|0.93
+|已批准
+|===
+
+<<<
+[#insns-sh2add,reftext=Shift left by 2 and add]
+==== insn:sh2add[]
+
+Synopsis::
+Shift left by 2 and add
+
+Mnemonic::
+insn:sh2add[rd,rs1,rs2]
+
+Encoding::
+[[norm:sh2add_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x4, attr: ['SH2ADD'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x10, attr: ['SH2ADD'] },
+]}
+....
+
+Description::
+This instruction shifts _rs1_ to the left by 2 places and adds it to _rs2_.
+
+Operation::
+[[norm:sh2add_op]]
+[source,sail]
+--
+X(rd) = X(rs2) + (X(rs1) << 2);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zba (extlink:zba[])
+|0.93
+|已批准
+|===
+
+<<<
+[#insns-sh2add_uw,reftext=Shift unsigned word left by 2 and add]
+==== insn:sh2add.uw[]
+
+Synopsis::
+Shift unsigned word left by 2 and add
+
+Mnemonic::
+insn:sh2add.uw[rd,rs1,rs2]
+
+Encoding::
+[[norm:sh2add-uw_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x3b, attr: ['OP-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x4, attr: ['SH2ADD.UW'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x10, attr: ['SH2ADD.UW'] },
+]}
+....
+
+Description::
+This instruction performs an XLEN-wide addition of two addends.
+The first addend is _rs2_.
+The second addend is the unsigned value formed by extracting the least-significant word of _rs1_ and shifting it left by 2 places.
+
+Operation::
+[[norm:sh2add-uw_op]]
+[source,sail]
+--
+let base = X(rs2);
+let index = EXTZ(X(rs1)[31..0]);
+
+X(rd) = base + (index << 2);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zba (extlink:zba[])
+|0.93
+|已批准
+|===
+
+<<<
+[#insns-sh3add,reftext=Shift left by 3 and add]
+==== insn:sh3add[]
+
+Synopsis::
+Shift left by 3 and add
+
+Mnemonic::
+insn:sh3add[rd,rs1,rs2]
+
+Encoding::
+[[norm:sh3add_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x6, attr: ['SH3ADD'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x10, attr: ['SH3ADD'] },
+]}
+....
+
+Description::
+This instruction shifts _rs1_ to the left by 3 places and adds it to _rs2_.
+
+Operation::
+[[norm:sh3add_op]]
+[source,sail]
+--
+X(rd) = X(rs2) + (X(rs1) << 3);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zba (extlink:zba[])
+|0.93
+|已批准
+|===
+
+<<<
+[#insns-sh3add_uw,reftext=Shift unsigned word left by 3 and add]
+==== insn:sh3add.uw[]
+
+Synopsis::
+Shift unsigned word left by 3 and add
+
+Mnemonic::
+insn:sh3add.uw[rd,rs1,rs2]
+
+Encoding::
+[[norm:sh3add-uw_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x3b, attr: ['OP-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x6, attr: ['SH3ADD.UW'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x10, attr: ['SH3ADD.UW'] },
+]}
+....
+
+Description::
+This instruction performs an XLEN-wide addition of two addends. The first addend is _rs2_. The second addend is the unsigned value formed by extracting the least-significant word of _rs1_ and shifting it left by 3 places.
+
+Operation::
+[[norm:sh3add-uw_op]]
+[source,sail]
+--
+let base = X(rs2);
+let index = EXTZ(X(rs1)[31..0]);
+
+X(rd) = base + (index << 3);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zba (extlink:zba[])
+|0.93
+|已批准
+|===
+
+<<<
+[#insns-slli_uw,reftext="Shift-left unsigned word (Immediate)"]
+==== insn:slli.uw[]
+
+Synopsis::
+Shift-left unsigned word (Immediate)
+
+Mnemonic::
+insn:slli.uw[rd,rs1,shamt]
+
+Encoding::
+[[norm:slli-uw_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x1b, attr: ['OP-IMM-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x1, attr: ['SLLI.UW'] },
+    { bits:  5, name: 'rs1' },
+    { bits:  6, name: 'shamt' },
+    { bits:  6, name: 0x02, attr: ['SLLI.UW'] },
+]}
+....
+
+Description::
+This instruction takes the least-significant word of _rs1_, zero-extends it, and shifts it left by the immediate.
+
+Operation::
+[[norm:slli-uw_op]]
+[source,sail]
+--
+X(rd) = (EXTZ(X(rs)[31..0]) << shamt);
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zba (extlink:zba[])
+|0.93
+|已批准
+|===
+
+.架构说明
+[NOTE, caption="A" ]
+===============================================================
+该指令与 insn:slli[] 相同，只是在移位前先对 __rs1__ 执行 insn:zext.w[]。
+===============================================================
+
+<<<
+[#insns-unzip,reftext="Bit deinterleave"]
+==== insn:unzip[]
+
+Synopsis::
+Place odd and even bits of the source register into upper and lower halves of
+the destination register, respectively.
+
+Mnemonic::
+insn:unzip[rd,rs]
+
+Encoding::
+[[norm:unzip_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13, attr: ['OP-IMM']},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x5},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0xf},
+{bits: 7, name: 0x4},
+]}
+....
+
+Description::
+This instruction scatters all of the odd and even bits of a source word into
+the high and low halves of a destination word.
+It is the inverse of the <<insns-zip-sc,zip>> instruction.
+This instruction is available only on RV32.
+
+Operation::
+[[norm:unzip_op]]
+[source,sail]
+--
+foreach (i from 0 to xlen/2-1) {
+  X(rd)[i] = X(rs1)[2*i]
+  X(rd)[i+xlen/2] = X(rs1)[2*i+1]
+}
+--
+
+.软件提示
+[NOTE, caption="SH" ]
+===============================================================
+该指令有助于在 32 位架构上实现 SHA3 密码杂凑函数，因为它直接实现了用于加速 64 位循环移位的位交错操作。
+===============================================================
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkb (extlink:zbkb[]) (RV32)
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-xnor,reftext="Exclusive NOR"]
+==== insn:xnor[]
+
+Synopsis::
+Exclusive NOR
+
+Mnemonic::
+insn:xnor[rd,rs1,rs2]
+
+Encoding::
+[[norm:xnor_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x4, attr: ['XNOR']},
+    { bits:  5, name: 'rs1' },
+    { bits:  5, name: 'rs2' },
+    { bits:  7, name: 0x20, attr: ['XNOR'] },
+]}
+....
+
+Description::
+This instruction performs the bit-wise exclusive-NOR operation on _rs1_ and _rs2_.
+
+Operation::
+[[norm:xnor_op]]
+[source,sail]
+--
+X(rd) = ~(X(rs1) ^ X(rs2));
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|0.93
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-xperm8,reftext="Crossbar permutation (bytes)"]
+==== insn:xperm8[]
+
+Synopsis::
+Byte-wise lookup of indices into a vector in registers.
+
+Mnemonic::
+insn:xperm8[rd,rs1,rs2]
+
+Encoding::
+[[norm:xperm8_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33, attr: ['OP'] },
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x4},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 7, name: 0x14},
+]}
+....
+
+Description::
+The insn:xperm8[] instruction operates on bytes.
+The _rs1_ register contains a vector of XLEN/8 8-bit elements.
+The _rs2_ register contains a vector of XLEN/8 8-bit indexes.
+Each element of the result is formed by using the corresponding index element
+from _rs2_ to select an element from _rs1_, or zero if the index element is out
+of bounds.
+
+Operation::
+[[norm:xperm8_op]]
+[source,sail]
+--
+val xperm8_lookup : (bits(8), xlenbits) -> bits(8)
+function xperm8_lookup (idx, lut) = {
+    (lut >> (idx @ 0b000))[7..0]
+}
+
+function clause execute ( XPERM8 (rs2,rs1,rd)) = {
+    result : xlenbits = EXTZ(0b0);
+    foreach(i from 0 to (xlen - 8) by 8) {
+        result[i+7..i] = xperm8_lookup(X(rs2)[i+7..i], X(rs1));
+    };
+    X(rd) = result;
+    RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkx (extlink:zbkx[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-xperm4,reftext="Crossbar permutation (nibbles)"]
+==== insn:xperm4[]
+
+Synopsis::
+Nibble-wise lookup of indices into a vector.
+
+Mnemonic::
+insn:xperm4[rd,rs1,rs2]
+
+Encoding::
+[[norm:xperm4_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x33, attr: ['OP'] },
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x2},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'rs2'},
+{bits: 7, name: 0x14},
+]}
+....
+
+Description::
+The insn:xperm4[] instruction operates on nibbles.
+The _rs1_ register contains a vector of XLEN/4 4-bit elements.
+The _rs2_ register contains a vector of XLEN/4 4-bit indexes.
+Each element of the result is formed by using the corresponding index element
+from _rs2_ to select an element from _rs1_, or zero if the index element is out
+of bounds.
+
+Operation::
+[[norm:xperm4_op]]
+[source,sail]
+--
+val xperm4_lookup : (bits(4), xlenbits) -> bits(4)
+function xperm4_lookup (idx, lut) = {
+    (lut >> (idx @ 0b00))[3..0]
+}
+
+function clause execute ( XPERM4 (rs2,rs1,rd)) = {
+    result : xlenbits = EXTZ(0b0);
+    foreach(i from 0 to (xlen - 4) by 4) {
+        result[i+3..i] = xperm4_lookup(X(rs2)[i+3..i], X(rs1));
+    };
+    X(rd) = result;
+    RETIRE_SUCCESS
+}
+--
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkx (extlink:zbkx[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-zext_h,reftext="Zero-extend halfword"]
+==== insn:zext.h[]
+
+Synopsis::
+Zero-extend halfword
+
+Mnemonic::
+insn:zext.h[rd,rs]
+
+Encoding (RV32)::
+[[norm:zext-h_rv32_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x4, attr: ['ZEXT.H']},
+    { bits:  5, name: 'rs' },
+    { bits:  5, name: 0x00 },
+    { bits:  7, name: 0x04 },
+]}
+....
+
+编码（RV64）::
+[[norm:zext-h_rv64_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x3b, attr: ['OP-32'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x4, attr: ['ZEXT.H']},
+    { bits:  5, name: 'rs' },
+    { bits:  5, name: 0x00 },
+    { bits:  7, name: 0x04 },
+]}
+....
+
+Description::
+This instruction zero-extends the least-significant halfword of the source to XLEN by inserting 0's into all of the bits more significant than 15.
+
+Operation::
+[[norm:zext-h_op]]
+[source,sail]
+--
+X(rd) = EXTZ(X(rs)[15..0]);
+--
+
+.注
+[NOTE, caption="A" ]
+===============================================================
+insn:zext.h[] 助记符在 RV32 和 RV64 中对应不同的指令编码。
+===============================================================
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbb (ext:zbb[])
+|0.93
+|已批准
+
+|Zbkb (extlink:zbkb[])
+|v1.0
+|已批准
+|===
+
+<<<
+[#insns-zip,reftext="Bit interleave"]
+==== insn:zip[]
+
+Synopsis::
+Interleave upper and lower halves of the source register into odd and even
+bits of the destination register, respectively.
+
+Mnemonic::
+insn:zip[rd,rs]
+
+Encoding::
+[[norm:zip_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 0x13, attr: ['OP-IMM']},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 0x1},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 0xf},
+{bits: 7, name: 0x4},
+]}
+....
+
+Description::
+This instruction gathers bits from the high and low halves of the source
+word into odd/even bit positions in the destination word.
+It is the inverse of the <<insns-unzip-sc,unzip>> instruction.
+This instruction is available only on RV32.
+
+Operation::
+[[norm:zip_op]]
+[source,sail]
+--
+foreach (i from 0 to xlen/2-1) {
+  X(rd)[2*i] = X(rs1)[i]
+  X(rd)[2*i+1] = X(rs1)[i+xlen/2]
+}
+--
+
+.软件提示
+[NOTE, caption="SH" ]
+===============================================================
+该指令有助于在 32 位架构上实现 SHA3 密码杂凑函数，因为它直接实现了用于加速 64 位循环移位的位交错操作。
+===============================================================
+
+包含于::
+[%header,cols="4,2,2"]
+|===
+|扩展
+|最低版本
+|生命周期状态
+
+|Zbkb (extlink:zbkb[]) (RV32)
+|v1.0
+|已批准
+|===
+
+//

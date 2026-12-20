@@ -1,0 +1,108 @@
+[[ext:zfinx]]
+=== 用于整数寄存器中浮点运算的 ext:zfinx[]、ext:zdinx[]、ext:zhinx[] 和 ext:zhinxmin[] 扩展
+
+本章定义 ext:zfinx[] 扩展（读作“z-f-in-x”），该扩展提供与标准浮点 ext:f[] 扩展中的单精度浮点指令类似的指令，但这些指令在 `x` 寄存器而非 `f` 寄存器上操作。本章还定义 ext:zdinx[]、ext:zhinx[] 和 ext:zhinxmin[] 扩展，为其他浮点精度提供类似的指令。
+
+[NOTE]
+====
+ext:f[] 扩展使用独立的 `f` 寄存器进行浮点计算，以减轻寄存器压力，并简化宽超标量处理器的寄存器堆端口设计。然而，额外 128 字节的架构状态会提高最小实现的成本。通过省去 `f` 寄存器，ext:zfinx[] 扩展大幅降低了支持浮点指令集的简单 RISC-V 实现的成本。ext:zfinx[] 还可降低上下文切换成本。
+
+一般而言，假定存在 ext:f[] 扩展的软件与假定存在 ext:zfinx[] 扩展的软件不兼容，反之亦然。
+====
+
+[[norm:Zfinx_F_instrs]]
+ext:zfinx[] 扩展添加了 ext:f[] 扩展所添加的全部指令，__但以下传送指令除外__：insn:flw[]、insn:fsw[]、insn:fmv.w.x[]、insn:fmv.x.w[]、insn:c.flw[]、insn:c.flwsp[]、insn:c.fsw[] 和 insn:c.fswsp[]。
+
+[NOTE]
+====
+ext:zfinx[] 软件使用整数加载和存储将浮点值传入内存或从内存传出。寄存器之间的传送使用整数算术或浮点符号注入指令。
+====
+
+[[norm:Zfinx_x_regs]]
+这些 ext:f[] 扩展指令的 ext:zfinx[] 变体具有相同的语义，唯一区别是：每当此类指令原本会访问 `f` 寄存器时，改为访问编号相同的 `x` 寄存器。
+
+ext:zfinx[] 扩展依赖于 ext:zicsr[] 扩展。
+
+[[_processing_of_narrower_values]]
+==== 较窄值的处理
+[[norm:Zfinx_narrow_operands]]
+宽度为 __w__ < XLEN 位的浮点操作数占用 `x` 寄存器的位 __w__-1:0。对 __w__ 位操作数执行浮点运算时，忽略操作数的位 XLEN-1:__w__。
+
+[[norm:Zfinx_narrow_result]]
+产生 __w__ < XLEN 位结果的浮点运算，用位 __w__-1（符号位）的副本填充位 XLEN-1:__w__。
+
+[NOTE]
+====
+`f` 寄存器中采用的 NaN 装箱方案旨在高效支持重编码浮点格式。然而，对于 ext:zfinx[]，重编码不太实用，因为相同的寄存器既保存浮点操作数，又保存整数操作数。因此，对 NaN 装箱的需求降低了。
+
+在 RV64 `x` 寄存器中保存 32 位浮点数时对其进行符号扩展，与现有 RV64 调用约定兼容；通过 `x` 寄存器传递 32 位浮点值时，现有调用约定使位 63-32 保持未定义。为使架构更为规整，我们将此模式扩展到 RV32 和 RV64 中的 16 位浮点数。
+====
+
+[[ext:zdinx]]
+==== ext:zdinx[]
+
+ext:zdinx[] 扩展提供类似的双精度浮点指令。ext:zdinx[] 扩展依赖于 ext:zfinx[] 扩展。
+
+[[norm:Zdinx_D_instrs]]
+ext:zdinx[] 扩展添加了 ext:d[] 扩展所添加的全部指令，__但以下传送指令除外__：insn:fld[]、insn:fsd[]、insn:fmv.d.x[]、insn:fmv.x.d[]、c.fld[]、c.fldsp[]、c.fsd[] 和 c.fsdsp[]。
+
+[[norm:Zdinx_x_regs]]
+这些 ext:d[] 扩展指令的 ext:zdinx[] 变体具有相同的语义，唯一区别是：每当此类指令原本会访问 `f` 寄存器时，改为访问编号相同的 `x` 寄存器。
+
+[[_processing_of_wider_values]]
+==== 较宽值的处理
+
+[[norm:Zdinx_x_reg_pair]]
+对于 RV32，ext:zdinx[] 中的双精度操作数保存在对齐的 `x` 寄存器对中。换言之，寄存器编号应为偶数。双宽浮点操作数使用非对齐（奇数编号）寄存器的情况为__保留__。
+
+[[norm:Zdinx_endianness]]
+无论字节序如何，编号较小的寄存器保存双宽浮点操作数的低位，编号较大的寄存器保存高位。例如，对于采用 ext:zdinx[] 的 RV32，双精度操作数的位 31:0 可能保存在寄存器 `x14` 中，而该操作数的位 63:32 保存在 `x15` 中。
+
+[[norm:Zdinx_x0_write]]
+将双宽浮点结果写入 `x0` 时，整个写入均不生效。对于采用 ext:zdinx[] 的 RV32，将双精度结果写入 `x0` 不会导致写入 `x1`。
+
+[[norm:Zdinx_x0_read]]
+`x0` 用作双宽浮点操作数时，整个操作数均为零。换言之，不访问 `x1`。
+
+[NOTE]
+====
+ext:zilsd[] 扩展为 RV32 定义了寄存器对加载和寄存器对存储指令。未实现此扩展时，将 ext:zdinx[] 中的双精度操作数传入内存或从内存传出需要 2 次加载或存储。不过，寄存器间传送只需 1 条 insn:fsgnj.d[] 指令。
+====
+
+[[_extzhinx]]
+==== ext:zhinx[]
+
+ext:zhinx[] 扩展提供类似的半精度浮点指令。ext:zhinx[] 扩展依赖于 ext:zfinx[] 扩展。
+
+[[norm:Zhinx_Zfh_instrs]]
+ext:zhinx[] 扩展添加了 ext:zfh[] 扩展所添加的全部指令，__但以下传送指令除外__：insn:flh[]、insn:fsh[]、insn:fmv.h.x[] 和 insn:fmv.x.h[]。
+
+[[norm:Zhinx_x_regs]]
+这些 ext:zfh[] 扩展指令的 ext:zhinx[] 变体具有相同的语义，唯一区别是：每当此类指令原本会访问 `f` 寄存器时，改为访问编号相同的 `x` 寄存器。
+
+[[_extzhinxmin]]
+==== ext:zhinxmin[]
+
+ext:zhinxmin[] 扩展对在 `x` 寄存器上操作的 16 位半精度浮点指令提供最低限度支持。ext:zhinxmin[] 扩展依赖于 ext:zfinx[] 扩展。ext:zhinx[] 扩展隐含 ext:zhinxmin[] 扩展。
+
+[[norm:Zhinxmin_instrs]]
+ext:zhinxmin[] 扩展包含 ext:zhinx[] 扩展中的以下指令：insn:fcvt.s.h[] 和 insn:fcvt.h.s[]。若存在 ext:zdinx[] 扩展，则还包含 insn:fcvt.d.h[] 和 insn:fcvt.h.d[] 指令。
+
+[NOTE]
+====
+未来可仿照 RV32 的 ext:zdinx[]，为 RV64 定义 ext:zqinx[] 四倍精度扩展。也可为 RV32 定义 ext:zqinx[] 扩展，但这需要四寄存器组。
+====
+
+[[_privileged_architecture_implications]]
+==== 对特权架构的影响
+
+[[norm:Zfinx_mstatus_fs_zero]]
+若实现 ext:zfinx[] 扩展，则 csr:mstatus[] 字段 csr::[fs]（见 <<sec:mstatus>>）硬连线为 0，且 csr::[fs] 不再影响浮点指令或 csr:fcsr[] 访问的陷入行为。
+
+[[norm:Zfinx_misa_F_D_Q_zero]]
+实现 ext:zfinx[] 扩展时，csr:misa[] 的 csr::[f]、csr::[d] 和 csr::[q] 位均硬连线为 0。
+
+[NOTE]
+====
+未来可能采用某种可发现性机制来探测 ext:zfinx[]、ext:zhinx[] 和 ext:zdinx[] 扩展是否存在。
+====

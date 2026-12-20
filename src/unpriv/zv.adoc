@@ -1,0 +1,37 @@
+[[vector]]
+== 向量扩展
+
+NOTE: 本章目前正在重构。
+其内容具有规范性，但编排可能显得不连贯。
+
+RISC-V 提供了多种向量扩展，这些扩展增加了长度由实现定义的向量寄存器，以及对这些寄存器进行操作的指令，操作方式大多为 SIMD。
+extlink:zve32x[] 扩展是基础向量扩展，提供架构状态，以及针对 8 位、16 位和 32 位整数及定点类型的操作。
+extlink:zve64x[] 扩展包含 ext:zve32x[] 的功能，并增加对 64 位整数的支持。
+extlink:zve32f[] 扩展包含 ext:zve32x[] 的功能，并增加对单精度浮点数的支持。
+extlink:zve64f[] 扩展是 ext:zve64x[] 和 ext:zve32f[] 的并集。
+extlink:zve64d[] 扩展在 ext:zve64f[] 的基础上增加了对双精度浮点数的支持。
+
+extlink:v[] 扩展面向应用处理器，在 ext:zve64d[] 的基础上构建，并规定最小向量长度为 128 位。
+
+还定义了若干增加新算术指令和置换指令的附加 ext:zv*[] 扩展。
+
+include::vector-common.adoc[]
+include::zve32x.adoc[]
+include::zve32f.adoc[]
+include::zve64x.adoc[]
+include::zve64f.adoc[]
+include::zve64d.adoc[]
+include::v-st-ext.adoc[]
+include::zvfhmin.adoc[]
+include::zvfh.adoc[]
+include::zvfbfmin.adoc[]
+include::zvfbfwma.adoc[]
+include::zvbb.adoc[]
+include::zvbc.adoc[]
+
+[[_vector_instruction_listing]]
+=== 向量指令一览表
+
+include::images/wavedrom/v-inst-table.edn[]
+
+//

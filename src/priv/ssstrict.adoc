@@ -1,0 +1,8 @@
+[[ssstrict]]
+=== Ssstrict 扩展符合性扩展，版本 1.0
+
+[[norm:Ssstrict_no_nonconforming_extensions]]
+若实现 Ssstrict 扩展，则不存在任何不符合规范的扩展。
+
+[[norm:Ssstrict_unimplemented_opcodes_csr_exception]]
+此外，在标准编码空间或保留编码空间中尝试执行未实现的操作码，或访问未实现的 CSR，会触发非法指令异常，并以受控方式陷入监管模式陷阱处理程序。

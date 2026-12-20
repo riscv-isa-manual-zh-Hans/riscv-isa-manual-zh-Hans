@@ -1,0 +1,299 @@
+[[ext:zkt]]
+=== ext:zkt[] 数据无关执行延迟扩展
+
+ext:zkt[] 扩展声明，机器执行一个安全指令子集中的指令时，执行时间与数据无关。该属性通常称为__“常数时间”__，但不能按字面含义理解。
+
+当前定义的所有密码指令（ext:zk*[] 和 ext:zbk*[] 扩展）均在此列表中，此外还包括来自 ext:i[]、ext:m[]、ext:c[] 和 ext:b[] 扩展的一组相关辅助指令。
+
+
+.软件开发者须知
+[NOTE,caption="SH"]
+====
+未能防止敏感参数通过直接计时信道泄露属于严重的安全漏洞，通常会导致 CERT 发布 CVE 安全公告。
+====
+
+[[_scope_and_goal]]
+==== 范围与目标
+
+程序员与 RISC-V 实现之间达成一项“ISA 约定”：ext:zkt[] 指令不会通过执行延迟的差异泄露所处理秘密数据的信息（明文、密钥信息或其他“敏感安全参数”——FIPS 140-3 术语）。ext:zkt[] 并__不__定义处理器核中可用的指令集合；它只是限制已实现的特定指令的行为。
+
+目前，本章的范围限于标量 RV32/RV64 处理器。后续将加入向量密码指令（及相应的向量辅助指令），其他希望声明执行延迟无泄露属性的安全相关功能也将加入。
+
+不包括加载、存储、条件分支，以及一组处理秘密数据时很少需要的指令。此外，由于其他 ISA 处理器的局限，标准密码中间件中已有变通方案的指令也不包括在内。
+
+既定目标是，OpenSSL、BoringSSL（Android）、Linux 内核及类似的可信软件在支持 ext:zkt[] 的 RISC-V 目标上编译和运行时，不存在可直接观测的计时侧信道。ext:zkt[] 扩展明确说明了密码开发者所作的许多常见延迟假设。
+
+[#norm:Zkt_optional_instr]##厂商不必实现列表中的所有指令即可符合 ext:zkt[]；##但是，[#norm:Zkt_impl_must_constant_latency]##若厂商声明支持 ext:zkt[] 并实现了列表中的任一指令，该指令就应具有数据无关的延迟。##
+
+例如，许多简单的 RV32I 和 RV64I 处理器核（不含乘法、压缩、位操作或密码扩展）在技术上符合 ext:zkt[]。可使用“位切片”技术在这些处理器核上实现常数时间 AES，但与采用 AES 指令的实现相比，其速度会慢得惊人。对于未声明符合 ext:zkt[] 的处理器核，即使密码实现采用位切片（主要基于布尔逻辑指令），也无法保证其安全性。
+
+符合 ext:zkt[] 的乱序实现仍可融合、拆解、更改甚至忽略指令序列，只要这些优化以确定性方式应用，且不依据操作数数据。其指导原则是，不应通过执行延迟泄露与所操作数据有关的任何信息。
+
+[NOTE]
+====
+对于具备使用值预测的高级乱序能力，或存在其他数据依赖行为的实现，其数据无关执行问题留待未来的扩展或其他技术解决。
+====
+
+.软件开发者须知
+[WARNING,caption="SH"]
+====
+编程技术只能缓解算术运算、高速缓存和分支直接导致的泄露。其他 ISA 曾出现 Spectre、Meltdown、Speculative Store Bypass、Rogue System Register Read、Lazy FP State Restore、Bounds Check Bypass Store、TLBleed 和 L1TF/Foreshadow 等微体系结构问题。例如，见
+link:https://github.com/nsacyber/Hardware-and-Firmware-Security-Guidance[NSA 硬件与固件安全指南]
+
+缓解这些__微体系结构__泄露不在本提案的范围内。
+====
+
+[[_background]]
+==== 背景
+
+* 计时攻击的威力远超 2010 年代之前人们的认识，这促使当前的密码代码库投入了大量工作来缓解此类攻击。
+* 密码开发者使用静态和动态安全测试工具跟踪秘密信息的处理过程，并检测秘密信息影响分支或用于查表的情况。
+* ext:zkt[] 的架构测试可采用务实、半形式化的方法；通常，在实现相关的迭代多周期指令或由微操作组成的指令时，有意识地避免数据依赖延迟，即可通过__安全设计__防范基本计时攻击。
+* 实验室测试可采用统计计时攻击泄露分析技术，例如 ISO/IEC 17825 cite:[IS16] 中所述的技术。
+* 二进制可执行文件不应在指令编码中包含秘密（柯克霍夫原则），因此指令计时可能泄露有关立即数、输入寄存器顺序等的信息。但在二进制加载器为重定位而修改可执行文件的系统中，可能存在例外，而且执行位置（`pc`）需要保密。这正是 insn:lui[]、insn:auipc[] 和 insn:addi[] 等指令被列入列表的原因。
+* 审计工具使用的规则相对容易理解。简而言之，我们将明文、秘密密钥、扩展密钥、nonce 及其他此类变量称为“秘密”。秘密变量若以算术方式修改其他任何变量或寄存器，也会使后者成为秘密。若秘密最终参与加载或存储的地址计算，就属于违规。若秘密影响分支条件，同样属于违规。秘密变量所在的存储位置或寄存器经过特定的零化或清理后，或其内容声明为密文（或其他不再是秘密的信息）后，即成为非秘密。本质上，秘密在仍属秘密期间只能“接触”ext:zkt[] 列表中的指令。
+
+[[_specific_instruction_rationale]]
+==== 具体指令的设计依据
+
+* 数据无关执行时间要求不适用于 HINT 指令形式（通常为 _rd_=`x0` 的编码）。
+* 浮点指令（ext:f[]、ext:d[] 和 ext:q[] 扩展）目前不在常数时间要求范围内，因为它们在标准化密码技术中的应用极少。如果特定算法（例如 PQC 签名算法 Falcon）变得至关重要，我们可能会考虑在某些浮点扩展中，将浮点加法、减法和乘法纳入常数时间要求。
+*  密码学者通常假设除法为可变时间（而乘法为常数时间），并基于这一假设实现蒙哥马利约减例程。
+* 不包括 ext:zicsr[] 和 ext:zifencei[]。
+* 某些指令列入列表，仅仅是因为我们认为将其纳入测试范围并无害处。
+
+
+[[_programming_information]]
+==== 编程信息
+
+有关安全编程“模型”的背景信息，见：
+
+* Thomas Pornin：__“为什么需要常数时间密码技术？”__（对计时假设的精彩介绍。）https://www.bearssl.org/constanttime.html
+* Jean-Philippe Aumasson：__“底层密码软件指南”__（一系列建议。）https://github.com/veorq/cryptocoding
+* Peter Schwabe：__“计时攻击与对策”__（讲座幻灯片——参考资料很有价值。）
+https://summerschool-croatia.cs.ru.nl/2016/slides/PeterSchwabe.pdf
+* Adam Langley：__“ctgrind”__（虽然出自 2010 年，但仍具参考价值。）https://www.imperialviolet.org/2010/04/01/ctgrind.html
+* Kris Kwiatkowski：__“使用 Memory Sanitizer 验证常数时间代码”__
+https://www.amongbytes.com/post/20210709-testing-constant-time/
+* 早期计时攻击漏洞示例见 https://www.kb.cert.org/vuls/id/997481 及相关学术论文。
+
+
+[[_zkt_listings]]
+==== Zkt 指令列表
+
+以下指令包含在 ext:zkt[] 子集中。此处按其原始父扩展分组列出。
+
+.实现者须知
+[NOTE, caption="SH"]
+====
+实现 ext:zkt[] 时，不必实现所有这些指令。但是，处理器核实现的每一条此类指令都应符合 ext:zkt[] 的要求。
+====
+
+[[_rvi_base_instruction_set]]
+===== RVI（基础指令集）
+
+仅包括基本算术指令和 insn:slt*[]（用于进位计算）。数据无关时序要求不适用于这些指令的 HINT 指令编码形式。
+
+[[norm:Zkt_I_insns_tbl]]
+[%header,cols="^1,^1,4"]
+|===
+|RV32
+|RV64
+|助记符
+
+| {check} | {check} | insn:lui[rd,imm]
+| {check} | {check} | insn:auipc[rd,imm]
+| {check} | {check} | insn:addi[rd,rs1,imm]
+| {check} | {check} | insn:slti[rd,rs1,imm]
+| {check} | {check} | insn:sltiu[rd,rs1,imm]
+| {check} | {check} | insn:xori[rd,rs1,imm]
+| {check} | {check} | insn:ori[rd,rs1,imm]
+| {check} | {check} | insn:andi[rd,rs1,imm]
+| {check} | {check} | insn:slli[rd,rs1,imm]
+| {check} | {check} | insn:srli[rd,rs1,imm]
+| {check} | {check} | insn:srai[rd,rs1,imm]
+| {check} | {check} | insn:add[rd,rs1,rs2]
+| {check} | {check} | insn:sub[rd,rs1,rs2]
+| {check} | {check} | insn:sll[rd,rs1,rs2]
+| {check} | {check} | insn:slt[rd,rs1,rs2]
+| {check} | {check} | insn:sltu[rd,rs1,rs2]
+| {check} | {check} | insn:xor[rd,rs1,rs2]
+| {check} | {check} | insn:srl[rd,rs1,rs2]
+| {check} | {check} | insn:sra[rd,rs1,rs2]
+| {check} | {check} | insn:or[rd,rs1,rs2]
+| {check} | {check} | insn:and[rd,rs1,rs2]
+|         | {check} | insn:addiw[rd,rs1,imm]
+|         | {check} | insn:slliw[rd,rs1,imm]
+|         | {check} | insn:srliw[rd,rs1,imm]
+|         | {check} | insn:sraiw[rd,rs1,imm]
+|         | {check} | insn:addw[rd,rs1,rs2]
+|         | {check} | insn:subw[rd,rs1,rs2]
+|         | {check} | insn:sllw[rd,rs1,rs2]
+|         | {check} | insn:srlw[rd,rs1,rs2]
+|         | {check} | insn:sraw[rd,rs1,rs2]
+|===
+
+[[_extzicond_conditional_zero]]
+===== ext:zicond[]（条件置零）
+
+包含所有指令。
+
+[[norm:Zkt_Zicond_insns_tbl]]
+[%header,cols="^1,^1,4"]
+|===
+|RV32
+|RV64
+|助记符
+
+| {check} | {check} | insn:czero.eqz[rd,rs1,rs2]
+| {check} | {check} | insn:czero.nez[rd,rs1,rs2]
+|===
+
+[[_rvm_multiply]]
+===== RVM（乘法）
+
+包含乘法指令；不包含除法和求余指令。
+
+[[norm:Zkt_M_insns_tbl]]
+[%header,cols="^1,^1,4"]
+|===
+|RV32
+|RV64
+|助记符
+
+| {check} | {check} | insn:mul[rd,rs1,rs2]
+| {check} | {check} | insn:mulh[rd,rs1,rs2]
+| {check} | {check} | insn:mulhsu[rd,rs1,rs2]
+| {check} | {check} | insn:mulhu[rd,rs1,rs2]
+|         | {check} | insn:mulw[rd,rs1,rs2]
+|===
+
+[[_extzca_compressed]]
+===== ext:zca[]（压缩）
+
+采用与 RVI 相同的标准。按象限分组。
+
+[[norm:Zkt_Zca_insns_tbl]]
+[%header,cols="^1,^1,4"]
+|===
+|RV32
+|RV64
+|助记符
+
+| {check} | {check} | insn:c.nop[]
+| {check} | {check} | insn:c.addi[]
+|         | {check} | insn:c.addiw[]
+| {check} | {check} | insn:c.lui[]
+| {check} | {check} | insn:c.srli[]
+| {check} | {check} | insn:c.srai[]
+| {check} | {check} | insn:c.andi[]
+| {check} | {check} | insn:c.sub[]
+| {check} | {check} | insn:c.xor[]
+| {check} | {check} | insn:c.or[]
+| {check} | {check} | insn:c.and[]
+|         | {check} | insn:c.subw[]
+|         | {check} | insn:c.addw[]
+| {check} | {check} | insn:c.slli[]
+| {check} | {check} | insn:c.mv[]
+| {check} | {check} | insn:c.add[]
+|===
+
+[[_extzcb_extension]]
+===== ext:zcb[] 扩展
+
+这些指令是 ext:zkt[] 所含 ext:i[] 和 ext:m[] 指令的压缩版本。
+
+[[norm:Zkt_Zcb_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+| {check} | {check} | c.mul       | <<insns-c_mul>>
+| {check} | {check} | c.not       | <<insns-c_not>>
+| {check} | {check} | c.zext.b    | <<insns-c_zext_b>>
+|===
+
+[[_rvk_scalar_cryptography]]
+===== RVK（标量密码）
+
+包含所有 K 专用指令。此外，读取 csr:seed[] CSR 的延迟宜与 `ES16` 状态输出的 csr::[entropy] 位无关，因为这些位属于敏感安全参数。见 <<crypto_scalar_appx_es_access>>。
+
+[[norm:Zkt_Zkn_Zks_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+| {check} |         | insn:aes32dsi[]     | <<insns-aes32dsi>>
+| {check} |         | insn:aes32dsmi[]    | <<insns-aes32dsmi>>
+| {check} |         | insn:aes32esi[]     | <<insns-aes32esi>>
+| {check} |         | insn:aes32esmi[]    | <<insns-aes32esmi>>
+|         | {check} | insn:aes64ds[]      | <<insns-aes64ds>>
+|         | {check} | insn:aes64dsm[]     | <<insns-aes64dsm>>
+|         | {check} | insn:aes64es[]      | <<insns-aes64es>>
+|         | {check} | insn:aes64esm[]     | <<insns-aes64esm>>
+|         | {check} | insn:aes64im[]      | <<insns-aes64im>>
+|         | {check} | insn:aes64ks1i[]    | <<insns-aes64ks1i>>
+|         | {check} | insn:aes64ks2[]     | <<insns-aes64ks2>>
+| {check} | {check} | insn:sha256sig0[]   | <<insns-sha256sig0>>
+| {check} | {check} | insn:sha256sig1[]   | <<insns-sha256sig1>>
+| {check} | {check} | insn:sha256sum0[]   | <<insns-sha256sum0>>
+| {check} | {check} | insn:sha256sum1[]   | <<insns-sha256sum1>>
+| {check} |         | insn:sha512sig0h[]  | <<insns-sha512sig0h>>
+| {check} |         | insn:sha512sig0l[]  | <<insns-sha512sig0l>>
+| {check} |         | insn:sha512sig1h[]  | <<insns-sha512sig1h>>
+| {check} |         | insn:sha512sig1l[]  | <<insns-sha512sig1l>>
+| {check} |         | insn:sha512sum0r[]  | <<insns-sha512sum0r>>
+| {check} |         | insn:sha512sum1r[]  | <<insns-sha512sum1r>>
+|         | {check} | insn:sha512sig0[]   | <<insns-sha512sig0>>
+|         | {check} | insn:sha512sig1[]   | <<insns-sha512sig1>>
+|         | {check} | insn:sha512sum0[]   | <<insns-sha512sum0>>
+|         | {check} | insn:sha512sum1[]   | <<insns-sha512sum1>>
+| {check} | {check} | insn:sm3p0[]        | <<insns-sm3p0>>
+| {check} | {check} | insn:sm3p1[]        | <<insns-sm3p1>>
+| {check} | {check} | insn:sm4ed[]        | <<insns-sm4ed>>
+| {check} | {check} | insn:sm4ks[]        | <<insns-sm4ks>>
+|===
+
+
+[[_rvb_bitmanip]]
+===== RVB（位操作）
+
+完整纳入 extlink:zbkb[]、extlink:zbkc[] 和 extlink:zbkx[] 扩展。
+
+[[norm:Zkt_Zbk_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+| {check} | {check} |  insn:clmul[]       | <<insns-clmul-sc>>
+| {check} | {check} |  insn:clmulh[]      | <<insns-clmulh-sc>>
+| {check} | {check} |  insn:xperm4[]      | <<insns-xperm4-sc>>
+| {check} | {check} |  insn:xperm8[]      | <<insns-xperm8-sc>>
+| {check} | {check} |  insn:ror[]         | <<insns-ror-sc>>
+| {check} | {check} |  insn:rol[]         | <<insns-rol-sc>>
+| {check} | {check} |  insn:rori[]        | <<insns-rori-sc>>
+|         | {check} |  insn:rorw[]        | <<insns-rorw-sc>>
+|         | {check} |  insn:rolw[]        | <<insns-rolw-sc>>
+|         | {check} |  insn:roriw[]       | <<insns-roriw-sc>>
+| {check} | {check} |  insn:andn[]        | <<insns-andn-sc>>
+| {check} | {check} |  insn:orn[]         | <<insns-orn-sc>>
+| {check} | {check} |  insn:xnor[]        | <<insns-xnor-sc>>
+| {check} | {check} |  insn:pack[]        | <<insns-pack-sc>>
+| {check} | {check} |  insn:packh[]       | <<insns-packh-sc>>
+|         | {check} |  insn:packw[]       | <<insns-packw-sc>>
+| {check} | {check} |  insn:brev8[]       | <<insns-brev8-sc>>
+| {check} | {check} |  insn:rev8[]        | <<insns-rev8-sc>>
+| {check} |         |  insn:zip[]         | <<insns-zip-sc>>
+| {check} |         |  insn:unzip[]       | <<insns-unzip-sc>>
+|===
+
+//

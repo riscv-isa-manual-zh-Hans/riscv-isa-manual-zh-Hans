@@ -1,0 +1,436 @@
+[colophon]
+// The above had to be a level 1 heading (two equals signs) to avoid an error when building
+// the ISA manual as a book with other "parts". This is the opposite of what the AsciiDoc
+// documentation says to do, but otherwise Asciidoctor reports this error:
+//
+// asciidoctor: ERROR: ext/riscv-isa-manual/src/priv-preface.adoc: line 2: invalid part, must have at least one section (e.g., chapter, appendix, etc.)
+//
+// See the Asciidoctor documentation, which seems to be wrong: https://docs.asciidoctor.org/asciidoc/latest/sections/colophon/
+[[_preface_2]]
+== 前言
+
+本文档介绍 RISC-V 特权架构。其中包含以下版本的 RISC-V ISA 模块，这些模块均已获得批准：
+
+[%autowidth,float="center",align="center",cols="^,<",options="header",]
+|===
+|特权级 |版本
+|机器 |1.13
+|监管 |1.13
+
+h|扩展 h|版本
+
+|ext:smstateen[] |1.0
+|ext:smcsrind[] |1.0
+|ext:smepmp[] |1.0
+|ext:smcntrpmf[] |1.0
+|ext:smrnmi[] |1.0
+|ext:smcdeleg[] |1.0
+|ext:smdbltrp[] |1.0
+|ext:smctr[] |1.0
+|控制流完整性 |1.0
+|指针掩码 |1.0
+
+|ext:svade[] |1.0
+|ext:svnapot[] |1.0
+|ext:svpbmt[] |1.0
+|ext:svadu[] |1.0
+|ext:svinval[] |1.0
+|ext:svvptc[] |1.0
+|ext:svrsw60t59b[] |1.0
+
+|ext:ssstateen[] |1.0
+|ext:sscsrind[] |1.0
+|ext:ssccfg[] |1.0
+|ext:ssqosid[] |1.0
+|ext:ssu64xl[] |1.0
+|ext:ssccptr[] |1.0
+|ext:sstvecd[] |1.0
+|ext:sstvala[] |1.0
+|ext:sscounterenw[] |1.0
+|ext:ssstrict[] |1.0
+|ext:sstc[] |1.0
+|ext:sscofpmf[] |1.0
+|ext:ssdbltrp[] |1.0
+|ext:ssctr[] |1.0
+
+|ext:h[] |1.0
+|ext:shlcofideleg[] |1.0
+|ext:shvstvecd[] |1.0
+|ext:shcounterenw[] |1.0
+|ext:shvstvala[] |1.0
+|ext:shtvala[] |1.0
+|ext:shvsatpa[] |1.0
+|ext:shgatpa[] |1.0
+|ext:sha[] |1.0
+|===
+
+自 20260120 版以来，进行了以下更改：
+
+* 增加了已作为配置集规范的一部分获得批准的扩展。
+
+[.big]**__20260120 版前言__**
+
+本文档介绍 RISC-V 特权架构。其中包含以下版本的 RISC-V ISA 模块，这些模块均已获得批准：
+
+[%autowidth,float="center",align="center",cols="^,<",options="header",]
+|===
+|模块 |版本
+|**机器 ISA** |*1.13*
+|**Smstateen 扩展** |*1.0*
+|**Smcsrind 扩展** |*1.0*
+|**Smepmp 扩展** |*1.0*
+|**Smcntrpmf 扩展** |*1.0*
+|**Smrnmi 扩展** |*1.0*
+|**Smcdeleg 扩展** |*1.0*
+|**Smdbltrp 扩展** |*1.0*
+|**Smctr 扩展** |*1.0*
+|**监管 ISA** |*1.13*
+|**Svade 扩展** |*1.0*
+|**Svnapot 扩展** |*1.0*
+|**Svpbmt 扩展** |*1.0*
+|**Svinval 扩展** |*1.0*
+|**Svadu 扩展** |*1.0*
+|**Svvptc 扩展** |*1.0*
+|**Ssqosid 扩展** |*1.0*
+|**Sstc 扩展** |*1.0*
+|**Sscofpmf 扩展** |*1.0*
+|**Ssdbltrp 扩展** |*1.0*
+|**Ssctr 扩展** |*1.0*
+|**Sscsrind 扩展** |*1.0*
+|**虚拟机监控器 ISA** |*1.0*
+|**Shlcofideleg 扩展** |*1.0*
+|**Svvptc 扩展** |*1.0*
+|**指针掩码扩展** |*1.0*
+|**Svrsw60t59b 扩展** |*1.0*
+|===
+
+自 20250508 版以来，进行了以下更改：
+
+* 增加了 ext:svrsw60t59b[] 扩展，以提供更多供软件使用的 PTE 保留位。
+
+[.big]**__20250508 版前言__**
+
+本文档介绍 RISC-V 特权架构。
+
+标记为**已批准**的 ISA 模块目前均已获得批准。标记为__已冻结__的模块预计在提交批准前不会有重大变化。标记为__草案__的模块预计在批准前会发生变化。
+
+本文档包含以下版本的 RISC-V ISA 模块：
+
+[%autowidth,float="center",align="center",cols="^,<,^",options="header",]
+|===
+|模块 |版本 |状态
+|**机器 ISA** |*1.13* |**已批准**
+|**Smstateen 扩展** |*1.0* |**已批准**
+|**Smcsrind 扩展** |*1.0* |**已批准**
+|**Smepmp 扩展** |*1.0* |**已批准**
+|**Smcntrpmf 扩展** |*1.0* |**已批准**
+|**Smrnmi 扩展** |*1.0* |**已批准**
+|**Smcdeleg 扩展** |*1.0* |**已批准**
+|**Smdbltrp 扩展** |*1.0* |**已批准**
+|**Smctr 扩展** |*1.0* |**已批准**
+|**监管 ISA** |*1.13* |**已批准**
+|**Svade 扩展** |*1.0* |**已批准**
+|**Svnapot 扩展** |*1.0* |**已批准**
+|**Svpbmt 扩展** |*1.0* |**已批准**
+|**Svinval 扩展** |*1.0* |**已批准**
+|**Svadu 扩展** |*1.0* |**已批准**
+|**Svvptc 扩展** |*1.0* |**已批准**
+|**Ssqosid 扩展** |*1.0* |**已批准**
+|**Sstc 扩展** |*1.0* |**已批准**
+|**Sscofpmf 扩展** |*1.0* |**已批准**
+|**Ssdbltrp 扩展** |*1.0* |**已批准**
+|**Ssctr 扩展** |*1.0* |**已批准**
+|**Sscsrind 扩展** |*1.0* |**已批准**
+|**虚拟机监控器 ISA** |*1.0* |**已批准**
+|**Shlcofideleg 扩展** |*1.0* |**已批准**
+|**Svvptc 扩展** |*1.0* |**已批准**
+|**指针掩码扩展** |*1.0* |**已批准**
+|===
+
+自 20241101 版以来，进行了以下更改：
+
+* 增加了 Smctr 控制传输记录扩展。
+* 增加了 Svvptc 扩展，以避免在将 PTE 标记为有效后执行内存管理指令。
+* 增加了用于服务质量标识符的 Ssqosid 扩展。
+* 增加了指针掩码扩展。
+
+[.big]**__20241101 版前言__**
+
+本文档介绍 RISC-V 特权架构。
+
+标记为**已批准**的 ISA 模块目前均已获得批准。标记为__已冻结__的模块预计在提交批准前不会有重大变化。标记为__草案__的模块预计在批准前会发生变化。
+
+本文档包含以下版本的 RISC-V ISA 模块：
+
+[%autowidth,float="center",align="center",cols="^,<,^",options="header",]
+|===
+|模块 |版本 |状态
+|**机器 ISA** |*1.13* |**已批准**
+|**Smstateen 扩展** |*1.0* |**已批准**
+|**Smcsrind 扩展** |*1.0* |**已批准**
+|**Smepmp 扩展** |*1.0* |**已批准**
+|**Smcntrpmf 扩展** |*1.0* |**已批准**
+|**Smrnmi 扩展** |*1.0* |**已批准**
+|**Smcdeleg 扩展** |*1.0* |**已批准**
+|**Smdbltrp 扩展** |*1.0* |**已批准**
+|**监管 ISA** |*1.13* |**已批准**
+|**Svade 扩展** |*1.0* |**已批准**
+|**Svnapot 扩展** |*1.0* |**已批准**
+|**Svpbmt 扩展** |*1.0* |**已批准**
+|**Svinval 扩展** |*1.0* |**已批准**
+|**Svadu 扩展** |*1.0* |**已批准**
+|**Sstc 扩展** |*1.0* |**已批准**
+|**Sscofpmf 扩展** |*1.0* |**已批准**
+|**Ssdbltrp 扩展** |*1.0* |**已批准**
+|**Ssqosid 扩展** |*1.0* |**已批准**
+|**Sscsrind 扩展** |*1.0* |**已批准**
+|**虚拟机监控器 ISA** |*1.0* |**已批准**
+|**Shlcofideleg 扩展** |*1.0* |**已批准**
+|**Svvptc 扩展** |*1.0* |**已批准**
+|===
+
+[.big]**__20241017 版前言__**
+
+本文档介绍 RISC-V 特权架构。本次发布的 20241017 版包含以下版本的 RISC-V ISA 模块：
+
+[%autowidth,float="center",align="center",cols="^,<,^",options="header",]
+|===
+|模块 |版本 |状态
+|**机器 ISA** |*1.13* |**已批准**
+|**Smstateen 扩展** |*1.0* |**已批准**
+|**Smcsrind 扩展** |*1.0* |**已批准**
+|*Smepmp* |*1.0* |**已批准**
+|*Smcntrpmf* |*1.0* |**已批准**
+|**Smrnmi 扩展** |*1.0* |**已批准**
+|*Smcdeleg* |*1.0* |**已批准**
+|*Smdbltrp* |*1.0* |**已批准**
+|**监管 ISA** |*1.13* |**已批准**
+|**Svade 扩展** |*1.0* |**已批准**
+|**Svnapot 扩展** |*1.0* |**已批准**
+|**Svpbmt 扩展** |*1.0* |**已批准**
+|**Svinval 扩展** |*1.0* |**已批准**
+|**Svadu 扩展** |*1.0* |**已批准**
+|*Sstc* |*1.0* |**已批准**
+|*Sscofpmf* |*1.0* |**已批准**
+|*Ssdbltrp* |*1.0* |**已批准**
+|**Sscsrind 扩展** |*1.0* |**已批准**
+|**虚拟机监控器 ISA** |*1.0* |**已批准**
+|*Shlcofideleg* |*1.0* |**已批准**
+|*Svvptc* |*1.0* |**已批准**
+|===
+
+自机器和监管 ISA 的 1.12 版以来，进行了以下更改。这些更改虽然不严格向后兼容，但预计不会在实践中造成软件可移植性问题：
+
+* 将 csr:misa[mxl] 重新定义为只读，使 MXLEN 成为常量。
+* 增加了 SXLEN{ge}UXLEN 这一约束。
+
+此外，自 1.12 版以来，对机器和监管 ISA 进行了以下兼容性更改：
+
+* 定义了 csr:misa[b] 字段，用于反映已实现 ext:b[] 扩展。
+* 定义了 csr:misa[v] 字段，用于反映已实现 ext:v[] 扩展。
+* 定义了 RV32 专用的 csr:medelegh[] 和 csr:hedelegh[] CSR。
+* 定义了非对齐原子性粒度 PMA，取代提议的 ext:zam[] 扩展。
+* 将中断 13 分配给 ext:sscofpmf[] 的 csr::[lcofi] 中断。
+* 定义了硬件错误和软件检查异常代码。
+* 规定了更改 csr:menvcfg[] 和 csr:henvcfg[] 中的 csr::[pbmte] 和 csr::[adue] 字段时的同步要求。
+* 通过 ext:shlcofideleg[] 扩展将计数上溢中断暴露给 VS 模式。
+* 放宽了 MXLEN > XLEN 时某些 HINT 的行为约束。
+* 定义了内存映射 csr:msip[] 寄存器的格式。
+
+最后，自上一版文档发布以来，进行了以下澄清和文档改进：
+
+* 将文档从 LaTeX 转写为 AsciiDoc。
+* 纳入了截至 2024 年 3 月所有已批准的扩展。
+* 澄清“平台或自定义用途”中断实际上是“平台用途中断”，平台可选择将其中一些设为自定义用途。
+* 澄清了显式访问位宽大于 XLEN 位的 CSR 的语义。
+* 澄清了 MXLEN{ge}SXLEN。
+* 澄清了 insn:wfi[] 不是 HINT 指令。
+* 澄清了 VS 阶段页表访问会设置 G 阶段的 A/D 位。
+* 澄清了在主内存区域使用 PBMT=IO 时的排序规则。
+* 澄清了硬件更新 A/D 位的排序规则。
+* 澄清了对于给定的异常原因，`__x__tval` 有时可能设为非零值，有时则不一定。
+* 澄清了未实现或不可访问 CSR 的异常行为。
+* 澄清了 Svpbmt 允许实现覆盖其他 PMA。
+* 用不可访问的内存或 I/O 区域概念取代了空置内存区域概念。
+* 澄清了定时器中断和计数上溢中断不会立即反映在中断挂起寄存器中。
+* 澄清了 MXR 仅影响显式内存访问。
+
+[.big]**__20240411 版前言__**
+
+本文档介绍 RISC-V 特权架构。本次发布的 20240411 版包含以下版本的 RISC-V ISA 模块：
+
+[%autowidth,float="center",align="center",cols="^,<,^",options="header",]
+|===
+|模块 |版本 |状态
+|__机器 ISA__ |_1.13_ |__草案__
+|**Smstateen 扩展** |*1.0.0* |**已批准**
+|**Smcsrind/Sscsrind 扩展** |*1.0.0* |**已批准**
+|*Smepmp* |*1.0.0* |**已批准**
+|*Smcntrpmf* |*1.0.0* |**已批准**
+|**Smrnmi 扩展** |*1.0.0* |**已批准**
+|_Smcdeleg_ |_0.1_ |__草案__
+|__监管 ISA__ |_1.13_ |__草案__
+|**Svade 扩展** |*1.0.0* |**已批准**
+|**Svnapot 扩展** |*1.0* |**已批准**
+|**Svpbmt 扩展** |*1.0* |**已批准**
+|**Svinval 扩展** |*1.0* |**已批准**
+|**Svadu 扩展** |*1.0* |**已批准**
+|*Sstc* |*1.0* |**已批准**
+|*Sscofpmf* |*1.0* |**已批准**
+|**虚拟机监控器 ISA** |*1.0* |**已批准**
+|===
+
+自 1.12 版以来，进行了以下更改。这些更改虽然不严格向后兼容，但预计不会在实践中造成软件可移植性问题：
+
+* 将 csr:misa[mxl] 重新定义为只读，使 MXLEN 成为常量。
+* 增加了 SXLEN{ge}UXLEN 这一约束。
+
+此外，自 1.12 版以来，对机器和监管 ISA 进行了以下兼容性更改：
+
+* 纳入了截至 2024 年 3 月所有已批准的扩展。
+* 将文档从 LaTeX 转写为 AsciiDoc。
+* 定义了 csr:misa[v] 字段，用于反映已实现 ext:v[] 扩展。
+* 定义了 RV32 专用的 csr:medelegh[] 和 csr:hedelegh[] CSR。
+* 定义了非对齐原子性粒度 PMA，取代提议的 ext:zam[] 扩展。
+* 将中断 13 分配给 ext:sscofpmf[] 的 csr::[lcofi] 中断。
+* 定义了硬件错误和软件检查异常代码。
+* 规定了更改 csr:menvcfg[] 和 csr:henvcfg[] 中的 csr::[pbmte] 字段时的同步要求。
+* 纳入了 Svade 和 Svadu 扩展规范。
+* 澄清“平台或自定义用途”中断实际上是“平台用途中断”，平台可选择将其中一些设为自定义用途。
+* 澄清了显式访问位宽大于 XLEN 位的 CSR 的语义。
+* 澄清了 MXLEN{ge}SXLEN。
+* 澄清了 insn:wfi[] 不是 HINT 指令。
+* 澄清了 VS 阶段页表访问会设置 G 阶段的 A/D 位。
+* 澄清了在主内存区域使用 PBMT=IO 时的排序规则。
+* 澄清了硬件更新 A/D 位的排序规则。
+* 澄清了对于给定的异常原因，`__x__tval` 有时可能设为非零值，有时则不一定。
+* 澄清了未实现或不可访问 CSR 的异常行为。
+* 澄清了 Svpbmt 允许实现覆盖其他 PMA。
+* 将计数上溢中断暴露给 VS 模式。
+
+[.big]**__20211203 版前言__**
+
+本文档介绍 RISC-V 特权架构。本次发布的 20211203 版包含以下版本的 RISC-V ISA 模块：
+
+[%autowidth,float="center",align="center",cols="^,<,^",options="header",]
+|===
+|模块 |版本 |状态
+|**机器 ISA** |*1.12* |**已批准**
+|**监管 ISA** |*1.12* |**已批准**
+|**Svnapot 扩展** |*1.0* |**已批准**
+|**Svpbmt 扩展** |*1.0* |**已批准**
+|**Svinval 扩展** |*1.0* |**已批准**
+|**虚拟机监控器 ISA** |*1.0* |**已批准**
+|===
+
+自 1.11 版以来，进行了以下更改。这些更改虽然不严格向后兼容，但预计不会在实践中造成软件可移植性问题：
+
+* 更改了 insn:mret[] 和 insn:sret[]，使其在离开 M 模式时将 csr:mstatus[mprv] 清零。
+* 为将来使用保留了更多 csr:satp[] 位模式。
+* 规定了 csr:scause[] 的异常代码字段至少应实现第 4–0 位。
+* 规定了宽松 I/O 区域遵循 RVWMO。之前的规范暗示，除屏障和获取/释放标注外，其他 PPO 规则均不适用。
+* 在使用基于页的虚拟内存时，约束了 LR/SC 保留集的大小和形状。
+* PMP 发生更改后，任何实现基于页的虚拟内存的硬件线程都应执行 insn:sfence.vma[]，即使当前未启用虚拟内存也是如此。
+* 允许对页表项 A 位进行推测更新。
+* 澄清如果地址转换算法以非推测方式遍历到某个 PTE，且其中供未来标准使用而保留的位已置位，则应触发页错误异常。
+
+此外，自 1.11 版以来，进行了以下兼容性更改：
+
+* 删除了 ext:n[] 扩展。
+* 定义了 RV32 专用的必需 CSR csr:mstatush[]，其中包含与 RV64 的 csr:mstatus[] 高 32 位中大部分相同的字段。
+* 定义了必需 CSR csr:mconfigptr[]，其值非零时包含配置数据结构的地址。
+* 定义了 csr:mseccfg[] 和 csr:mseccfgh[] CSR，用于控制机器的安全配置。
+* 定义了 csr:menvcfg[]、csr:henvcfg[] 和 csr:senvcfg[] CSR（以及 RV32 专用的 csr:menvcfgh[] 和 csr:henvcfgh[] CSR），用于控制执行环境的各种特性。
+* 将 SYSTEM 主操作码的一部分指定用于自定义用途。
+* 允许无条件委托较低特权级的中断。
+* 增加了可选的大端序和双端序支持。
+* 加载/存储/AMO 地址非对齐异常相对于加载/存储/AMO 页错误和访问错误异常的优先级，改由实现定义。
+* PMP 复位值现由平台定义。
+* 另外定义了 48 个可选 PMP 寄存器。
+* 稍微放宽了实现执行 A 和 D 位更新时的原子性要求。
+* 澄清了地址转换缓存的架构行为。
+* 增加了 ext:sv57[] 和 ext:sv57x4[] 地址转换模式。
+* 软件断点异常可将 0 或 `pc` 写入 `__x__tval`。
+* 澄清了裸 S 模式不必支持 insn:sfence.vma[] 指令。
+* 规定了对非幂等区域进行隐式读取的较宽松约束。
+* 增加了 Svnapot 标准扩展，以及 ext:sv39[]、ext:sv48[] 和 ext:sv57[] PTE 中的 N 位。
+* 增加了 ext:svpbmt[] 标准扩展，以及 ext:sv39[]、ext:sv48[] 和 ext:sv57[] PTE 中的 PBMT 位。
+* 增加了 ext:svinval[] 标准扩展及相关指令。
+
+最后，对虚拟机监控器架构提案进行了大幅修订。
+
+[.big]**__1.11 版前言__**
+
+这是 RISC-V 特权架构的 1.11 版。本文档包含以下版本的 RISC-V ISA 模块：
+
+[%autowidth,float="center",align="center",cols="^,<,^",options="header",]
+|===
+|模块 |版本 |状态
+|**机器 ISA** |*1.11* |**已批准**
+|**监管 ISA** |*1.11* |**已批准**
+|__虚拟机监控器 ISA__ |_0.3_ |__草案__
+|===
+
+与 1.10 版相比，更改包括：
+
+* 将机器和监管规范的状态改为**已批准**。
+* 改进了描述和评注。
+* 增加了虚拟机监控器扩展的草案提案。
+* 规定了哪些中断源保留供标准使用。
+* 将部分同步异常原因分配给自定义用途。
+* 规定了同步异常的优先级顺序。
+* 新增规定：存在 ext:a[] 扩展时，__x__RET 指令可清除 LR 保留，但不必如此。
+* 无论 csr::[sum] 如何设置，虚拟内存系统都不再允许监管模式执行用户页中的指令。
+* 澄清了 ASID 为硬件线程私有，并增加了有关未来可能引入全局 ASID 扩展的评注。
+* 澄清了 insn:sfence.vma[] 的语义。
+* 将 csr:mstatus[mpp] 字段设为 *WARL*，而不是 *WLRL*。
+* 将未使用的 `__x__ip` 字段设为 *WPRI*，而不是 *WIRI*。
+* 将未使用的 csr:misa[] 字段设为 *WARL*，而不是 *WIRI*。
+* 将未使用的 csr:pmpaddr[] 和 csr:pmpcfg[] 字段设为 *WARL*，而不是 *WIRI*。
+* 要求系统中的所有硬件线程采用相同的 PTE 更新方案。
+* 更正了一处编辑错误，该错误误述了发生异常时写入 csr:mstatus[].`__x__IE` 的机制。
+* 描述了非对齐 AMO 的模拟方案。
+* 规定了 IALIGN 可变的系统中 csr:misa[] 和 `__x__epc` 寄存器的行为。
+* 规定了向 csr:misa[] 寄存器写入自相矛盾值时的行为。
+* 定义了 csr:mcountinhibit[] CSR，用于阻止性能计数器递增，以降低能耗。
+* 规定了粒度大于 4 字节的 PMP 区域的语义。
+* 规定了更改 XLEN 时各 CSR 的内容。
+* 将 PLIC 一章移至独立文档。
+
+[.big]**__1.10 版前言__**
+
+这是 RISC-V 特权架构提案的 1.10 版。与 1.9.1 版相比，更改包括：
+
+* 本文档的上一版由原作者根据知识共享署名 4.0 国际许可协议发布，本版及后续版本也将根据同一许可协议发布。
+* 删除了影子 CSR 地址的显式约定，以回收 CSR 空间。仍可按需添加影子 CSR。
+* csr:mvendorid[] 寄存器现在包含处理器核提供商的 JEDEC 代码，而非基金会提供的代码。这样既避免了冗余，也减轻了基金会的工作负担。
+* 简化了中断使能栈规则。
+* csr:mstatus[] CSR 中增加了一种可选机制，用于更改监管模式和用户模式使用的基础 ISA；为保持一致，csr:misa[] 中原先称为 Base 的字段已更名为 csr::[mxl]。
+* 澄清了 csr::[xs] 的预期用途，即汇总 csr:mstatus[] 中其他扩展状态的状态字段。
+* csr:mtvec[] 和 csr:stvec[] CSR 增加了可选的向量中断支持。
+* 重新定义了 csr:mip[] CSR 中的 csr::[seip] 和 csr::[ueip] 位，以支持通过软件注入外部中断。
+* csr:mbadaddr[] 寄存器的功能已由更通用的 csr:mtval[] 寄存器涵盖；后者现在可在发生非法指令异常时捕获出错指令的位模式，从而加快指令模拟。
+* 作为将虚拟内存配置移至 csr:sptbr[]（现为 csr:satp[]）的一部分，规范删除了机器模式的基址和界限转换与保护方案。PMP 寄存器现在实现了基址和界限方案的部分目标，但 csr:mstatus[] 中仍留有空间，日后若认为这些方案有用，可将其重新加入。
+* 在仅有 M 模式，或同时具有 M 模式和 U 模式但不支持 U 模式陷阱的系统中，csr:medeleg[] 和 csr:mideleg[] 寄存器现在不存在，而此前这些寄存器会返回零。
+* 虚拟内存页错误现在使用与物理内存访问错误不同的 csr:mcause[] 值。现在可将页错误异常委托给 S 模式，而无须委托 PMA 和 PMP 检查产生的异常。
+* 提出了一种可选的物理内存保护（PMP）方案。
+* 监管虚拟内存配置已从 csr:mstatus[] 寄存器移至 csr:sptbr[] 寄存器。相应地，csr:sptbr[] 寄存器已更名为 csr:satp[]（监管地址转换与保护），以反映其更广泛的用途。
+* 删除了 insn:sfence.vm[] 指令，改用改进后的 insn:sfence.vma[] 指令。
+* 通过 csr:sstatus[] 将 csr:mstatus[] 的 csr::[mxr] 位暴露给 S 模式。
+* 反转了 csr:sstatus[] 中 csr::[pum] 位的极性，以缩短涉及 csr::[mxr] 的代码序列。该位已更名为 csr::[sum]。
+* 页表项访问位和脏位的硬件管理已改为可选；较简单的实现可触发陷阱，由软件设置这些位。
+* 计数器使能方案已更改，使 S 模式能控制 U 模式是否可使用计数器。
+* 删除了 H 模式，因为我们正专注于在 S 模式中支持递归虚拟化。其编码空间已保留，日后可改作他用。
+* 增加了一种机制，通过使 S 模式的虚拟内存管理操作陷入来提升虚拟化性能。
+* 删除了监管二进制接口（SBI）一章，以便将其作为独立规范维护。
+
+[.big]**__1.9.1 版前言__**
+
+这是 RISC-V 特权架构提案的 1.9.1 版。与 1.9 版相比，更改包括：
+
+* 对评注部分作了大量补充和改进。
+* 更改了配置字符串提案，改为使用一种搜索过程，该过程支持多种格式，包括设备树字符串和扁平化设备树。
+* 使 csr:misa[] 可选为可写，以支持修改基础 ISA 和所支持的 ISA 扩展。csr:misa[] 的 CSR 地址已更改。
+* 增加了调试模式和调试 CSR 的描述。
+* 增加了硬件性能监测方案。简化了现有硬件计数器的处理，删除了这些计数器的特权版本及相应的差值寄存器。
+* 修正了存在用户级中断时对 csr::[spie] 的描述。

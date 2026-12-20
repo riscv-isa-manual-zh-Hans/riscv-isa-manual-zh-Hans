@@ -1,0 +1,108 @@
+[[ext:zacas]]
+=== 用于原子比较并交换（CAS）指令的 ext:zacas[] 扩展
+
+比较并交换（CAS）由硬件指令支持时，可为线程同步操作提供一种简单且通常更快的方法。CAS 通常用于无锁和无等待算法。本扩展定义了对 32 位、64 位和 128 位（仅限 RV64）数据值进行操作的 CAS 指令。ext:zacas[] 扩展依赖于 ext:zaamo[] 扩展。
+
+[[_worddoublewordquadword_cas_insnamocas_wdq_instructions]]
+==== 字/双字/四字 CAS（insn:amocas.w/d/q[]）指令
+
+[wavedrom, , svg]
+....
+{reg: [
+  {bits:  7, name: 'opcode', attr:'AMO'},
+  {bits:  5, name: 'rd', attr:'dest'},
+  {bits:  3, name: 'funct3', attr:['010', '011', '100']},
+  {bits:  5, name: 'rs1', attr:'addr'},
+  {bits:  5, name: 'rs2', attr:'src'},
+  {bits:  1, name: 'rl'},
+  {bits:  1, name: 'aq'},
+  {bits:  5, name: '00101', attr:['AMOCAS.W', 'AMOCAS.D', 'AMOCAS.Q']},
+], config:{lanes: 1, hspace:1024}}
+....
+
+[#norm:Zacas_rv32_amocas-w_op]##对于 RV32，insn:amocas.w[] 以原子方式从 `rs1` 中的地址加载一个 32 位数据值，将加载的值与 `rd` 中保存的 32 位值进行比较；若二者按位相等，则将 `rs2` 中保存的 32 位值存储到 `rs1` 中的原始地址。从内存加载的值被放入寄存器 `rd`。##insn:amocas.w[] 在 RV32 中执行的操作如下：
+
+[listing]
+----
+    temp = mem[X(rs1)]
+    if ( temp == X(rd) )
+        mem[X(rs1)] = X(rs2)
+    X(rd) = temp
+----
+
+insn:amocas.d[] 与 insn:amocas.w[] 类似，但对 64 位数据值进行操作。
+
+[#norm:Zacas_rv32_amocas-d_op]##对于 RV32，insn:amocas.d[] 以原子方式从 `rs1` 中的地址加载 64 位数据值，将加载的值与由 `rd` 和 `rd+1` 组成的寄存器对中保存的 64 位值进行比较；若二者按位相等，则将寄存器对 `rs2` 和 `rs2+1` 中保存的 64 位值存储到 `rs1` 中的原始地址。将从内存加载的值放入寄存器对 `rd` 和 `rd+1`。##[#norm:Zacas_rv32_amocas-d_frst_pair_entry_reg_even]##该指令要求寄存器对中的首个寄存器编号为偶数；在 `rs2` 和 `rd` 中指定奇数编号寄存器的编码为保留编码。##[#norm:Zacas_rv32_amocas-d_rs2_frst_reg_x0]##当源寄存器对的首个寄存器为 `x0` 时，该寄存器对的两个半部均读为 0。##[#norm:Zacas_rv32_amocas-d_rd_frst_reg_x0]##当目标寄存器对的首个寄存器为 `x0` 时，丢弃整个寄存器结果，且两个目标寄存器均不写入。##insn:amocas.d[] 在 RV32 中执行的操作如下：
+
+<<<
+
+[listing]
+    temp0 = mem[X(rs1)+0]
+    temp1 = mem[X(rs1)+4]
+    comp0 = (rd == x0)  ? 0 : X(rd)
+    comp1 = (rd == x0)  ? 0 : X(rd+1)
+    swap0 = (rs2 == x0) ? 0 : X(rs2)
+    swap1 = (rs2 == x0) ? 0 : X(rs2+1)
+    if ( temp0 == comp0 ) && ( temp1 == comp1 )
+        mem[X(rs1)+0] = swap0
+        mem[X(rs1)+4] = swap1
+    endif
+    if ( rd != x0 )
+        X(rd)   = temp0
+        X(rd+1) = temp1
+    endif
+
+[#norm:Zacas_rv64_amocas-w_op]##对于 RV64，insn:amocas.w[] 以原子方式从 `rs1` 中的地址加载一个 32 位数据值，将加载的值与 `rd` 中保存值的低 32 位进行比较；若二者按位相等，则将 `rs2` 中保存值的低 32 位存储到 `rs1` 中的原始地址。对从内存加载的 32 位值进行符号扩展，并将结果放入寄存器 `rd`。##insn:amocas.w[] 在 RV64 中执行的操作如下：
+
+[listing]
+    temp[31:0] = mem[X(rs1)]
+    if ( temp[31:0] == X(rd)[31:0] )
+        mem[X(rs1)] = X(rs2)[31:0]
+    X(rd) = SignExtend(temp[31:0])
+
+[#norm:Zacas_rv64_amocas-d_op]##对于 RV64，insn:amocas.d[] 以原子方式从 `rs1` 中的地址加载 64 位数据值，将加载的值与 `rd` 中保存的 64 位值进行比较；若二者按位相等，则将 `rs2` 中保存的 64 位值存储到 `rs1` 中的原始地址。将从内存加载的值放入寄存器 `rd`。##insn:amocas.d[] 在 RV64 中执行的操作如下：
+[listing]
+    temp = mem[X(rs1)]
+    if ( temp == X(rd) )
+        mem[X(rs1)] = X(rs2)
+    X(rd) = temp
+
+[#norm:Zacas_rv64_amocas-q_op]##insn:amocas.q[]（仅限 RV64）以原子方式从 `rs1` 中的地址加载 128 位数据值，将加载的值与由 `rd` 和 `rd+1` 组成的寄存器对中保存的 128 位值进行比较；若二者按位相等，则将寄存器对 `rs2` 和 `rs2+1` 中保存的 128 位值存储到 `rs1` 中的原始地址。将从内存加载的值放入寄存器对 `rd` 和 `rd+1`。##[#norm:Zacas_rv64_amocas-q_frst_pair_entry_reg_even]##该指令要求寄存器对中的首个寄存器编号为偶数；在 `rs2` 和 `rd` 中指定奇数编号寄存器的编码为保留编码。##[#norm:Zacas_rv64_amocas-q_rs2_frst_reg_x0]##当源寄存器对的首个寄存器为 `x0` 时，该寄存器对的两个半部均读为 0。##[#norm:Zacas_rv64_amocas-q_rd_frst_reg_x0]##当目标寄存器对的首个寄存器为 `x0` 时，丢弃整个寄存器结果，且两个目标寄存器均不写入。##insn:amocas.q[] 执行的操作如下：
+
+<<<
+
+[listing]
+    temp0 = mem[X(rs1)+0]
+    temp1 = mem[X(rs1)+8]
+    comp0 = (rd == x0)  ? 0 : X(rd)
+    comp1 = (rd == x0)  ? 0 : X(rd+1)
+    swap0 = (rs2 == x0) ? 0 : X(rs2)
+    swap1 = (rs2 == x0) ? 0 : X(rs2+1)
+    if ( temp0 == comp0 ) && ( temp1 == comp1 )
+        mem[X(rs1)+0] = swap0
+        mem[X(rs1)+8] = swap1
+    endif
+    if ( rd != x0 )
+        X(rd)   = temp0
+        X(rd+1) = temp1
+    endif
+
+[NOTE]
+====
+某些算法可能会将内存位置先前的数据值加载到寄存器中，作为 ext:zacas[] 指令的比较数据值来源。若 ext:zacas[] 指令使用寄存器对提供比较值，则可使用两条独立的加载指令分别加载这两个寄存器。这两次独立加载可能读到一对不一致的值，但这并不构成问题，因为 insn:amocas[] 操作本身会以原子方式从内存成对加载，获得用于比较的数据值。
+====
+
+与 ext:zaamo[] 扩展中的 AMO 一样，[#norm:Zacas_amocas_rs1_addr_alignment]##insn:amocas.w/d/q[] 要求 `rs1` 中保存的地址按操作数大小自然对齐（即 __四字__按 16 字节对齐，__双字__按 8 字节对齐，__字__按 4 字节对齐）。##若地址未自然对齐，则适用相同的异常处理方式。
+
+与 ext:zaamo[] 扩展中的 AMO 一样，insn:amocas.w/d/q[] 使用 `aq` 和 `rl` 位，可选地提供释放一致性语义，以帮助实现多处理器同步。[#norm:Zacas_amocas_mem_op_success_aq_rl]##insn:amocas.w/d/q[] 成功时执行的内存操作在 `aq` 位为 1 时具有获取语义，在 `rl` 位为 1 时具有释放语义。##[#norm:Zacas_amocas_mem_op_fail_aq_rl]##insn:amocas.w/d/q[] 未成功时执行的内存操作在 `aq` 位为 1 时具有获取语义，但无论 `rl` 为何值，均不具有释放语义。##
+
+可使用 insn:fence[] 指令为 insn:amocas.w/d/q[] 指令的内存读访问以及内存写访问（若产生）定序。
+
+[NOTE]
+====
+未成功的 insn:amocas.w/d/q[] 既可不执行内存写入，也可写回从内存加载的旧值。若产生内存写入，则无论 `rl` 为何值，该写入均不具有释放语义。无论是否实际执行写入，就 RVWMO PPO 规则而言，该指令均按 AMO 处理。
+====
+
+[#norm:Zacas_amocas_w_permission]##insn:amocas.w/d/q[] 指令始终需要写权限。##
+
+//

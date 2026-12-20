@@ -1,0 +1,8 @@
+[[shvstvecd]]
+=== Shvstvecd 直接陷阱向量扩展，版本 1.0
+
+[[norm:Shvstvecd_vstvec_mode_direct]]
+若实现了 Shvstvecd 扩展，则 `vstvec.MODE` 应能保存值 0（Direct）。
+
+[[norm:Shvstvecd_vstvec_base_aligned_address]]
+此外，当 `vstvec.MODE`=Direct 时，`vstvec.BASE` 应能保存任何有效的 4 字节对齐地址。

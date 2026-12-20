@@ -1,0 +1,61 @@
+// Frozen from the RISC-V Debug Specification v1.0 (Ratified, 2025-02-21),
+// generated from xml/sw_registers.xml in riscv/riscv-debug-spec. Do not regenerate;
+// edit this file directly if an erratum requires a change.
+虚拟寄存器并不直接存在于硬件中，而是由调试器将其呈现为仿佛实际存在。调试软件宜实现这些寄存器，硬件则可跳过本节。虚拟寄存器使用户能够使用标准调试器未提供的功能，而无须在调试器同时访问相同调试寄存器的情况下小心修改这些寄存器。
+[[tab:virtual]]
+.虚拟核心调试寄存器
+[cols="1,6,2",options="header"]
+|===
+|地址 |名称 |节
+|virtual |特权模式（{virt-priv}）| xref:virt-priv[]
+|===
+[[virt-priv]]
+==== 特权模式（((priv))，地址为 virtual）
+
+用户可读取此寄存器，查看硬件线程暂停时所处的特权模式。
+用户可写入此寄存器，更改硬件线程恢复运行后所处的特权模式。
+
+此寄存器包含 {csr-dcsr} 中的 {dcsr-prv} 和 {dcsr-v}，但位于供用户访问的位置。用户不宜直接访问 {csr-dcsr}，因为这样做可能干扰调试器。
+
+[[norm:dcsr_prv_v_enc]]
+.特权模式与虚拟化模式编码
+[%autowidth,align="center",float="center",cols="^,^,^,<,<",options="header"]
+|===
+| 支持 H 扩展 |v |prv |缩写 |名称
+| 否 | 0 | 0 | U-mode | 用户模式
+| 否 | 0 | 1 | S-mode | 监管模式
+| 否 | 0 | 3 | M-mode | 机器模式
+| 是 | 0 | 0 | U-mode | 用户模式
+| 是 | 0 | 1 | HS-mode | 启用虚拟机监控器的监管模式
+| 是 | 0 | 3 | M-mode | 机器模式
+| 是 | 1 | 0 | VU-mode | 虚拟用户模式
+| 是 | 1 | 1 | VS-mode | 虚拟监管模式
+|===
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["2" "1" "" "0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "v" {:font-size 20}) {:span 1})
+(draw-box (text "prv" {:font-size 20}) {:span 3})
+(draw-box "" {:span 20 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "2" {:span 3 :borders {}})
+(draw-box "" {:span 20 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |描述 |访问 |复位
+|[[priv-v]] `((v))`
+a|包含进入调试模式时硬件线程所处的虚拟化模式。编码见 <<norm:dcsr_prv_v_enc>>，与特权规范中的虚拟化模式编码一致。
+用户可写入此值，以更改退出调试模式时硬件线程的虚拟化模式。
+a|*WARL*
+a|0
+|[[priv-prv]] `((prv))`
+a|包含进入调试模式时硬件线程所处的特权模式。编码见 <<norm:dcsr_prv_v_enc>>，与特权规范中的特权模式编码一致。用户可写入此值，以更改退出调试模式时硬件线程的特权模式。
+a|*R/W*
+a|0
+|===

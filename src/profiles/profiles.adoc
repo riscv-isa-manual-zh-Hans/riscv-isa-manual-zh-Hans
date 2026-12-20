@@ -1,0 +1,19 @@
+[[vol:profiles]]
+[volume=III]
+= RISC-V 指令集手册，第 III 卷：配置集
+:!chapter-number:
+
+include::preface.adoc[]
+include::intro.adoc[]
+include::rvi20.adoc[]
+include::rva20.adoc[]
+include::rva22.adoc[]
+include::rva23.adoc[]
+include::rva23p1.adoc[]
+include::rvb23.adoc[]
+include::rvb23p1.adoc[]
+
+// Appendices
+:appendix-number: @
+
+//

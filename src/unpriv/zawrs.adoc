@@ -1,0 +1,60 @@
+[[ext:zawrs]]
+=== 用于等待保留集指令的 ext:zawrs[] 扩展
+
+ext:zawrs[] 扩展定义了一对 insn:wrs[]（等待保留集）指令，供轮询循环使用，使处理器核能够进入低功耗状态，并等待针对某个内存位置的存储操作。等待内存位置更新是许多使用场景中的常见模式，例如：
+
+. 锁的竞争者等待锁变量更新。
+
+. 消费者在空队列尾部等待生产者将工作/数据入队。生产者可能是在 RISC-V 硬件线程上执行的代码、加速器设备或外部 I/O 代理。
+
+. 代码等待内存中的标志置位，该标志表示某个事件已发生。例如，RISC-V 硬件线程上的软件可等待加速器设备将内存中的“done”标志置位，该标志表示先前提交给该设备的作业已完成。
+
+此类使用场景涉及对内存位置的轮询，而这种忙循环会浪费能量。为减少这类用法中循环造成的浪费，提供了 insn:wrs.nto[]（WRS 无超时）指令。软件不再通过轮询等待对特定内存位置的存储操作，而是使用 insn:lr[] 指令登记一个保留集，其中包含该内存位置的所有字节。随后执行 insn:wrs.nto[] 指令，会使硬件线程在低功耗状态下暂时停顿，直至出现对保留集的存储操作或观察到中断。
+
+等待内存更新的程序有时还需要在将来的某个时刻执行任务，或以其他方式为等待设置上限。为支持此类使用场景，还提供了第二条指令 insn:wrs.sto[]（WRS 短超时）。该指令的工作方式与 insn:wrs.nto[] 类似，但停顿时长受实现定义的短超时时间限制；若未发生其他可终止停顿的条件，则在超时后终止停顿。使用该指令的程序随后可确定是否已到达其截止期限。
+
+[NOTE]
+====
+ext:zawrs[] 扩展中的指令只有与 insn:lr[] 指令配合使用时才有用，后者由 ext:a[] 扩展的 ext:zalrsc[] 组件提供。
+====
+
+[[_wait_on_reservation_set_instructions]]
+==== 等待保留集指令
+
+[#norm:Zawrs_wrs-nto_stall_exec]##只要保留集有效，且任何特权级均无本地已使能的待处理中断，insn:wrs.nto[] 和 insn:wrs.sto[] 指令就会使硬件线程的执行在低功耗状态下暂时停顿，无论各特权级的全局中断使能状态如何。##[#norm:Zawrs_wrs-sto_stall_duration]##对于 insn:wrs.sto[]，停顿时长受实现定义的短超时时间限制。##[#norm:Zawrs_all_priv_modes]##这些指令在所有特权模式下均可用。##
+
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits: 7, name: 'opcode', attr: ['SYSTEM(0x73)'] },
+  {bits: 5, name: 'rd', attr: ['0'] },
+  {bits: 3,  name: 'funct3', attr: ['0'] },
+  {bits: 5,  name: 'rs1', attr: ['0'] },
+  {bits: 12,  name: 'funct12', attr:['WRS.NTO(0x0d)', 'WRS.STO(0x1d)'] },
+], config:{lanes: 1, hspace:1024}}
+....
+
+<<<
+
+满足以下所有条件时，硬件线程的执行可停顿：
+[loweralpha]
+    . 保留集有效
+    . 对于 insn:wrs.sto[]，从停顿开始算起的“短”时长尚未届满
+    . 任何特权级均无本地已使能的待处理中断（见下述规则）
+
+[#norm:Zawrs_stall_terminate]##停顿期间，实现可因任何原因偶尔终止停顿并完成执行。##
+
+[#norm:Zawrs_exec_resume_rules]##insn:wrs.nto[] 和 insn:wrs.sto[] 指令因本地已使能的待处理中断而恢复执行时，遵循 insn:wfi[] 指令的规则。##
+
+[#norm:Zawrs_priv_illegal_instr_excp]##若 csr:mstatus[] 中的 csr::[tw]（超时等待）位置位，且在 M 模式以外的任何特权模式下执行 insn:wrs.nto[] 时，该指令未能在实现特定的有界时限内完成，则 insn:wrs.nto[] 指令将引发非法指令异常。##
+
+[#norm:Zawrs_virtual_instr_excp]##在 VS 模式或 VU 模式下执行时，若 csr:hstatus[] 中的 csr::[vtw] 位置位、csr:mstatus[] 中的 csr::[tw] 位清零，且 insn:wrs.nto[] 未在实现特定的有界时限内完成，则 insn:wrs.nto[] 指令将引发虚拟指令异常。##
+
+[NOTE]
+====
+由于 insn:wrs.sto[] 和 insn:wrs.nto[] 指令可能因对保留集的存储操作以外的原因完成执行，软件很可能需要通过循环等待，直到所需的存储操作发生。
+
+insn:wrs.sto[] 指令的超时时长在同一实现内以及不同实现之间都可能有显著差异。在典型实现中，该时长通常应约为片上缓存缺失延迟或无缓存主存访问延迟的 10～100 倍。
+
+与 insn:wfi[] 不同，规范并未规定：当起控制作用的 csr::[tw] 位为 0 时，在 U 模式下执行 insn:wrs.nto[] 会引发非法指令异常。通常并不预期会在 U 模式下使用 insn:wfi[]，并且在许多系统上，若在 U 模式下使用该指令，可能立即引发非法指令异常。与 insn:wfi[] 不同，insn:wrs.nto[] 则预期供 U 模式软件在等待内存更新且该等待没有截止期限时使用。
+====

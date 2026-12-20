@@ -1,0 +1,259 @@
+[[_rva23_profiles]]
+== RVA23 配置集
+
+RVA23 配置集旨在使 RISC-V 64 位应用处理器的实现保持一致，让二进制软件生态系统能够依赖大量确保具备的扩展和少量可发现的粗粒度选项。RVA23 明确不以仅支持最小特性集和大量细粒度扩展为目标，也不以此提高硬件实现的灵活性。
+
+本系列仅规定用户模式（RVA23U64）和监管模式（RVA23S64）配置集。
+
+[[_rva23u64_profile]]
+=== RVA23U64 配置集
+
+RVA23U64 配置集规定了 64 位应用处理器中用户模式执行环境可用的 ISA 特性。从以该配置集为目标的软件数量来看，它是应用处理器系列中最重要的配置集。
+
+[[_rva23u64_mandatory_base]]
+==== RVA23U64 强制基础
+
+RV64I 是 RVA23U64 的强制基础 ISA，采用小端序。按非特权架构规范的规定，`ECALL` 指令会引发请求陷阱并陷入执行环境。
+
+[[_rva23u64_mandatory_extensions]]
+==== RVA23U64 强制扩展
+
+以下强制扩展在 RVA22U64 中已存在：
+
+- extlink:m[] 整数乘法和除法。
+- extlink:a[] 原子指令。
+- extlink:f[] 单精度浮点指令。
+- extlink:d[] 双精度浮点指令。
+- extlink:c[] 压缩指令。
+- extlink:b[] 位操作指令。
+- extlink:zicsr[]  CSR 指令。存在 F 扩展即隐含这些指令。
+- extlink:zicntr[] 基础计数器和定时器。
+- extlink:zihpm[] 硬件性能计数器。
+- extlink:ziccif[] 同时具有一致性和可缓存性 PMA 的主存区域应支持取指；凡自然对齐、大小为 2 的幂且不超过 min(ILEN,XLEN)（即 RVA23 中为 32 位）的取指操作，均为原子操作。
+- extlink:ziccrse[] 同时具有一致性和可缓存性 PMA 的主存区域应支持 RsrvEventual。
+- extlink:ziccamoa[] 同时具有一致性和可缓存性 PMA 的主存区域应支持 AMOArithmetic。
+- extlink:zicclsm[] 同时具有一致性和可缓存性 PMA 的主存区域应支持非对齐加载和存储。
+- extlink:za64rs[] 保留集应连续、自然对齐，且大小不超过 64 字节。
+- extlink:zihintpause[] 暂停提示。
+- extlink:zic64b[] 缓存块大小应为 64 字节，并在地址空间中自然对齐。
+- extlink:zicbom[] 缓存块管理操作。
+- extlink:zicbop[] 缓存块预取操作。
+- extlink:zicboz[] 缓存块清零操作。
+- extlink:zfhmin[] 标量半精度浮点传送与转换。
+- extlink:zkt[] 执行延迟与数据无关。
+
+以下强制扩展为 RVA23U64 新增：
+
+- <<vector,**V**>> 向量扩展。
+
+NOTE: V 在 RVA22U64 中为可选扩展。
+
+- extlink:zvfhmin[] 向量最小半精度浮点。
+
+- extlink:zvbb[] 向量基本位操作指令。
+
+- extlink:zvkt[] 向量指令的执行延迟与数据无关。
+
+- extlink:zihintntl[] 非时间局部性提示。
+
+- extlink:zicond[] 整数条件操作。
+
+- extlink:zimop[] 可能操作。
+
+- extlink:zcmop[] 压缩可能操作。
+
+- extlink:zcb[] 附加压缩指令。
+
+- extlink:zfa[] 附加浮点指令。
+
+- extlink:zawrs[] 等待保留集指令。
+
+- <<sec:pm-exts,**Supm**>> 指针掩码，执行环境至少应提供选择 PMLEN=0 和 PMLEN=7 的方式。
+
+[[_rva23u64_optional_extensions]]
+==== RVA23U64 可选扩展
+
+[[_localized_options]]
+===== 局部化选项
+
+以下局部化选项为 RVA23U64 新增：
+
+- extlink:zvkng[] 采用 GCM 的 NIST 向量密码算法。
+- extlink:zvksg[] 采用 GCM 的 ShangMi 向量密码算法。
+
+NOTE: 在 RVA22 中作为选项的标量密码扩展 ext:zkn[] 和 ext:zks[]，在 RVA23 中不再是选项。其目标是推动硬件和软件厂商均转向使用向量密码，因为向量扩展现为强制要求，且向量密码比标量密码快得多。
+
+NOTE: 我们仅纳入了带 GCM 的 ext:zvkng[]/ext:zvksg[] 选项，以统一采用性能更高的密码方案。ext:zvbc[] 被列为供其他算法使用的开发选项，并将成为强制要求。标量 ext:zbc[] 现列为扩展选项，即它很可能不会成为强制要求。
+
+[[_development_options]]
+===== 开发选项
+
+以下是新的开发选项，拟在将来的 RVA 配置集中成为强制要求：
+
+- extlink:zabha[] 字节和半字原子内存操作。
+- extlink:zacas[] 比较并交换指令。
+- extlink:ziccamoc[] 同时具有一致性和可缓存性 PMA 的主存区域应提供 AMOCASQ 级别的 PMA 支持。
+
+NOTE: ext:ziccamoc[] 确保在主存区域中正确支持比较并交换指令。
+
+- extlink:zvbc[] 向量无进位乘法。
+- extlink:zama16b[] 对同时具有一致性和可缓存性 PMA 的主存区域进行非对齐加载、存储和 AMO 时，只要不跨越自然对齐的 16 字节边界，这些操作就是原子操作。
+
+[[_expansion_options]]
+===== 扩展选项
+
+以下扩展选项在 RVA22U64 中亦已存在：
+
+- extlink:zfh[] 标量半精度浮点。
+
+以下扩展选项为 RVA23U64 新增：
+
+- extlink:zbc[] 标量无进位乘法。
+- extlink:zicfilp[] 着陆垫。
+- extlink:zicfiss[] 影子栈。
+- extlink:zvfh[] 向量半精度浮点。
+- extlink:zfbfmin[] 标量 BF16 转换。
+- extlink:zvfbfmin[] 向量 BF16 转换。
+- extlink:zvfbfwma[] 向量 BF16 加宽乘加。
+
+[[_transitory_options]]
+===== 过渡选项
+
+RVA23U64 中没有过渡选项。
+
+NOTE: 标量密码在 RVA23U64 中不再是选项，但 ext:zbc[] 扩展现已作为扩展选项列出。
+
+[[_rva23u64_recommendations]]
+==== RVA23U64 建议
+
+强烈建议实现在尝试执行未实现的操作码时引发非法指令异常。
+
+[[_rva23s64_profile]]
+=== RVA23S64 配置集
+
+RVA23S64 配置集规定了 64 位应用处理器中监管模式执行环境可用的 ISA 特性。RVA23S64 基于特权架构 1.13 版。
+
+[[_rva23s64_mandatory_base]]
+==== RVA23S64 强制基础
+
+RV64I 是 RVA23S64 的强制基础 ISA，采用小端序。`ECALL` 指令按非特权架构规范的规定工作。用户模式下的 `ECALL` 会引发受控陷阱并陷入监管模式。监管模式下的 `ECALL` 会引发请求陷阱并陷入执行环境。
+
+[[_rva23s64_mandatory_extensions]]
+==== RVA23S64 强制扩展
+
+以下非特权扩展为强制扩展：
+
+- RVA23S64 的强制非特权扩展包括 RVA23U64 中的全部强制非特权扩展。
+
+- extlink:zifencei[] 取指屏障。
+
+NOTE: 规定 ext:zifencei[] 为强制扩展，是因为它是 RVA23 应用处理器中支持指令缓存一致性的唯一标准方式。未来可能将新的指令缓存一致性机制 ext:ziccid[] 添加为选项。
+
+以下特权扩展为强制扩展：
+
+- *Ss1p13*  监管架构 1.13 版。
+
+NOTE: Ss1p13 取代 Ss1p12。
+
+以下特权扩展在 RVA22S64 中也是强制扩展：
+
+- <<svbare,**Svbare**>> 应支持 `satp` 的 Bare 模式。
+
+- <<sv39,**Sv39**>> 基于页的 39 位虚拟内存系统。
+
+- <<svade,**Svade**>> 在 A 位已清零时访问页，或在 D 位已清零时写入页，均会引发页错误异常。
+
+- <<ssccptr,**Ssccptr**>> 同时具有可缓存性和一致性 PMA 的主存区域应支持硬件读取页表。
+
+- <<sstvecd,**Sstvecd**>> `stvec.MODE` 应能保存值 0（Direct）。当 `stvec.MODE=Direct` 时，`stvec.BASE` 应能保存任何有效的 4 字节对齐地址。
+
+- <<sstvala,**Sstvala**>> 对于加载、存储和取指引发的页错误、访问错误及非对齐异常，以及定义为向 stval 写入地址的断点异常（执行 `EBREAK` 或 `C.EBREAK` 指令导致的断点异常除外），应向 `stval` 写入导致异常的虚拟地址。
+  对于虚拟指令异常和非法指令异常，应向 `stval` 写入导致异常的指令。
+
+- <<sscounterenw,**Sscounterenw**>> 对于任何并非只读为 0 的 `hpmcounter`，`scounteren` 中的对应位应可写。
+
+- extlink:svpbmt[] 基于页的内存类型
+
+- extlink:svinval[] 细粒度地址转换缓存失效操作。
+
+以下为新的强制扩展：
+
+- extlink:svnapot[] NAPOT 转换连续性。
+
+NOTE: Svnapot 在 RVA22 中为可选扩展。
+
+- <<Sstc,**Sstc**>> 监管模式定时器中断。
+
+NOTE: Sstc 在 RVA22 中为可选扩展。
+
+- <<Sscofpmf,**Sscofpmf**>> 计数溢出和基于模式的过滤。
+
+- <<sec:pm-exts,**Ssnpm**>> 指针掩码，`senvcfg.PMM` 和 `henvcfg.PMM` 至少应支持 PMLEN=0 和 PMLEN=7 这两种设置。
+
+- <<ssu64xl,**Ssu64xl**>> `sstatus.UXL` 应能保存值 2（即应支持 UXLEN=64）。
+
+NOTE: Ssu64xl 在 RVA22 中为可选扩展。
+
+- <<sha,**Sha**>> 增强型虚拟机监控器扩展。
+
+NOTE: Sha 在 RVA22 中为可选扩展。
+
+[[_rva23s64_optional_extensions]]
+==== RVA23S64 可选扩展
+
+RVA23S64 的非特权选项与 RVA23U64 相同。
+
+RVA23S64 的特权选项列于以下各节。
+
+[[_localized_options_2]]
+===== 局部化选项
+
+RVA23S64 没有特权局部化选项。
+
+[[_development_options_2]]
+===== 开发选项
+
+RVA23S64 没有特权开发选项。
+
+[[_expansion_options_2]]
+===== 扩展选项
+
+以下特权扩展选项在 RVA22S64 中已存在：
+
+- <<sv48,**Sv48**>> 基于页的 48 位虚拟内存系统。
+
+- <<sv57,**Sv57**>> 基于页的 57 位虚拟内存系统。
+
+- extlink:zkr[]  熵 CSR。
+
+RVA23S64 新增以下特权扩展选项：
+
+- extlink:svadu[] 由硬件更新 A/D 位。
+
+- *Sdtrig* 调试触发器。
+
+- <<ssstrict,**Ssstrict**>> 不存在不符合规范的扩展。尝试执行标准编码空间或保留编码空间中未实现的操作码，或访问这些编码空间中未实现的 CSR，会引发非法指令异常，并产生进入监管模式陷阱处理程序的受控陷阱。
+
+NOTE: Ssstrict 不规定自定义编码空间或自定义 CSR 的行为。
+
+NOTE: Ssstrict 的定义适用于声称与 RVA23S64 兼容的执行环境，该执行环境应具有虚拟机监控器扩展。
+该执行环境将产生受控陷阱并陷入监管模式（无论该陷阱如何实现，包括但不限于在外层执行环境中进行模拟/委托）。
+Ssstrict（以及所有其他 RVA23S64 强制要求和选项）不适用于由虚拟机监控器运行的任何客户机 VM。
+RVA23S64 虚拟机监控器能提供同样与 RVA23S64 兼容的客户机 VM，但通过模拟支持更多的标准指令。
+RVA23S64 虚拟机监控器还可选择实现与 RVA23S64 不兼容的客户机 VM（例如缺少 H 扩展，或仅支持 RVA20S64）。
+
+- extlink:svvptc[] 页表项从无效转为有效的变化将在有限时间内可见，无需显式内存管理屏障。
+
+- <<sec:pm-exts,**Sspm**>> 监管模式指针掩码，监管执行环境至少应提供选择 PMLEN=0 和 PMLEN=7 的方式。
+
+[[_transitory_options_2]]
+===== 过渡选项
+
+RVA23S64 没有特权过渡选项。
+
+[[_rva23s64_recommendations]]
+==== RVA23S64 建议
+
+- 强烈建议实现在尝试执行未实现的操作码或访问未实现的 CSR 时引发非法指令异常。
+
+//

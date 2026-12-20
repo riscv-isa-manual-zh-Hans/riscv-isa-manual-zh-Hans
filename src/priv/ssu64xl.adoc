@@ -1,0 +1,5 @@
+[[ssu64xl]]
+=== Ssu64xl UXLEN=64 支持扩展，版本 1.0
+
+[[norm:Ssu64xl_uxl_sstatus]]
+若实现 Ssu64xl 扩展，则 `sstatus.UXL` 应能保存值 2（即应支持 UXLEN=64）。

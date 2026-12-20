@@ -1,0 +1,4 @@
+[submodule "docs-resources"]
+	path = docs-resources
+	url = https://github.com/riscv-isa-manual-zh-Hans/docs-resources
+	branch = zh-Hans

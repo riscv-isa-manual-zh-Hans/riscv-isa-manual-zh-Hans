@@ -1,0 +1,218 @@
+[[ext:smcsrind]]
+=== 用于间接 CSR 访问的 ext:smcsrind[] 和 ext:sscsrind[] 扩展
+
+[[_introduction_3]]
+==== 引言
+
+Smcsrind/Sscsrind 是一种 ISA 扩展，对最初作为
+https://github.com/riscv/riscv-aia[[.underline]#Smaia/Ssaia
+扩展#]一部分定义的间接 CSR 访问机制加以扩展，使其他扩展无须不必要地依赖 Smaia/Ssaia 即可使用该机制。
+
+该扩展具有两项优点：
+
+. 它提供了一种通过 CSR 访问寄存器数组的手段，无须在有限的 CSR 地址空间中分配大片地址。
+
+. 它使软件能按索引访问寄存器数组中的每个寄存器，无须使用为每个寄存器各设一个 case 分支的 switch 语句。
+
+[%unbreakable]
+[NOTE]
+====
+通过此扩展，CSR 使用选择值进行间接访问，这与使用标准 CSR 编号进行直接访问不同。可通过一种方法访问的 CSR，未必可通过另一种方法访问。选择值构成独立于 CSR 编号的地址空间，也独立于 Sdtrig 扩展中的 tselect 值。若某个 CSR 既可直接访问又可间接访问，则该 CSR 的选择值与其 CSR 编号无关。
+
+此外，机器级选择值和监管级选择值的地址空间相互独立；不过，扩展可将具有相同选择值的机器级 CSR 和监管级 CSR 定义为彼此的部分别名或完整别名。对于可从机器级委托给监管级的 CSR，通常会采用这种定义。
+====
+
+[[ext:sscsrind]]
+机器级扩展 *Smcsrind* 涵盖硬件线程在所有特权级上新增的全部 CSR 以及全部行为修改。对于监管级环境，扩展 *Sscsrind* 实质上与 Smcsrind 相同，只是不包括监管级不能直接可见的机器级 CSR 和行为。
+
+[[body]]
+==== 机器级 CSR
+
+[[norm:Smcsrind_m_csrs_tbl]]
+[width="100%",cols="15%,12%,12%,15%,46%",options="header",]
+|===
+|**编号** |**特权** |**位宽** |**名称** |**说明**
+|0x350 |MRW |XLEN |`miselect` |机器间接寄存器选择
+|0x351 |MRW |XLEN |`mireg` |机器间接寄存器别名
+|0x352 |MRW |XLEN |`mireg2` |机器间接寄存器别名 2
+|0x353 |MRW |XLEN |`mireg3` |机器间接寄存器别名 3
+|0x355 |MRW |XLEN |`mireg4` |机器间接寄存器别名 4
+|0x356 |MRW |XLEN |`mireg5` |机器间接寄存器别名 5
+|0x357 |MRW |XLEN |`mireg6` |机器间接寄存器别名 6
+|===
+
+[%unbreakable]
+[NOTE]
+====
+`mireg*` 的 CSR 编号并不连续，因为 miph 的 CSR 编号为 0x354。
+====
+
+上表列出的 CSR 为间接访问寄存器状态提供了一个窗口。[#norm:miselect_op]##`miselect` 的值确定读取或写入各机器间接别名 CSR（`mireg*`）时访问哪个寄存器。##[#norm:miselect_value_range]##`miselect` 的取值范围分配给依赖扩展，这些扩展针对每个 `miselect` 值，规定通过各 `mireg__i__` 寄存器可访问的寄存器状态。##[#norm:miselect_warl]##`miselect` 是 WARL 寄存器。##
+
+[#norm:miselect_min_sz]##`miselect` 寄存器至少实现足够多的位，以支持所有已实现的 `miselect` 值（这些值对应于利用 `miselect`/`mireg*` 间接访问寄存器状态的已实现扩展）。##若没有实现使用该寄存器的扩展，`miselect` 寄存器可为只读零。
+
+[[norm:miselect_msb_op]]
+最高有效位置位（位 XLEN - 1 = 1）的 `miselect` 值仅指定用于自定义用途，推测用于通过别名 CSR 访问自定义寄存器。最高有效位清零的 `miselect` 值仅指定用于标准用途，并在分配给标准架构扩展之前保持保留。若 XLEN 改变，`miselect` 的最高有效位移至新位置，并保留其原有值。
+
+[%unbreakable]
+[NOTE]
+====
+实现不必支持 `miselect` 的任何自定义值。
+====
+
+当 `miselect` 保存未实现的值时，从 M 模式访问 `mireg*` 的行为未指定（UNSPECIFIED）。
+
+[%unbreakable]
+[NOTE]
+====
+预计实现通常会对这类访问触发非法指令异常，从而例如可将其识别为软件缺陷。平台规范、配置集规范和特权 ISA 规范中的一者或多者可对这类访问的行为施加更多限制。
+====
+[[norm:mireg_access_on_legal_miselect]]
+当 `miselect` 保存已分配且已实现的区间内的编号时，尝试访问 `mireg*` 会产生特定行为；对于 `miselect` 与 `mireg__i__` 的每种组合，该行为由分配到此 `miselect` 值的扩展定义。
+
+[%unbreakable]
+[NOTE]
+====
+通常，每个 `mireg`*_i_* 会访问寄存器状态、访问只读 0 状态，或触发非法指令异常。
+
+对于 RV32，若扩展将间接访问的寄存器定义为 64 位宽，建议通过 `mireg`、`mireg2` 或 `mireg3` 之一访问该寄存器的低 32 位，并分别通过 `mireg4`、`mireg5` 或 `mireg6` 访问高 32 位。
+====
+
+[%unbreakable]
+[NOTE]
+====
+定义 6 个 `\*ireg*` 寄存器，是为了确保涵盖正在开发的扩展的需求，并留有一定增长空间。例如，对于与计数器 X 关联的 `siselect` 值，可用 `sireg`/`sireg2` 访问 `mhpmcounterX`/`mhpmeventX`，而用 `sireg4`/`sireg5` 访问 `mhpmcounterXh`/`mhpmeventXh`。借助 6 个 `\*ireg*` 寄存器，若含仅限 RV32 的 CSR，每个索引（`*iselect`）最多可访问 3 个 CSR 数组；若不含仅限 RV32 的 CSR，则每个索引值最多可访问 6 个 CSR 数组。
+====
+
+[[_supervisor_level_csrs]]
+==== 监管级 CSR
+
+[[norm:Sscsrind_s_csrs_tbl]]
+[width="100%",cols="15%,12%,12%,15%,46%",options="header",]
+|===
+|**编号** |**特权** |**位宽** |**名称** |**说明**
+|0x150 |SRW |XLEN |`siselect` |监管间接寄存器选择
+|0x151 |SRW |XLEN |`sireg` |监管间接寄存器别名
+|0x152 |SRW |XLEN |`sireg2` |监管间接寄存器别名 2
+|0x153 |SRW |XLEN |`sireg3` |监管间接寄存器别名 3
+|0x155 |SRW |XLEN |`sireg4` |监管间接寄存器别名 4
+|0x156 |SRW |XLEN |`sireg5` |监管间接寄存器别名 5
+|0x157 |SRW |XLEN |`sireg6` |监管间接寄存器别名 6
+|===
+
+若实现 S 模式，则应有上表中的 CSR。
+
+[#norm:siselect_min_range]##`siselect` 寄存器至少支持 0..0xFFF 的取值范围。##未来的扩展可定义超出此最小范围的取值范围。只有实现了此类扩展，`siselect` 才应支持更大的值。
+
+[%unbreakable]
+[NOTE]
+====
+即使该空间的大部分或全部可能保留或无法访问，仍要求 `siselect` 支持 0–0xFFF 的范围，这样 M 模式便能模拟此已实现范围内间接访问的寄存器，包括未来可能标准化的寄存器。
+====
+
+[[norm:siselect_msb_op]]
+最高有效位置位（位 XLEN - 1 = 1）的 `siselect` 值仅指定用于自定义用途，推测用于通过别名 CSR 访问自定义寄存器。最高有效位清零的 `siselect` 值仅指定用于标准用途，并在分配给标准架构扩展之前保持保留。若 XLEN 改变，`siselect` 的最高有效位移至新位置，并保留其原有值。
+
+[[norm:sireg_access_on_illegal_siselect]]
+当 `siselect` 保存在监管级未实现的值时，从 M 模式或 S 模式访问 `sireg*` 的行为未指定（UNSPECIFIED）。
+
+[%unbreakable]
+[NOTE]
+====
+建议实现对这类访问触发非法指令异常，以方便 M 模式按需模拟这些访问。
+====
+
+[%unbreakable]
+[NOTE]
+====
+若机器级已为 S 模式禁用某扩展，例如通过 CSR `menvcfg` 中某些字段的设置来禁用，则认为该扩展未在监管级实现。
+====
+
+[[norm:sireg_access_on_legal_siselect]]
+否则，当 `siselect` 保存标准定义且已实现的区间内的编号时，从 M 模式或 S 模式尝试访问 `sireg*` 会产生特定行为；对于 `siselect` 与 `sireg__i__` 的每种组合，该行为由分配到此 `siselect` 值的扩展定义。
+
+[%unbreakable]
+[NOTE]
+====
+通常，每个 `sireg`*_i_* 会访问寄存器状态、访问只读 0 状态，或触发非法指令异常；在虚拟机中执行的情况除外，下一节将介绍这种情况。
+====
+[[norm:Sscsrind_smode_csrs_sz]]
+请注意，`siselect` 和 `sireg*` 的位宽始终为当前 XLEN，而不是 SXLEN。因此，例如，若 MXLEN = 64 且 SXLEN = 32，则当前特权模式为 M（运行 RV64 代码）时，这些寄存器为 64 位；而特权模式为 S（RV32 代码）时，则为 32 位。
+
+[[_virtual_supervisor_level_csrs]]
+==== 虚拟监管级 CSR
+
+[[norm:Sscsrind_vs_csrs_tbl]]
+[width="100%",cols="15%,12%,12%,15%,46%",options="header",]
+|===
+|**编号** |**特权** |**位宽** |**名称** |**说明**
+|0x250 |HRW |XLEN |`vsiselect` |虚拟监管间接寄存器选择
+
+|0x251 |HRW |XLEN |`vsireg` |虚拟监管间接寄存器别名
+
+|0x252 |HRW |XLEN |`vsireg2` |虚拟监管间接寄存器别名 2
+
+|0x253 |HRW |XLEN |`vsireg3` |虚拟监管间接寄存器别名 3
+
+|0x255 |HRW |XLEN |`vsireg4` |虚拟监管间接寄存器别名 4
+
+|0x256 |HRW |XLEN |`vsireg5` |虚拟监管间接寄存器别名 5
+
+|0x257 |HRW |XLEN |`vsireg6` |虚拟监管间接寄存器别名 6
+|===
+
+若实现虚拟机监控器扩展，则应有上表中的 CSR。这些 VS CSR 均与监管级 CSR 对应，并在虚拟机中执行（VS 模式或 VU 模式）时代替相应的监管级 CSR。
+
+[#norm:vsiselect_min_range]##`vsiselect` 寄存器至少支持 0..0xFFF 的取值范围。##未来的扩展可定义超出此最小范围的取值范围。只有实现了此类扩展，`vsiselect` 才应支持更大的值。
+
+[%unbreakable]
+[NOTE]
+====
+即使该空间的大部分或全部可能保留或无法访问，仍要求 `vsiselect` 支持 0–0xFFF 的范围，这样虚拟机监控器便能模拟此已实现范围内间接访问的寄存器，包括未来可能标准化的寄存器。
+
+更一般地说，建议 `vsiselect` 和 `siselect` 实现相同的位数。这还可避免因 `vsiselect` 与 `siselect` 的位宽存在可观察的差异而造成虚拟化漏洞。
+====
+[[norm:vsiselect_msb_op]]
+最高有效位置位（位 XLEN - 1 = 1）的 `vsiselect` 值仅指定用于自定义用途，推测用于通过别名 CSR 访问自定义寄存器。最高有效位清零的 `vsiselect` 值仅指定用于标准用途，并在分配给标准架构扩展之前保持保留。若 XLEN 改变，`vsiselect` 的最高有效位移至新位置，并保留其原有值。
+
+对于别名 CSR `sireg*` 和 `vsireg*`，虚拟机监控器扩展关于何时触发虚拟指令异常的通常规则（取决于指令是否为 HS 限定指令）并不适用，而应改用本节针对 `sireg` 和 `vsireg` 给出的规则，但下节规定的要求可将其覆盖；同时实现 Smstateen 扩展时，下节要求优先于本节。
+
+[[norm:Sscsrind_virtual_inst_fault]]
+从 VS 模式或 VU 模式尝试直接访问 `vsiselect` 或 `vsireg*`，以及从 VU 模式尝试访问 `siselect` 或 `sireg*`，均会触发虚拟指令异常。
+
+当 `vsiselect` 保存在 HS 级未实现的值时，从 M 模式或 HS 模式访问 `vsireg*`，或从 VS 模式访问 `sireg*`（实际为 `vsireg*`），其行为未指定（UNSPECIFIED）。
+
+[%unbreakable]
+[NOTE]
+====
+建议实现对这类访问触发非法指令异常，以方便 M 模式按需模拟这些访问。
+====
+
+[[norm:vsireg_access_on_legal_vsiselect]]
+否则，当 `vsiselect` 保存标准定义且已实现的区间内的编号时，从具有足够特权的模式尝试访问 `vsireg*`，或从 VS 模式尝试访问 `sireg*`（实际为 `vsireg*`），会产生特定行为；对于 `vsiselect` 与 `vsireg__i__` 的每种组合，该行为由分配到此 `vsiselect` 值的扩展定义。
+
+[%unbreakable]
+[NOTE]
+====
+通常，每个 `vsireg`*_i_* 会访问寄存器状态、访问只读 0 状态，或触发异常（非法指令异常；或者，对于从 VS 模式进行的特定访问，触发虚拟指令异常）。当 `vsiselect` 保存在 HS 级已实现、但在 VS 级未实现的值时，从 VS 模式尝试访问 `sireg*`（实际为 `vsireg*`）通常会触发虚拟指令异常。不过，对于扩展特有的某些情形，采用不同行为可能更合适。
+====
+
+[[norm:Sscsrind_vsmode_csrs_sz]]
+与 `siselect` 和 `sireg*` 一样，`vsiselect` 和 `vsireg*` 的位宽始终为当前 XLEN，而不是 VSXLEN。因此，例如，若 HSXLEN = 64 且 VSXLEN = 32，则虚拟机监控器在 HS 模式（运行 RV64 代码）下访问时，这些寄存器为 64 位；而 VS 模式下的客户机 OS（RV32 代码）访问时，则为 32 位。
+
+[[_access_control_by_the_state_enable_csrs]]
+==== 状态使能 CSR 的访问控制
+
+[#norm:Sscsrind_csrs_access_control]##若 Smstateen 扩展与 Smcsrind 一同实现，状态使能寄存器 `mstateen0` 的位 60 控制对 `siselect`、`sireg*`、`vsiselect` 和 `vsireg*` 的访问。当 `mstateen0`[60]=0 时，在特权低于 M 模式的模式下尝试访问这些 CSR 之一，会触发非法指令异常。##与往常一样，状态使能 CSR 不影响 M 模式下任何状态的可访问性，只影响较低特权模式下的可访问性。有关更多说明，见 <<smstateen>> 中关于 Smstateen 扩展的文档。
+
+其他扩展可规定某些 mstateen 位控制对寄存器的访问，这些寄存器通过 `siselect` + `sireg*`、`vsiselect` + `vsireg*` 或二者间接访问。然而，无论其他 mstateen 位如何，若 `mstateen0`[60] = 1，从 VS 模式或 VU 模式直接访问 `vsiselect` 或 `vsireg*` 的所有尝试，以及从 VU 模式访问 `siselect` 或 `sireg*` 的所有尝试，仍会按上一节所述触发虚拟指令异常。
+
+[[norm:hypervisor_impl_csrs_access_control]]
+若实现虚拟机监控器扩展，同一位也在虚拟机监控器 CSR `hstateen0` 中定义，但仅控制对 `siselect` 和 `sireg*`（实际为 `vsiselect` 和 `vsireg*`）的访问，这些寄存器对应在 VS 模式或 VU 模式下执行的虚拟机可能访问的状态。当 `hstateen0`[60]=0 且 `mstateen0`[60]=1 时，从 VS 模式或 VU 模式访问 `siselect` 或 `sireg*` 的所有尝试均触发虚拟指令异常，而非非法指令异常，无论 `vsiselect` 的值或任何其他 mstateen 位为何。
+
+Ssstateen 扩展定义为 Smstateen 的监管级视图。因此，Sscsrind 与 Ssstateen 的组合包含上述为 `hstateen0` 定义的位，但不包含为 `mstateen0` 定义的位，因为机器级 CSR 对监管级不可见。
+
+[NOTE]
+====
+为可能在未来推出的 ext:sucsrind[] 扩展保留了 CSR 地址空间，该扩展将间接 CSR 访问扩展到用户模式。
+====

@@ -1,0 +1,8 @@
+[[shgatpa]]
+=== Shgatpa 转换模式支持扩展，版本 1.0
+
+[[norm:Shgatpa_satp_hgatp_mode_support]]
+若实现了 Shgatpa 扩展，则对于 `satp` 支持的每种虚拟内存方案 Sv__NN__，均应支持相应的 hgatp Sv__NN__x4 模式。
+
+[[norm:Shgatpa_hgatp_bare_mode]]
+Furthermore, the `hgatp` mode Bare must also be supported.

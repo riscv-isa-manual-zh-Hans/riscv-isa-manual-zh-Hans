@@ -1,0 +1,6 @@
+[[ext:b]]
+=== ext:b[] 应用处理器位操作扩展
+
+[#norm:B_extension_composition]##ext:b[] 标准扩展由 extlink:zba[]、extlink:zbb[] 和 extlink:zbs[] 扩展提供的指令组成。##
+
+//

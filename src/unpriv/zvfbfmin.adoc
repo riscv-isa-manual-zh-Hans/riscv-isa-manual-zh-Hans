@@ -1,0 +1,129 @@
+[[ext:zvfbfmin]]
+=== ext:zvfbfmin[] BF16 转换向量扩展
+
+该扩展提供支持 BF16 格式向量所需的最小指令集。由于它提供 BF16 值与 FP32 值之间的转换，因此使 BF16 可用作交换格式。
+
+[[norm:Zvfbfmin_depends_Zve32f]]
+该扩展依赖于 ext:zve32f[] 扩展。
+
+[NOTE]
+====
+虽然转换指令通常涵盖所有受支持的格式，但在这些扩展中，由于面向特定用例，我们仅支持 BF16 与 FP32 之间的转换。这些扩展旨在支持将 BF16 值用作 FP32 值的低精度版本的情形；在这种情形下，使用 BF16 可使存储、带宽和计算方面均获得 2 倍优势。在此用例中，通常将 BF16 值彼此相乘，并累加到 FP32 总和中。这些总和通常先转换为 BF16，再用作后续输入。对 BF16 值的运算可在 CPU 或松散耦合的协处理器上执行。
+
+后续扩展可能支持原生 BF16 算术运算。此类扩展可添加更多转换指令，使所有受支持的格式均可与 BF16 相互转换。
+====
+
+[NOTE]
+====
+BF16 的加、减、乘、除和平方根运算均可按如下方式忠实模拟：先将 BF16 操作数转换为单精度，采用单精度算术执行运算，再转换回 BF16。使用此方法执行 BF16 融合乘加时，对于某些输入，在 RNE 和 RMM 舍入模式下产生的结果可能存在 1 ulp 的偏差。
+
+BF16 与位宽大于 FP32 的格式之间的转换也可忠实模拟。从 BF16 进行的精确加宽转换，可通过先转换为 FP32、再从 FP32 转换为目标精度来合成。缩窄到 BF16 的转换，可先使用 insn:vfncvt.rod.f.f.w[] 通过一系列减半步骤转换为 FP32。最后一次从 FP32 到 BF16 的转换采用所需的舍入模式。
+====
+
+[[_insnvfncvtbf16_f_f_w]]
+==== insn:vfncvtbf16.f.f.w[]
+
+Synopsis::
+Vector convert FP32 to BF16
+
+Mnemonic::
+insn:vfncvtbf16.f.f.w[vd,vs2,vm]
+
+Encoding::
+[[norm:vfncvtbf16-f-f-w_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: '1010111', attr:['OP-V']},
+{bits: 5, name: 'vd'},
+{bits: 3, name: '001', attr:['OPFVV']},
+{bits: 5, name: '11101', attr:['vfncvtbf16']},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: 'vm'},
+{bits: 6, name: '010010', attr:['VFUNARY0']},
+]}
+....
+
+Reserved Encodings::
+[[norm:vfncvtbf16-f-f-w_sew_rsv]]
+* `SEW` is any value other than 16
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2"]
+|===
+|寄存器
+|方向
+|EEW
+|定义
+
+| Vs2 | 输入  | 32  | FP32 源操作数
+| Vd  | 输出 | 16  | BF16 结果
+|===
+
+
+
+说明::
+[[norm:vfncvtbf16-f-f-w_op]]
+从 FP32 到 BF16 的缩窄转换。根据 _frm_ 寄存器进行舍入。
+
+该指令类似于 insn:vfncvt.f.f.w[]，后者将 2*SEW 位宽格式的浮点值转换为 SEW 位宽格式。不过，此处的 SEW 位宽格式仅限于 BF16。
+
+异常：上溢、下溢、不精确、无效操作
+
+[[insns-vfwcvtbf16.f.f.v, Vector convert BF16 to FP32]]
+==== insn:vfwcvtbf16.f.f.v[]
+
+Synopsis::
+Vector convert BF16 to FP32
+
+Mnemonic::
+insn:vfwcvtbf16.f.f.v[vd,vs2,vm]
+
+Encoding::
+[[norm:vfwcvtbf16-f-f-v_enc]]
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: '1010111', attr:['OP-V']},
+{bits: 5, name: 'vd'},
+{bits: 3, name: '001', attr:['OPFVV']},
+{bits: 5, name: '01101', attr:['vfwcvtbf16']},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: 'vm'},
+{bits: 6, name: '010010', attr:['VFUNARY0']},
+]}
+....
+
+Reserved Encodings::
+[[norm:vfwcvtbf16-f-f-v_sew_rsv]]
+* `SEW` is any value other than 16
+
+Arguments::
+[%autowidth]
+[%header,cols="4,2,2,2"]
+|===
+|寄存器
+|方向
+|EEW
+|定义
+
+| Vs2 | 输入  | 16  | BF16 源操作数
+| Vd  | 输出 | 32  | FP32 结果
+|===
+
+说明::
+[[norm:vfwcvtbf16-f-f-v_op]]
+从 BF16 到 FP32 的加宽转换。该转换是精确的。
+
+该指令类似于 insn:vfwcvt.f.f.v[]，后者将 SEW 位宽格式的浮点值转换为 2*SEW 位宽格式。不过，此处的 SEW 位宽格式仅限于 BF16。
+
+[NOTE]
+====
+若输入为规格化数或无穷大，则将 BF16 编码值左移 16 位，并将最低 16 位均写为 0。
+====
+
+异常：无效操作
+
+//

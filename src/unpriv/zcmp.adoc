@@ -1,0 +1,1269 @@
+[[ext:zcmp]]
+=== 用于压缩序言和尾声的 ext:zcmp[] 扩展
+
+ext:zcmp[] 扩展增添了可大幅缩减过程序言和尾声静态代码大小的指令。这些指令统称为 insn:push[]/insn:pop[]：
+
+* <<#insns-cm_push>>
+* <<#insns-cm_pop>>
+* <<#insns-cm_popret>>
+* <<#insns-cm_popretz>>
+
+ext:zcmp[] 扩展与 ext:zcd[] 扩展冲突。
+
+ext:zcmp[] 扩展依赖于 extlink:zca[] 扩展。
+
+术语 insn:push[] 指 insn:cm.push[]。
+
+术语 insn:pop[] 指 insn:cm.pop[]。
+
+术语 insn:popret[] 指 insn:cm.popret[] 和 insn:cm.popretz[]。
+
+本节介绍这些指令的共同细节。
+
+[[_insnpushinsnpop_functional_overview]]
+==== insn:push[]/insn:pop[] 功能概述
+
+insn:push[]、insn:pop[] 和 insn:popret[] 用于缩减函数序言和尾声的大小。
+
+. insn:push[] 指令：
+** 调整栈指针以创建栈帧；
+** 将寄存器列表指定的寄存器压入（存储到）栈帧。
+
+. insn:pop[] 指令：
+** 从栈帧弹出（加载）寄存器列表中的寄存器；
+** 调整栈指针以销毁栈帧。
+
+. insn:popret[] 指令：
+** 从栈帧弹出（加载）寄存器列表中的寄存器；
+** insn:cm.popretz[] 还将 0 移至 __a0__，作为返回值；
+** 调整栈指针以销毁栈帧；
+** 执行 __ret__ 指令以从函数返回。
+
+<<<
+[[_example_usage]]
+==== 用法示例
+
+本示例说明 insn:push[] 和 insn:popret[] 的用法。
+
+EMBench 基准测试 picojpeg 中的 __processMarkers__ 函数位于 GitHub 上的以下文件中：https://github.com/embench/embench-iot/blob/master/src/picojpeg/libpicojpeg.c[libpicojpeg.c]
+
+使用 GCC10 编译后的序言和尾声如下：
+
+[source,asm]
+----
+
+   0001098a <processMarkers>:
+   1098a:       711d                    addi    sp,sp,-96 ;#cm.push(1)
+   1098c:       c8ca                    sw      s2,80(sp) ;#cm.push(2)
+   1098e:       c6ce                    sw      s3,76(sp) ;#cm.push(3)
+   10990:       c4d2                    sw      s4,72(sp) ;#cm.push(4)
+   10992:       ce86                    sw      ra,92(sp) ;#cm.push(5)
+   10994:       cca2                    sw      s0,88(sp) ;#cm.push(6)
+   10996:       caa6                    sw      s1,84(sp) ;#cm.push(7)
+   10998:       c2d6                    sw      s5,68(sp) ;#cm.push(8)
+   1099a:       c0da                    sw      s6,64(sp) ;#cm.push(9)
+   1099c:       de5e                    sw      s7,60(sp) ;#cm.push(10)
+   1099e:       dc62                    sw      s8,56(sp) ;#cm.push(11)
+   109a0:       da66                    sw      s9,52(sp) ;#cm.push(12)
+   109a2:       d86a                    sw      s10,48(sp);#cm.push(13)
+   109a4:       d66e                    sw      s11,44(sp);#cm.push(14)
+...
+   109f4:       4501                    li      a0,0      ;#cm.popretz(1)
+   109f6:       40f6                    lw      ra,92(sp) ;#cm.popretz(2)
+   109f8:       4466                    lw      s0,88(sp) ;#cm.popretz(3)
+   109fa:       44d6                    lw      s1,84(sp) ;#cm.popretz(4)
+   109fc:       4946                    lw      s2,80(sp) ;#cm.popretz(5)
+   109fe:       49b6                    lw      s3,76(sp) ;#cm.popretz(6)
+   10a00:       4a26                    lw      s4,72(sp) ;#cm.popretz(7)
+   10a02:       4a96                    lw      s5,68(sp) ;#cm.popretz(8)
+   10a04:       4b06                    lw      s6,64(sp) ;#cm.popretz(9)
+   10a06:       5bf2                    lw      s7,60(sp) ;#cm.popretz(10)
+   10a08:       5c62                    lw      s8,56(sp) ;#cm.popretz(11)
+   10a0a:       5cd2                    lw      s9,52(sp) ;#cm.popretz(12)
+   10a0c:       5d42                    lw      s10,48(sp);#cm.popretz(13)
+   10a0e:       5db2                    lw      s11,44(sp);#cm.popretz(14)
+   10a10:       6125                    addi    sp,sp,96  ;#cm.popretz(15)
+   10a12:       8082                    ret               ;#cm.popretz(16)
+----
+
+<<<
+
+使用 GCC 选项 __-msave-restore__ 时，输出如下：
+
+[source,asm]
+----
+0001080e <processMarkers>:
+   1080e:       73a012ef                jal     t0,11f48 <__riscv_save_12>
+   10812:       1101                    addi    sp,sp,-32
+...
+   10862:       4501                    li      a0,0
+   10864:       6105                    addi    sp,sp,32
+   10866:       71e0106f                j       11f84 <__riscv_restore_12>
+----
+
+使用 insn:push[]/insn:popret[] 后，代码缩减为：
+
+[source,asm]
+----
+0001080e <processMarkers>:
+   1080e:       b8fa                    cm.push    \{ra,s0-s11},-96
+...
+   10866:       bcfa                    cm.popretz \{ra,s0-s11}, 96
+----
+
+序言和尾声的大小从原始代码的 60 字节，缩减为使用 __-msave-restore__ 时的 14 字节，再缩减为使用 insn:push[] 和 insn:popret[] 时的 4 字节。除了缩减代码大小外，insn:push[] 和 insn:popret[] 还消除了调用毫代码 __save/restore__ 例程所产生的分支，因此也可能提升性能。
+
+[NOTE]
+====
+当目标函数超出 ±1{nbsp}MB 范围时，对 __<riscv_save_0>/<riscv_restore_0>__ 的调用变为 64 位，使序言和尾声的大小增至 22 字节。
+====
+
+[NOTE]
+====
+insn:pop[] 通常用于尾调用序列；在这类序列中，销毁栈帧后不使用 __ret__ 返回至 __ra__。
+====
+
+[#pushpop-areg-list]
+
+[[pushpop-areg-list]]
+===== 栈指针调整处理
+
+这些指令都会自动调整栈指针，调整量足以覆盖保存或恢复寄存器所需的内存。此外，编码中的 __spimm__ 字段允许以 16 字节为额外增量调整栈指针。编码中仅提供很小的受限范围；若该范围不足，可使用单独的 insn:c.addi16sp[] 扩大调整范围。
+
+[[_register_list_handling]]
+===== 寄存器列表处理
+
+若不同时加入 __s11__，则不支持 __\{ra, s0-s10}__ 寄存器列表。因此，这种情况下应使用 __\{ra, s0-s11}__ 寄存器列表。
+
+[#pushpop-idempotent-memory]
+==== insn:push[]/insn:pop[] 故障处理
+
+[[norm:Zcmp_reexecute]]
+要正确执行，__sp__ 应指向幂等内存（另见 <<pushpop_non-idem-mem>>），因为处理器核应能处理在该序列执行期间检测到的陷阱。从陷阱处理程序返回后，会重新执行整个 insn:push[]/insn:pop[] 序列，且在该序列执行期间可能发生多次陷入。
+
+[#norm:Zcmp_trap]##若序列执行期间发生陷阱，则将 __xEPC__ 更新为该指令的 PC；若该陷阱为访问故障且 __xTVAL__ 不是只读零，则将 __xTVAL__ 更新为故障地址；并将 __xCAUSE__ 更新为陷阱类型。##
+
+NOTE: 在该序列执行期间是否也能响应中断，由实现定义。
+
+[#pushpop-software-view]
+==== 软件视角下的执行过程
+
+[[_software_view_of_the_insnpush_sequence]]
+===== 软件视角下的 insn:push[] 序列
+
+从软件视角看，insn:push[] 序列表现为：
+
+* 一系列存储操作，写入伪代码要求的字节：
+** 可按任意顺序写入这些字节；
+** 可将这些字节合并为更大的访问；
+** 任一字节均可写入多次。
+* 一次栈指针调整
+
+[NOTE]
+====
+若实现允许在序列执行期间响应中断，且中断处理程序使用 __sp__ 分配栈内存，则处理程序可能覆写中断前已存储的数据。这是安全的，因为内存具有幂等性，并且恢复执行后会重新执行这些存储操作。
+====
+
+[#norm:Zcmp_push_sp_commit]##仅当确定整个 insn:push[] 指令都将提交时，才应提交栈指针调整。##
+
+[[norm:Zcmp_bus_fault]]
+存储操作还可能从总线返回非精确故障。处理器核实现是在继续执行序列的最后阶段之前等待总线响应，还是在完成 insn:push[] 指令后处理错误响应，由平台定义。
+
+<<<
+
+例如：
+
+[source,asm]
+----
+cm.push  \{ra, s0-s5}, -64
+----
+
+从软件看，其表现为：
+
+[source,asm]
+----
+# any or all of these store instructions may execute multiple times,
+# and may be visible to the interrupt handler below the stack pointer
+sw  s5, -4(sp)
+sw  s4, -8(sp)
+sw  s3,-12(sp)
+sw  s2,-16(sp)
+sw  s1,-20(sp)
+sw  s0,-24(sp)
+sw  ra,-28(sp)
+
+# this must only execute once, and will only execute after all stores
+# completed without any precise faults, therefore this update is only
+# visible in the interrupt/exception handler if cm.push has completed
+addi sp, sp, -64
+----
+
+[[_software_view_of_the_insnpopinsnpopret_sequence]]
+===== 软件视角下的 insn:pop[]/insn:popret[] 序列
+
+从软件视角看，insn:pop[]/insn:popret[] 序列表现为：
+
+* 一系列加载操作，读取伪代码要求的字节：
+** 可按任意顺序加载这些字节；
+** 可将这些字节合并为更大的访问；
+** 任一字节均可加载多次。
+* 一次栈指针调整；
+* 一个可选的 insn:li[a0,0]；
+* 一个可选的 insn:ret[]。
+
+若序列执行期间发生陷阱，陷阱前已执行的任何加载操作都可能更新架构状态。陷阱处理程序完成后会重新执行这些加载操作，从而覆写这些值。因此，实现可在因故障陷入前更新部分目标寄存器。
+
+[#norm:Zcmp_pop_sp_commit]##仅当确定整个 insn:pop[]/insn:popret[] 指令都将提交时，才应提交可选的 insn:li[a0,0]、栈指针调整和可选的 insn:ret[]。##
+
+对于 insn:popret[]，一旦提交栈指针调整，就应执行 insn:ret[]。
+
+<<<
+例如：
+
+[source,asm]
+----
+cm.popretz \{ra, s0-s3}, 32;
+----
+
+从软件看，其表现为：
+
+[source,asm]
+----
+# any or all of these load instructions may execute multiple times
+# and may be visible in the interrupt/exception handler
+lw   s3, 28(sp)
+lw   s2, 24(sp)
+lw   s1, 20(sp)
+lw   s0, 16(sp)
+lw   ra, 12(sp)
+
+# these must only execute once, will only execute after all loads
+# complete successfully all instructions must execute atomically
+# therefore these updates are not visible in the interrupt/exception handler
+li a0, 0
+addi sp, sp, 32
+ret
+----
+
+[[pushpop_non-idem-mem,Non-idempotent memory handling]]
+==== 非幂等内存处理
+
+实现可能需要对非幂等内存发射 insn:push[]/insn:pop[] 指令。
+
+若处理器核实现不支持对非幂等内存执行 insn:push[]/insn:pop[]，则可使用幂等性 PMA 检测此类访问，并触发加载（insn:pop[]/insn:popret[]）或存储（insn:push[]）访问故障异常，以避免产生不可预测的结果。
+
+软件仅宜在能容忍因异常而重复发射所需内存访问的情况下，对非幂等内存区域使用这些指令。
+
+<<<
+
+[[_example_rv32i_insnpushinsnpop_sequences]]
+==== RV32I insn:push[]/insn:pop[] 序列示例
+
+所列示例展示加载/存储序列的展开和栈调整。未包含 insn:cm.popret[] 和 insn:cm.popretz[] 的示例，因为在所有情况下，它们的展开序列与 insn:cm.pop[] 的差异都极小。
+
+[[_insncm_pushra_s0_s2_64]]
+===== insn:cm.push[\{ra, s0-s2},-64]
+
+编码：__rlist__=7，__spimm__=3
+
+展开为：
+
+[source,asm]
+----
+sw  s2,  -4(sp);
+sw  s1,  -8(sp);
+sw  s0, -12(sp);
+sw  ra, -16(sp);
+addi sp, sp, -64;
+----
+
+[[_insncm_pushra_s0_s11_112]]
+===== insn:cm.push[\{ra, s0-s11},-112]
+
+编码：__rlist__=15，__spimm__=3
+
+展开为：
+
+[source,asm]
+----
+sw  s11,  -4(sp);
+sw  s10,  -8(sp);
+sw  s9,  -12(sp);
+sw  s8,  -16(sp);
+sw  s7,  -20(sp);
+sw  s6,  -24(sp);
+sw  s5,  -28(sp);
+sw  s4,  -32(sp);
+sw  s3,  -36(sp);
+sw  s2,  -40(sp);
+sw  s1,  -44(sp);
+sw  s0,  -48(sp);
+sw  ra,  -52(sp);
+addi sp, sp, -112;
+----
+
+<<<
+
+[[_insncm_popra16]]
+===== insn:cm.pop[\{ra},16]
+
+编码：__rlist__=4，__spimm__=0
+
+展开为：
+
+[source,asm]
+----
+lw   ra, 12(sp);
+addi sp, sp, 16;
+----
+
+[[_insncm_popra_s0_s348]]
+===== insn:cm.pop[\{ra, s0-s3},48]
+
+编码：__rlist__=8，__spimm__=1
+
+展开为：
+
+[source,asm]
+----
+lw   s3, 44(sp);
+lw   s2, 40(sp);
+lw   s1, 36(sp);
+lw   s0, 32(sp);
+lw   ra, 28(sp);
+addi sp, sp, 48;
+----
+
+[[_insncm_popra_s0_s464]]
+===== insn:cm.pop[\{ra, s0-s4},64]
+
+编码：__rlist__=9，__spimm__=2
+
+展开为：
+
+[source,asm]
+----
+lw   s4, 60(sp);
+lw   s3, 56(sp);
+lw   s2, 52(sp);
+lw   s1, 48(sp);
+lw   s0, 44(sp);
+lw   ra, 40(sp);
+addi sp, sp, 64;
+----
+
+
+<<<
+[#insns-cm_push,reftext="cm.push"]
+==== insn:cm.push[]
+
+Synopsis::
+
+Create stack frame: store ra and 0 to 12 saved registers to the stack frame, optionally allocate additional stack space.
+
+Mnemonic::
+
+insn:cm.push[\{reg_list},-stack_adj]
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x2,      attr: ['C2'] },
+    { bits:  2, name: 'spimm',  attr: [] },
+    { bits:  4, name: 'rlist',  attr: [] },
+    { bits:  5, name: 0x18,     attr: [] },
+    { bits:  3, name: 0x5,      attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+[NOTE]
+====
+__rlist__ 的值 0 至 3 保留供未来名为 insn:cm.push.e[] 的 EABI 变体使用。
+====
+
+汇编语法：
+
+[source,asm]
+--
+cm.push \{reg_list},  -stack_adj
+cm.push {xreg_list}, -stack_adj
+--
+
+汇编语法中使用的变量定义如下。
+
+[source,sail]
+----
+RV32E:
+
+switch (rlist){
+  case  4: \{reg_list="ra";         xreg_list="x1";}
+  case  5: \{reg_list="ra, s0";     xreg_list="x1, x8";}
+  case  6: \{reg_list="ra, s0-s1";  xreg_list="x1, x8-x9";}
+  default: reserved();
+}
+stack_adj      = stack_adj_base + spimm * 16;
+----
+
+[source,sail]
+----
+RV32I, RV64:
+switch (rlist){
+  case  4: \{reg_list="ra";         xreg_list="x1";}
+  case  5: \{reg_list="ra, s0";     xreg_list="x1, x8";}
+  case  6: \{reg_list="ra, s0-s1";  xreg_list="x1, x8-x9";}
+  case  7: \{reg_list="ra, s0-s2";  xreg_list="x1, x8-x9, x18";}
+  case  8: \{reg_list="ra, s0-s3";  xreg_list="x1, x8-x9, x18-x19";}
+  case  9: \{reg_list="ra, s0-s4";  xreg_list="x1, x8-x9, x18-x20";}
+  case 10: \{reg_list="ra, s0-s5";  xreg_list="x1, x8-x9, x18-x21";}
+  case 11: \{reg_list="ra, s0-s6";  xreg_list="x1, x8-x9, x18-x22";}
+  case 12: \{reg_list="ra, s0-s7";  xreg_list="x1, x8-x9, x18-x23";}
+  case 13: \{reg_list="ra, s0-s8";  xreg_list="x1, x8-x9, x18-x24";}
+  case 14: \{reg_list="ra, s0-s9";  xreg_list="x1, x8-x9, x18-x25";}
+  //note - to include s10, s11 must also be included
+  case 15: \{reg_list="ra, s0-s11"; xreg_list="x1, x8-x9, x18-x27";}
+  default: reserved();
+}
+stack_adj      = stack_adj_base + spimm * 16;
+----
+
+[source,sail]
+----
+RV32E:
+
+stack_adj_base = 16;
+Valid values:
+stack_adj      = [16|32|48|64];
+----
+
+[source,sail]
+----
+RV32I:
+
+switch (rlist) {
+  case  4.. 7: stack_adj_base = 16;
+  case  8..11: stack_adj_base = 32;
+  case 12..14: stack_adj_base = 48;
+  case     15: stack_adj_base = 64;
+}
+
+Valid values:
+switch (rlist) {
+  case  4.. 7: stack_adj = [16|32|48| 64];
+  case  8..11: stack_adj = [32|48|64| 80];
+  case 12..14: stack_adj = [48|64|80| 96];
+  case     15: stack_adj = [64|80|96|112];
+}
+----
+
+[source,sail]
+----
+RV64:
+
+switch (rlist) {
+  case  4.. 5: stack_adj_base =  16;
+  case  6.. 7: stack_adj_base =  32;
+  case  8.. 9: stack_adj_base =  48;
+  case 10..11: stack_adj_base =  64;
+  case 12..13: stack_adj_base =  80;
+  case     14: stack_adj_base =  96;
+  case     15: stack_adj_base = 112;
+}
+
+Valid values:
+switch (rlist) {
+  case  4.. 5: stack_adj = [ 16| 32| 48| 64];
+  case  6.. 7: stack_adj = [ 32| 48| 64| 80];
+  case  8.. 9: stack_adj = [ 48| 64| 80| 96];
+  case 10..11: stack_adj = [ 64| 80| 96|112];
+  case 12..13: stack_adj = [ 80| 96|112|128];
+  case     14: stack_adj = [ 96|112|128|144];
+  case     15: stack_adj = [112|128|144|160];
+}
+----
+
+<<<
+Description::
+
+This instruction [#norm:cm-push_op]#pushes (stores) the registers in _reg_list_ to the memory below the stack pointer,
+and then creates the stack frame by decrementing the stack pointer by _stack_adj_,
+including any additional stack space requested by the value of _spimm_.#
+
+
+[NOTE]
+====
+所有 ABI 寄存器映射均针对 UABI。计划在 EABI 冻结后提供 EABI 版本。
+====
+
+更多信息见 ext:zcmp[]。
+
+栈调整量计算：
+
+__stack_adj_base__ 是容纳列表中寄存器所需的最小字节数，其值为 16 字节地址增量的整数倍。
+
+__spimm__ 是为栈帧额外分配的 16 字节地址增量的数量。
+
+总栈调整量表示栈帧的总大小，按上述定义，等于 __stack_adj_base__ 加上 __spimm__ 乘以 16。
+
+Prerequisites::
+
+None
+
+等价的 32 位指令：
+
+不存在直接等效的编码
+
+Operation::
+
+The first section of pseudocode may be executed multiple times before the instruction successfully completes.
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+if (XLEN==32) bytes=4; else bytes=8;
+
+addr=sp-bytes;
+for(i in 27,26,25,24,23,22,21,20,19,18,9,8,1)  {
+  //if register i is in xreg_list
+  if (xreg_list[i]) {
+    switch(bytes) {
+      4:  asm("sw x[i], 0(addr)");
+      8:  asm("sd x[i], 0(addr)");
+    }
+    addr-=bytes;
+  }
+}
+----
+
+伪代码的最后一部分以原子方式执行，且仅当上述部分在未发生任何异常或中断的情况下完成后才执行。
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+sp-=stack_adj;
+----
+
+<<<
+[#insns-cm_pop,reftext="cm.pop"]
+==== insn:cm.pop[]
+
+Synopsis::
+
+Destroy stack frame: load ra and 0 to 12 saved registers from the stack frame, deallocate the stack frame.
+
+Mnemonic::
+
+insn:cm.pop[\{reg_list},stack_adj]
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x2,      attr: ['C2'] },
+    { bits:  2, name: 'spimm',  attr: [] },
+    { bits:  4, name: 'rlist',  attr: [] },
+    { bits:  5, name: 0x1a,     attr: [] },
+    { bits:  3, name: 0x5,      attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+[NOTE]
+====
+__rlist__ 的值 0 至 3 保留供未来名为 insn:cm.pop.e[] 的 EABI 变体使用。
+====
+
+汇编语法：
+
+[source,asm]
+----
+cm.pop \{reg_list},  stack_adj
+cm.pop {xreg_list}, stack_adj
+----
+
+汇编语法中使用的变量定义如下。
+
+[source,sail]
+----
+RV32E:
+switch (rlist){
+  case  4: \{reg_list="ra";         xreg_list="x1";}
+  case  5: \{reg_list="ra, s0";     xreg_list="x1, x8";}
+  case  6: \{reg_list="ra, s0-s1";  xreg_list="x1, x8-x9";}
+  default: reserved();
+}
+stack_adj      = stack_adj_base + spimm * 16;
+----
+
+[source,sail]
+----
+RV32I, RV64:
+switch (rlist){
+  case  4: \{reg_list="ra";         xreg_list="x1";}
+  case  5: \{reg_list="ra, s0";     xreg_list="x1, x8";}
+  case  6: \{reg_list="ra, s0-s1";  xreg_list="x1, x8-x9";}
+  case  7: \{reg_list="ra, s0-s2";  xreg_list="x1, x8-x9, x18";}
+  case  8: \{reg_list="ra, s0-s3";  xreg_list="x1, x8-x9, x18-x19";}
+  case  9: \{reg_list="ra, s0-s4";  xreg_list="x1, x8-x9, x18-x20";}
+  case 10: \{reg_list="ra, s0-s5";  xreg_list="x1, x8-x9, x18-x21";}
+  case 11: \{reg_list="ra, s0-s6";  xreg_list="x1, x8-x9, x18-x22";}
+  case 12: \{reg_list="ra, s0-s7";  xreg_list="x1, x8-x9, x18-x23";}
+  case 13: \{reg_list="ra, s0-s8";  xreg_list="x1, x8-x9, x18-x24";}
+  case 14: \{reg_list="ra, s0-s9";  xreg_list="x1, x8-x9, x18-x25";}
+  //note - to include s10, s11 must also be included
+  case 15: \{reg_list="ra, s0-s11"; xreg_list="x1, x8-x9, x18-x27";}
+  default: reserved();
+}
+stack_adj      = stack_adj_base + spimm * 16;
+----
+
+[source,sail]
+----
+RV32E:
+
+stack_adj_base = 16;
+Valid values:
+stack_adj      = [16|32|48|64];
+----
+
+[source,sail]
+----
+RV32I:
+
+switch (rlist) {
+  case  4.. 7: stack_adj_base = 16;
+  case  8..11: stack_adj_base = 32;
+  case 12..14: stack_adj_base = 48;
+  case     15: stack_adj_base = 64;
+}
+
+Valid values:
+switch (rlist) {
+  case  4.. 7: stack_adj = [16|32|48| 64];
+  case  8..11: stack_adj = [32|48|64| 80];
+  case 12..14: stack_adj = [48|64|80| 96];
+  case     15: stack_adj = [64|80|96|112];
+}
+----
+
+[source,sail]
+----
+RV64:
+
+switch (rlist) {
+  case  4.. 5: stack_adj_base =  16;
+  case  6.. 7: stack_adj_base =  32;
+  case  8.. 9: stack_adj_base =  48;
+  case 10..11: stack_adj_base =  64;
+  case 12..13: stack_adj_base =  80;
+  case     14: stack_adj_base =  96;
+  case     15: stack_adj_base = 112;
+}
+
+Valid values:
+switch (rlist) {
+  case  4.. 5: stack_adj = [ 16| 32| 48| 64];
+  case  6.. 7: stack_adj = [ 32| 48| 64| 80];
+  case  8.. 9: stack_adj = [ 48| 64| 80| 96];
+  case 10..11: stack_adj = [ 64| 80| 96|112];
+  case 12..13: stack_adj = [ 80| 96|112|128];
+  case     14: stack_adj = [ 96|112|128|144];
+  case     15: stack_adj = [112|128|144|160];
+}
+----
+
+<<<
+
+Description::
+
+[#norm:cm-pop_op]#This instruction pops (loads) the registers in _reg_list_ from stack memory,
+and then adjusts the stack pointer by _stack_adj_.#
+
+[NOTE]
+====
+所有 ABI 寄存器映射均针对 UABI。计划在 EABI 冻结后提供 EABI 版本。
+====
+
+更多信息见 ext:zcmp[]。
+
+栈调整量计算：
+
+__stack_adj_base__ 是容纳列表中寄存器所需的最小字节数，其值为 16 字节地址增量的整数倍。
+
+__spimm__ 是为栈帧额外分配的 16 字节地址增量的数量。
+
+总栈调整量表示栈帧的总大小，按上述定义，等于 __stack_adj_base__ 加上 __spimm__ 乘以 16。
+
+Prerequisites::
+
+None
+
+等价的 32 位指令：
+
+不存在直接等效的编码
+
+Operation::
+
+The first section of pseudocode may be executed multiple times before the instruction successfully completes.
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+if (XLEN==32) bytes=4; else bytes=8;
+
+addr=sp+stack_adj-bytes;
+for(i in 27,26,25,24,23,22,21,20,19,18,9,8,1)  {
+  //if register i is in xreg_list
+  if (xreg_list[i]) {
+    switch(bytes) {
+      4:  asm("lw x[i], 0(addr)");
+      8:  asm("ld x[i], 0(addr)");
+    }
+    addr-=bytes;
+  }
+}
+----
+
+伪代码的最后一部分以原子方式执行，且仅当上述部分在未发生任何异常或中断的情况下完成后才执行。
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+sp+=stack_adj;
+----
+
+<<<
+[#insns-cm_popretz,reftext="cm.popretz"]
+==== insn:cm.popretz[]
+
+Synopsis::
+
+Destroy stack frame: load ra and 0 to 12 saved registers from the stack frame, deallocate the stack frame, move zero into a0, return to ra.
+
+Mnemonic::
+
+insn:cm.popretz[\{reg_list},stack_adj]
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x2,             attr: ['C2'] },
+    { bits:  2, name: 'spimm',  attr: [] },
+    { bits:  4, name: 'rlist',         attr: [] },
+    { bits:  5, name: 0x1c,            attr: [] },
+    { bits:  3, name: 0x5,             attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+[NOTE]
+====
+__rlist__ 的值 0 至 3 保留供未来名为 insn:cm.popretz.e[] 的 EABI 变体使用。
+====
+
+汇编语法：
+
+[source,sail]
+----
+cm.popretz \{reg_list},  stack_adj
+cm.popretz {xreg_list}, stack_adj
+----
+
+[source,sail]
+----
+RV32E:
+switch (rlist){
+  case  4: \{reg_list="ra";         xreg_list="x1";}
+  case  5: \{reg_list="ra, s0";     xreg_list="x1, x8";}
+  case  6: \{reg_list="ra, s0-s1";  xreg_list="x1, x8-x9";}
+  default: reserved();
+}
+stack_adj      = stack_adj_base + spimm * 16;
+----
+
+[source,sail]
+----
+RV32I, RV64:
+
+switch (rlist){
+  case  4: \{reg_list="ra";         xreg_list="x1";}
+  case  5: \{reg_list="ra, s0";     xreg_list="x1, x8";}
+  case  6: \{reg_list="ra, s0-s1";  xreg_list="x1, x8-x9";}
+  case  7: \{reg_list="ra, s0-s2";  xreg_list="x1, x8-x9, x18";}
+  case  8: \{reg_list="ra, s0-s3";  xreg_list="x1, x8-x9, x18-x19";}
+  case  9: \{reg_list="ra, s0-s4";  xreg_list="x1, x8-x9, x18-x20";}
+  case 10: \{reg_list="ra, s0-s5";  xreg_list="x1, x8-x9, x18-x21";}
+  case 11: \{reg_list="ra, s0-s6";  xreg_list="x1, x8-x9, x18-x22";}
+  case 12: \{reg_list="ra, s0-s7";  xreg_list="x1, x8-x9, x18-x23";}
+  case 13: \{reg_list="ra, s0-s8";  xreg_list="x1, x8-x9, x18-x24";}
+  case 14: \{reg_list="ra, s0-s9";  xreg_list="x1, x8-x9, x18-x25";}
+  //note - to include s10, s11 must also be included
+  case 15: \{reg_list="ra, s0-s11"; xreg_list="x1, x8-x9, x18-x27";}
+  default: reserved();
+}
+stack_adj      = stack_adj_base + spimm * 16;
+----
+
+[source,sail]
+----
+RV32E:
+
+stack_adj_base = 16;
+Valid values:
+stack_adj      = [16|32|48|64];
+----
+
+[source,sail]
+----
+RV32I:
+
+switch (rlist) {
+  case  4.. 7: stack_adj_base = 16;
+  case  8..11: stack_adj_base = 32;
+  case 12..14: stack_adj_base = 48;
+  case     15: stack_adj_base = 64;
+}
+
+Valid values:
+switch (rlist) {
+  case  4.. 7: stack_adj = [16|32|48| 64];
+  case  8..11: stack_adj = [32|48|64| 80];
+  case 12..14: stack_adj = [48|64|80| 96];
+  case     15: stack_adj = [64|80|96|112];
+}
+----
+
+[source,sail]
+----
+RV64:
+
+switch (rlist) {
+  case  4.. 5: stack_adj_base =  16;
+  case  6.. 7: stack_adj_base =  32;
+  case  8.. 9: stack_adj_base =  48;
+  case 10..11: stack_adj_base =  64;
+  case 12..13: stack_adj_base =  80;
+  case     14: stack_adj_base =  96;
+  case     15: stack_adj_base = 112;
+}
+
+Valid values:
+switch (rlist) {
+  case  4.. 5: stack_adj = [ 16| 32| 48| 64];
+  case  6.. 7: stack_adj = [ 32| 48| 64| 80];
+  case  8.. 9: stack_adj = [ 48| 64| 80| 96];
+  case 10..11: stack_adj = [ 64| 80| 96|112];
+  case 12..13: stack_adj = [ 80| 96|112|128];
+  case     14: stack_adj = [ 96|112|128|144];
+  case     15: stack_adj = [112|128|144|160];
+}
+----
+
+<<<
+
+Description::
+
+This instruction [#norm:cm-popretz_op]#pops (loads) the registers in _reg_list_ from stack memory, adjusts the stack pointer by _stack_adj_, moves zero into a0 and then returns to _ra_.#
+
+[NOTE]
+====
+所有 ABI 寄存器映射均针对 UABI。计划在 EABI 冻结后提供 EABI 版本。
+====
+
+更多信息见 ext:zcmp[]。
+
+栈调整量计算：
+
+__stack_adj_base__ 是容纳列表中寄存器所需的最小字节数，其值为 16 字节地址增量的整数倍。
+
+__spimm__ 是为栈帧额外分配的 16 字节地址增量的数量。
+
+总栈调整量表示栈帧的总大小，按上述定义，等于 __stack_adj_base__ 加上 __spimm__ 乘以 16。
+
+Prerequisites::
+
+None
+
+等价的 32 位指令：
+
+不存在直接等效的编码
+
+
+Operation::
+
+The first section of pseudocode may be executed multiple times before the instruction successfully completes.
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+if (XLEN==32) bytes=4; else bytes=8;
+
+addr=sp+stack_adj-bytes;
+for(i in 27,26,25,24,23,22,21,20,19,18,9,8,1)  {
+  //if register i is in xreg_list
+  if (xreg_list[i]) {
+    switch(bytes) {
+      4:  asm("lw x[i], 0(addr)");
+      8:  asm("ld x[i], 0(addr)");
+    }
+    addr-=bytes;
+  }
+}
+----
+
+伪代码的最后一部分以原子方式执行，且仅当上述部分在未发生任何异常或中断的情况下完成后才执行。
+
+[NOTE]
+====
+insn:li[a0,0] **可以**执行多次，但为方便起见，将其纳入原子段。
+====
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+asm("li a0, 0");
+sp+=stack_adj;
+asm("ret");
+----
+
+<<<
+[#insns-cm_popret,reftext="cm.popret"]
+==== insn:cm.popret[]
+
+Synopsis::
+
+Destroy stack frame: load ra and 0 to 12 saved registers from the stack frame, deallocate the stack frame, return to ra.
+
+Mnemonic::
+
+insn:cm.popret[\{reg_list},stack_adj]
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x2,      attr: ['C2'] },
+    { bits:  2, name: 'spimm',  attr: [] },
+    { bits:  4, name: 'rlist',  attr: [] },
+    { bits:  5, name: 0x1e,     attr: [] },
+    { bits:  3, name: 0x5,      attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+[NOTE]
+====
+__rlist__ 的值 0 至 3 保留供未来名为 __cm.popret.e__ 的 EABI 变体使用。
+====
+
+汇编语法：
+
+[source,sail]
+----
+cm.popret \{reg_list},  stack_adj
+cm.popret {xreg_list}, stack_adj
+----
+
+汇编语法中使用的变量定义如下。
+
+[source,sail]
+----
+RV32E:
+
+switch (rlist){
+  case  4: \{reg_list="ra";         xreg_list="x1";}
+  case  5: \{reg_list="ra, s0";     xreg_list="x1, x8";}
+  case  6: \{reg_list="ra, s0-s1";  xreg_list="x1, x8-x9";}
+  default: reserved();
+}
+stack_adj      = stack_adj_base + spimm * 16;
+----
+
+[source,sail]
+----
+RV32I, RV64:
+
+switch (rlist){
+  case  4: \{reg_list="ra";         xreg_list="x1";}
+  case  5: \{reg_list="ra, s0";     xreg_list="x1, x8";}
+  case  6: \{reg_list="ra, s0-s1";  xreg_list="x1, x8-x9";}
+  case  7: \{reg_list="ra, s0-s2";  xreg_list="x1, x8-x9, x18";}
+  case  8: \{reg_list="ra, s0-s3";  xreg_list="x1, x8-x9, x18-x19";}
+  case  9: \{reg_list="ra, s0-s4";  xreg_list="x1, x8-x9, x18-x20";}
+  case 10: \{reg_list="ra, s0-s5";  xreg_list="x1, x8-x9, x18-x21";}
+  case 11: \{reg_list="ra, s0-s6";  xreg_list="x1, x8-x9, x18-x22";}
+  case 12: \{reg_list="ra, s0-s7";  xreg_list="x1, x8-x9, x18-x23";}
+  case 13: \{reg_list="ra, s0-s8";  xreg_list="x1, x8-x9, x18-x24";}
+  case 14: \{reg_list="ra, s0-s9";  xreg_list="x1, x8-x9, x18-x25";}
+  //note - to include s10, s11 must also be included
+  case 15: \{reg_list="ra, s0-s11"; xreg_list="x1, x8-x9, x18-x27";}
+  default: reserved();
+}
+stack_adj      = stack_adj_base + spimm * 16;
+----
+
+[source,sail]
+----
+RV32E:
+
+stack_adj_base = 16;
+Valid values:
+stack_adj      = [16|32|48|64];
+----
+
+[source,sail]
+----
+RV32I:
+
+switch (rlist) {
+  case  4.. 7: stack_adj_base = 16;
+  case  8..11: stack_adj_base = 32;
+  case 12..14: stack_adj_base = 48;
+  case     15: stack_adj_base = 64;
+}
+
+Valid values:
+switch (rlist) {
+  case  4.. 7: stack_adj = [16|32|48| 64];
+  case  8..11: stack_adj = [32|48|64| 80];
+  case 12..14: stack_adj = [48|64|80| 96];
+  case     15: stack_adj = [64|80|96|112];
+}
+----
+
+[source,sail]
+----
+RV64:
+
+switch (rlist) {
+  case  4.. 5: stack_adj_base =  16;
+  case  6.. 7: stack_adj_base =  32;
+  case  8.. 9: stack_adj_base =  48;
+  case 10..11: stack_adj_base =  64;
+  case 12..13: stack_adj_base =  80;
+  case     14: stack_adj_base =  96;
+  case     15: stack_adj_base = 112;
+}
+
+Valid values:
+switch (rlist) {
+  case  4.. 5: stack_adj = [ 16| 32| 48| 64];
+  case  6.. 7: stack_adj = [ 32| 48| 64| 80];
+  case  8.. 9: stack_adj = [ 48| 64| 80| 96];
+  case 10..11: stack_adj = [ 64| 80| 96|112];
+  case 12..13: stack_adj = [ 80| 96|112|128];
+  case     14: stack_adj = [ 96|112|128|144];
+  case     15: stack_adj = [112|128|144|160];
+}
+----
+
+<<<
+
+Description::
+
+This instruction [#norm:cm-popret_op]#pops (loads) the registers in _reg_list_ from stack memory, adjusts the stack pointer by _stack_adj_ and then returns to _ra_.#
+
+[NOTE]
+====
+所有 ABI 寄存器映射均针对 UABI。计划在 EABI 冻结后提供 EABI 版本。
+====
+
+更多信息见 ext:zcmp[]。
+
+栈调整量计算：
+
+__stack_adj_base__ 是容纳列表中寄存器所需的最小字节数，其值为 16 字节地址增量的整数倍。
+
+__spimm__ 是为栈帧额外分配的 16 字节地址增量的数量。
+
+总栈调整量表示栈帧的总大小，按上述定义，等于 __stack_adj_base__ 加上 __spimm__ 乘以 16。
+
+Prerequisites::
+
+None
+
+等价的 32 位指令：
+
+不存在直接等效的编码
+
+Operation::
+
+The first section of pseudocode may be executed multiple times before the instruction successfully completes.
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+if (XLEN==32) bytes=4; else bytes=8;
+
+addr=sp+stack_adj-bytes;
+for(i in 27,26,25,24,23,22,21,20,19,18,9,8,1)  {
+  //if register i is in xreg_list
+  if (xreg_list[i]) {
+    switch(bytes) {
+      4:  asm("lw x[i], 0(addr)");
+      8:  asm("ld x[i], 0(addr)");
+    }
+    addr-=bytes;
+  }
+}
+----
+
+伪代码的最后一部分以原子方式执行，且仅当上述部分在未发生任何异常或中断的情况下完成后才执行。
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+sp+=stack_adj;
+asm("ret");
+----
+
+<<<
+
+[#insns-cm_mvsa01,reftext="Move a0-a1 into two different s0-s7 registers"]
+==== insn:cm.mvsa01[]
+
+Synopsis::
+
+Move a0-a1 into two registers of s0-s7
+
+Mnemonic::
+
+insn:cm.mvsa01[r1s',r2s']
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x2,      attr: ['C2'] },
+    { bits:  3, name: 'r2s\'',  attr: [] },
+    { bits:  2, name: 0x1,      attr: [] },
+    { bits:  3, name: 'r1s\'',  attr: [] },
+    { bits:  3, name: 0x3,      attr: [] },
+    { bits:  3, name: 0x5,      attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+[NOTE]
+====
+合法编码要求 __r1s'__ != __r2s'__。
+====
+
+汇编语法：
+
+[source,asm]
+----
+cm.mvsa01 r1s', r2s'
+----
+
+说明::
+该指令 [#norm:cm-mvsa01_op]##将 __a0__ 移至 __r1s'__，并将 __a1__ 移至 __r2s'__。__r1s'__ 和 __r2s'__ 应不同。##
+该指令以原子方式执行，因此不可能观察到 __r1s'__ 或 __r2s'__ 中仅有一个已更新的状态。
+
+[#norm:cm-mvsa01_sreg]##为节省编码空间，该编码使用 __sreg__ 编号说明符，而非 __xreg__ 编号说明符。##
+下方伪代码规定了二者之间的映射。
+
+[NOTE]
+====
+__s__ 寄存器映射取自 UABI，可能与当前尚未批准的 EABI 不一致。未来可能纳入 insn:cm.mvsa01.e[]。
+====
+
+Prerequisites::
+
+None
+
+等价的 32 位指令：
+
+不存在直接等效的编码。
+
+操作::
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+if (RV32E && (r1sc>1 || r2sc>1)) {
+  reserved();
+}
+xreg1 = {r1sc[2:1]>0,r1sc[2:1]==0,r1sc[2:0]};
+xreg2 = {r2sc[2:1]>0,r2sc[2:1]==0,r2sc[2:0]};
+X[xreg1] = X[10];
+X[xreg2] = X[11];
+----
+
+<<<
+
+[#insns-cm_mva01s,reftext="Move two s0-s7 registers into a0-a1"]
+==== insn:cm.mva01s[]
+
+Synopsis::
+
+Move two s0-s7 registers into a0-a1
+
+Mnemonic::
+
+insn:cm.mva01s[r1s',r2s']
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x2,      attr: ['C2'] },
+    { bits:  3, name: 'r2s\'',  attr: [] },
+    { bits:  2, name: 0x3,      attr: [] },
+    { bits:  3, name: 'r1s\'',  attr: [] },
+    { bits:  3, name: 0x3,      attr: [] },
+    { bits:  3, name: 0x5,      attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+汇编语法：
+
+[source,asm]
+----
+cm.mva01s r1s', r2s'
+----
+
+说明::
+该指令 [#norm:cm-mva01s_op]##将 __r1s'__ 移至 __a0__，并将 __r2s'__ 移至 __a1__。##
+该指令以原子方式执行，因此不可能观察到 __a0__ 或 __a1__ 中仅有一个已更新的状态。
+
+[#norm:cm-mva01s_sreg]##为节省编码空间，该编码使用 __sreg__ 编号说明符，而非 __xreg__ 编号说明符。##
+下方伪代码规定了二者之间的映射。
+
+[NOTE]
+====
+__s__ 寄存器映射取自 UABI，可能与当前尚未批准的 EABI 不一致。未来可能纳入 insn:cm.mva01s.e[]。
+====
+
+Prerequisites::
+
+None
+
+等价的 32 位指令：
+
+不存在直接等效的编码。
+
+操作::
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+if (RV32E && (r1sc>1 || r2sc>1)) {
+  reserved();
+}
+xreg1 = {r1sc[2:1]>0,r1sc[2:1]==0,r1sc[2:0]};
+xreg2 = {r2sc[2:1]>0,r2sc[2:1]==0,r2sc[2:0]};
+X[10] = X[xreg1];
+X[11] = X[xreg2];
+----

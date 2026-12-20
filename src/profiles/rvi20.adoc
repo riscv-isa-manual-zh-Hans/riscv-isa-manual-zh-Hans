@@ -1,0 +1,104 @@
+[[_rvi20_profiles]]
+== RVI20 配置集
+
+RVI20 配置集给出了初始的非特权指令集合。这些配置集为软件工具链提供通用目标，并代表与 RISC-V 已批准标准的最低兼容级别。RVI20U32 和 RVI20U64 这两个配置集分别对应 RV32I 和 RV64I 基础 ISA。
+
+NOTE: 这些配置集按__非特权__配置集设计，而不是__用户模式__配置集。使用该配置集的代码能在任何特权模式下运行，因此，请求陷阱和致命陷阱可能以水平方式陷入在同一特权模式下运行的执行环境。
+
+[[_rvi20u32_profile]]
+=== RVI20U32 配置集
+
+RVI20U32 规定了通用非特权执行环境可用的 ISA 特性。
+
+[[_rvi20u32_mandatory_base]]
+==== RVI20U32 强制基础
+
+RV32I 是 RVI20U32 的强制基础 ISA，并采用小端序。
+
+按非特权架构规范，`ecall` 指令会引发请求陷阱，从而陷入执行环境。
+
+实现可能不支持非对齐加载和存储。
+
+`fence.tso` 指令为强制项。
+
+NOTE: 2019 年批准的规范错误地将 `fence.tso` 指令描述为可选指令。<<fence,FENCE.TSO 规范>>的后续版本正确指出，该指令为强制项。
+
+[[_rvi20u32_mandatory_extensions]]
+==== RVI20U32 强制扩展
+
+RVI20U32 没有强制扩展。
+
+[[_rvi20u32_optional_extensions]]
+==== RVI20U32 可选扩展
+
+- extlink:m[] 整数乘法和除法；
+
+- extlink:a[] 原子指令；
+
+- extlink:f[] 单精度浮点指令；
+
+- extlink:d[] 双精度浮点指令。
+
+NOTE: 不将 ext:q[] 列为可选扩展的理由是，四倍精度浮点不大可能由硬件实现，因此，我们不要求也不期望软件耗费精力优化 ext:q[] 指令的使用，以应对这些指令可能存在的情况。
+
+- extlink:c[] 压缩指令；
+
+- extlink:zifencei[] 取指屏障；
+
+- 可支持非对齐加载和存储；
+
+- extlink:zicntr[] 基础计数器和定时器。
+
+NOTE: 除非还支持 ext:zicntr[] 或 ext:f[] 扩展，否则不能支持 ext:zicsr[] 扩展。
+
+- extlink:zihpm[] 硬件性能计数器。
+
+[[_rvi20u64_profile]]
+=== RVI20U64 配置集
+
+RVI20U64 规定了通用非特权执行环境可用的 ISA 特性。
+
+[[_rvi20u64_mandatory_base]]
+==== RVI20U64 强制基础
+
+RV64I 是 RVI20U64 的强制基础 ISA，并采用小端序。
+
+按非特权架构规范，`ecall` 指令会引发请求陷阱，从而陷入执行环境。
+
+实现可能不支持非对齐加载和存储。
+
+`fence.tso` 指令为强制项。
+
+NOTE: 2019 年批准的规范错误地将 `fence.tso` 指令描述为可选指令。然而，`fence.tso` 采用标准 `fence` 编码空间内的编码，因此，若实现不原生支持 TSO 排序优化，则应将其作为简单的全局屏障处理。由于软件始终可以假定硬件实现会利用 `fence.tso`，且不会因此付出任何代价，所以将该指令设为配置集可选项并无益处。非特权 ISA 规范的后续版本正确指出，`fence.tso` 为强制项。
+
+[[_rvi20u64_mandatory_extensions]]
+==== RVI20U64 强制扩展
+
+RVI20U64 没有强制扩展。
+
+[[_rvi20u64_optional_extensions]]
+==== RVI20U64 可选扩展
+
+- extlink:m[] 整数乘法和除法；
+
+- extlink:a[] 原子指令；
+
+- extlink:f[] 单精度浮点指令；
+
+- extlink:d[] 双精度浮点指令。
+
+NOTE: 不将 ext:q[] 列为配置集可选项的理由是，四倍精度浮点不大可能由硬件实现，因此，我们不要求也不期望软件耗费精力优化 ext:q[] 指令的使用，以应对这些指令可能存在的情况。
+
+- extlink:c[] 压缩指令；
+
+- extlink:zifencei[] 取指屏障；
+
+- 可支持非对齐加载和存储；
+
+- extlink:zicntr[] 基础计数器和定时器。
+
+NOTE: 除非还支持 ext:zicntr[] 或 ext:f[] 扩展，否则不能支持 ext:zicsr[] 扩展。
+
+- extlink:zihpm[] 硬件性能计数器。
+
+//

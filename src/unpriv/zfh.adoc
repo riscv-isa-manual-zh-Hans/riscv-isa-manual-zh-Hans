@@ -1,0 +1,88 @@
+[[ext:zfh]]
+=== 用于半精度浮点的 ext:zfh[] 扩展
+
+本章介绍用于__半精度__浮点的 ext:zfh[] 标准扩展，该扩展新增了符合 IEEE 754-2008 算术标准中 binary16 格式及运算规定的运算指令。ext:zfh[] 扩展依赖于 ext:f[] 扩展。<<nanboxing>> 所述的 NaN 装箱方案得到扩展，允许将半精度值在单精度值内进行 NaN 装箱（存在 ext:d[] 或 ext:q[] 扩展时，该单精度值还可递归地在双精度或四倍精度值内进行 NaN 装箱）。
+
+[[norm:Zfh_canonical_nan]]
+(((NaN, 规范, 半精度)))
+对于半精度浮点，规范 NaN 对应的位模式为 `0x7e00`。
+
+[NOTE]
+====
+该扩展主要提供使用半精度操作数并产生半精度结果的指令。不过，采用更高的中间精度对半精度数据进行运算也很常见。虽然该扩展提供的显式转换指令足以实现这种模式，但未来扩展可能会通过额外指令进一步加速此类运算：这些指令可隐式拓宽操作数，例如 half{times}half+single->single；也可隐式收窄结果，例如 half+single->half。
+====
+[[_half_precision_load_and_store_instructions]]
+==== 半精度加载与存储指令
+
+[[norm:fsh_flh_op]]
+新增 LOAD-FP 和 STORE-FP 指令的 16 位变体，通过 funct3 宽度字段的新值进行编码。
+
+include::images/wavedrom/sp-load-store.edn[]
+[[sp-load-store]]
+//.Half-precision load and store instructions
+
+[[norm:fsh_flh_atomic_align]]
+仅当有效地址自然对齐时，才能保证 insn:flh[] 和 insn:fsh[] 以原子方式执行。
+
+[[norm:fsh_flh_bits_maintained]]
+insn:flh[] 和 insn:fsh[] 不会修改所传送的位；尤其是，会保留非规范 NaN 的有效载荷。insn:flh[] 对写入 __rd__ 的结果进行 NaN 装箱，而 insn:fsh[] 忽略 __rs2__ 中除低 16 位外的所有位。
+
+[[_half_precision_computational_instructions]]
+==== 半精度运算指令
+
+ext:zfh[] 扩展中指令的 __fmt__ 字段按 <<norm:fp_fmt_enc>> 中的定义设为 __H__（10）。
+
+[[norm:Zfh_computational_instrs]]
+半精度浮点运算指令的定义与其单精度对应指令类似，但使用半精度操作数并产生半精度结果。
+
+include::images/wavedrom/spfloat-zfh.edn[]
+
+include::images/wavedrom/spfloat2-zfh.edn[]
+
+[[_half_precision_conversion_and_move_instructions]]
+==== 半精度转换与传送指令
+
+新增浮点转整数和整数转浮点的转换指令。这些指令的定义与单精度转整数和整数转单精度的转换指令类似。[#norm:fcvt-w-h_fcvt-l-h_op]##insn:fcvt.w.h[] 或 insn:fcvt.l.h[] 分别将半精度浮点数转换为有符号 32 位或 64 位整数##。[#norm:fcvt-h-w_fcvt-h-l_op]##insn:fcvt.h.w[] 或 insn:fcvt.h.l[] 分别将 32 位或 64 位有符号整数转换为半精度浮点数##。[#norm:fcvt-wu-h_fcvt-lu-h_fcvt-h-wu_fcvt-h-lu_op]##insn:fcvt.wu.h[]、insn:fcvt.lu.h[]、insn:fcvt.h.wu[] 和 insn:fcvt.h.lu[] 变体用于转换为无符号整数值或从无符号整数值进行转换##。[#norm:fcvt_long_half_rv64_only]##insn:fcvt.l.h[]、insn:fcvt.lu.h[]、insn:fcvt.h.l[] 和 insn:fcvt.h.lu[] 是 RV64 专用指令##。
+
+include::images/wavedrom/half-prec-conv-and-mv.edn[]
+[[half-prec-conv-and-mv]]
+
+新增浮点之间的转换指令。这些指令的定义与双精度浮点之间的转换指令类似。[#norm:fcvt-s-h_fcvt-h-s_op]##insn:fcvt.s.h[] 或 insn:fcvt.h.s[] 分别将半精度浮点数转换为单精度浮点数，或进行反向转换##。[#norm:fcvt-d-h_fcvt-h-d_op]##若存在 ext:d[] 扩展，insn:fcvt.d.h[] 或 insn:fcvt.h.d[] 分别将半精度浮点数转换为双精度浮点数，或进行反向转换##。[#norm:fcvt-q-h_fcvt-h-q_op]##若存在 ext:q[] 扩展，insn:fcvt.q.h[] 或 insn:fcvt.h.q[] 分别将半精度浮点数转换为四倍精度浮点数，或进行反向转换##。
+
+include::images/wavedrom/half-prec-flpt-to-flpt-conv.edn[]
+[[half-prec-flpt-to-flpt-conv]]
+
+[[norm:fsgnj-h_fsgnjn-h_fsgnjx-h_op]]
+浮点到浮点的符号注入指令 insn:fsgnj.h[]、insn:fsgnjn.h[] 和 insn:fsgnjx.h[] 的定义与单精度符号注入指令类似。
+
+include::images/wavedrom/flt-to-flt-sgn-inj-instr.edn[]
+[[flt-to-flt-sgn-inj-instr]]
+
+提供在浮点寄存器和整数寄存器之间传送位模式的指令。[#norm:fmv-x-h_op]##insn:fmv.x.h[] 将浮点寄存器 __rs1__ 中的半精度值传送到整数寄存器 __rd__，以 IEEE 754-2008 编码表示，并将高 XLEN-16 位全部填充为该浮点数的符号位##。
+
+[[norm:fmv-h-x_op]]
+insn:fmv.h.x[] 将整数寄存器 __rs1__ 低 16 位中以 IEEE 754-2008 编码的半精度值传送到浮点寄存器 __rd__，并对结果进行 NaN 装箱。
+
+[[norm:fmv_half_bits_preserved]]
+insn:fmv.x.h[] 和 insn:fmv.h.x[] 不会修改所传送的位；尤其是，会保留非规范 NaN 的有效载荷。
+
+include::images/wavedrom/flt-pt-to-int-move.edn[]
+[[flt-pt-to-int-move]]
+
+[[flt-pt-to-int-move]]
+==== 半精度浮点比较指令
+
+[[norm:Zfh_compare_instrs]]
+半精度浮点比较指令的定义与其单精度对应指令类似，但使用半精度操作数。
+
+include::images/wavedrom/half-pr-flt-pt-compare.edn[]
+[[half-pr-flt-pt-compare]]
+
+[[half-pr-flt-pt-compare]]
+==== 半精度浮点分类指令
+
+[[norm:fclass-h_op]]
+半精度浮点分类指令 insn:fclass.h[] 的定义与其单精度对应指令类似，但使用半精度操作数。
+
+include::images/wavedrom/half-pr-flt-pt-class.edn[]
+[[half-pr-flt-class]]

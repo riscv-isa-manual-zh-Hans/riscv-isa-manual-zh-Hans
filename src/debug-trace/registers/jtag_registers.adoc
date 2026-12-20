@@ -1,0 +1,273 @@
+// Frozen from the RISC-V Debug Specification v1.0 (Ratified, 2025-02-21),
+// generated from xml/jtag_registers.xml in riscv/riscv-debug-spec. Do not regenerate;
+// edit this file directly if an erratum requires a change.
+
+[[norm:dtm_jtag_ir_enc]]
+.JTAG DTM TAP 寄存器
+[cols="1,6,6,2",options="header"]
+|===
+|地址 |名称 |说明 |章节
+|0x00 |{dtm-bypass} |JTAG 建议使用此编码|
+|0x01 |{dtm-idcode} |用于标识特定的硅片版本| xref:dtm-idcode[]
+|0x10 |DTM 控制和状态（{dtm-dtmcs}） |用于调试| xref:dtm-dtmcs[]
+|0x11 |调试模块接口访问（{dtm-dmi}） |用于调试| xref:dtm-dmi[]
+|0x12 |{dtm-reserved_bypass} |保留供未来 RISC-V 调试使用|
+|0x13 |{dtm-reserved_bypass} |保留供未来 RISC-V 调试使用|
+|0x14 |{dtm-reserved_bypass} |保留供未来 RISC-V 调试使用|
+|0x15 |{dtm-reserved_bypass} |保留供未来 RISC-V 标准使用|
+|0x16 |{dtm-reserved_bypass} |保留供未来 RISC-V 标准使用|
+|0x17 |{dtm-reserved_bypass} |保留供未来 RISC-V 标准使用|
+|0x1f |{dtm-bypass} |JTAG 要求使用此编码| xref:dtm-bypass[]
+|===
+[[dtm-idcode]]
+==== ((`IDCODE`))（地址 0x01）
+
+TAP 状态机复位时，（在 IR 中）选择此寄存器。[#norm:dtm_idcode_ieee]##其定义与 IEEE Std 1149.1-2013 中的定义完全一致。##
+
+[#norm:dtm_idcode_acc]##整个寄存器均为只读。##
+
+[[norm:dtm_idcode_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "28" "27" "" "" "" "" "" "12" "11" "" "" "" "" "" "1" "0" "" "" "" ""]})
+(draw-box (text "Version" {:font-size 20}) {:span 5})
+(draw-box (text "PartNumber" {:font-size 20}) {:span 7})
+(draw-box (text "ManufId" {:font-size 20}) {:span 7})
+(draw-box (text "1" {:font-size 20}) {:span 1})
+(draw-box "" {:span 4 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+(draw-box "16" {:span 7 :borders {}})
+(draw-box "11" {:span 7 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "" {:span 4 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |说明 |访问 |复位
+|[[idcode-version]][[norm:dtm_idcode_version_acc]] `((Version))`
+a|[#norm:dtm_idcode_version_op]##标识此器件的发布版本。##
+a|*R*
+a|预置
+|[[idcode-partnumber]][[norm:dtm_idcode_partnumber_acc]] `((PartNumber))`
+a|[#norm:dtm_idcode_partnumber_op]##标识设计者为此器件规定的部件编号。##
+a|*R*
+a|预置
+|[[idcode-manufid]][[norm:dtm_idcode_manufid_acc]] `((ManufId))`
+a|[#norm:dtm_idcode_manufid_op]##标识此器件的设计者/制造商。## [#norm:dtm_idcode_manufid_jep106]##位 6:0 必须为 JEDEC JEP106 标准所分配的设计者/制造商标识码的位 6:0。## [#norm:dtm_idcode_manufid_continuation]##位 10:7 存放同一标识码中续字符（0x7f）的数量对 16 取模所得的计数值。##
+a|*R*
+a|预置
+|===
+
+[[dtm-dtmcs]]
+==== DTM 控制和状态（((dtmcs))，地址 0x10）
+
+此寄存器的大小在未来版本中将保持不变，以便调试器始终能确定 DTM 的版本。
+
+
+[[norm:dtm_dtmcs_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 39)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "" "" "21" "20" "" "" "" "18" "" "" "17" "" "" "" "16" "" "15" "14" "" "" "" "12" "11" "" "10" "9" "" "" "" "4" "3" "" "" "" "0"]})
+(draw-box (text "0" {:font-size 20}) {:span 7})
+(draw-box (text "errinfo" {:font-size 20}) {:span 5})
+(draw-box (text "dtmhardreset" {:font-size 20}) {:span 5})
+(draw-box (text "dmireset" {:font-size 20}) {:span 3})
+(draw-box (text "0" {:font-size 20}) {:span 1})
+(draw-box (text "idle" {:font-size 20}) {:span 5})
+(draw-box (text "dmistat" {:font-size 20}) {:span 3})
+(draw-box (text "abits" {:font-size 20}) {:span 5})
+(draw-box (text "version" {:font-size 20}) {:span 5})
+(draw-box "11" {:span 7 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "2" {:span 3 :borders {}})
+(draw-box "6" {:span 5 :borders {}})
+(draw-box "4" {:span 5 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |说明 |访问 |复位
+|[[dtmcs-errinfo]][[norm:dtm_dtmcs_errinfo_acc_rst]] `((errinfo))`
+a|[#norm:dtm_dtmcs_errinfo_op]##与 DM 通信时发生错误，此可选字段可提供有关该错误的更多细节。## [#norm:dtm_dtmcs_errinfo_update]##每当硬件更新 {dmi-op} 或向 {dtmcs-dmireset} 写入 1 时，此字段都会更新。##
+
+[#norm:dtm_dtmcs_errinfo_not_implemented]##0（not implemented）：未实现此字段。##
+
+
+[#norm:dtm_dtmcs_errinfo_dmi_error]##1（dmi error）：DTM 与 DMI 之间发生错误。##
+
+
+[#norm:dtm_dtmcs_errinfo_communication_error]##2（communication error）：DMI 与 DMI 从设备之间发生错误。##
+
+
+[#norm:dtm_dtmcs_errinfo_device_error]##3（device error）：DMI 从设备报告了错误。##
+
+
+[#norm:dtm_dtmcs_errinfo_unknown_rst]##4（unknown）：没有错误可报告，或没有关于该错误的更多信息。若实现此字段，则此为复位值。##
+
+[#norm:dtm_dtmcs_errinfo_rsv]##其他值保留供本规范未来使用。##
+a|*R*
+a|4
+|[[dtmcs-dtmhardreset]][[norm:dtm_dtmcs_dtmhardreset_acc]] `((dtmhardreset))`
+a|[#norm:dtm_dtmcs_dtmhardreset_op]##向此位写入 1 会对 DTM 进行硬复位，使 DTM 不再跟踪任何未完成的 DMI 事务，并将所有寄存器和内部状态恢复为复位值。##通常，仅当调试器有理由预期未完成的 DMI 事务永远不会完成时（例如，复位状况导致在途 DMI 事务被取消），才宜使用此功能。
+a|*W1*
+a|-
+|[[dtmcs-dmireset]][[norm:dtm_dtmcs_dmireset_acc]] `((dmireset))`
+a|[#norm:dtm_dtmcs_dmireset_op]##向此位写入 1 会清除粘滞错误状态并复位 {dtmcs-errinfo}，但不影响未完成的 DMI 事务。##
+a|*W1*
+a|-
+|[[dtmcs-idle]][[norm:dtm_dtmcs_idle_acc]] `((idle))`
+a|[#norm:dtm_dtmcs_idle_op]##此字段向调试器提示：为避免返回‘busy’返回码（{dtmcs-dmistat} 为 3），每次 DMI 扫描后，调试器应在 Run-Test/Idle 中停留的最少周期数。##必要时，调试器仍应检查 {dtmcs-dmistat}。
+
+[[norm:dtm_dtmcs_idle_enc]]
+--
+0：完全不必进入 Run-Test/Idle。
+
+1：进入 Run-Test/Idle，随后立即离开。
+
+2：进入 Run-Test/Idle，停留 1 个周期后离开。
+
+依此类推。
+--
+a|*R*
+a|预置
+|[[dtmcs-dmistat]][[norm:dtm_dtmcs_dmistat_acc_rst]] `((dmistat))`
+a|[#norm:dtm_dtmcs_dmistat_op]##{dmi-op} 的只读别名。##
+a|*R*
+a|0
+|[[dtmcs-abits]][[norm:dtm_dtmcs_abits_acc]] `((abits))`
+a|[#norm:dtm_dtmcs_abits_op]##{dtm-dmi} 中 {dmi-address} 的位宽。##
+a|*R*
+a|预置
+|[[dtmcs-version]][[norm:dtm_dtmcs_version_acc_rst]] `((version))`
+a|
+
+[#norm:dtm_dtmcs_version_0-11]##0（0.11）：规范 0.11 版中描述的版本。##
+
+
+[#norm:dtm_dtmcs_version_1-0]##1（1.0）：规范 0.13 和 1.0 版中描述的版本。##
+
+
+[#norm:dtm_dtmcs_version_custom]##15（custom）：本规范任何可用版本均未描述的版本。##
+a|*R*
+a|1
+|===
+
+[[dtm-dmi]]
+==== 调试模块接口访问（((dmi))，地址 0x11）
+
+此寄存器允许访问调试模块接口（DMI）。
+
+[[norm:dtm_dmi_update_capture_dr]]
+--
+在 Update-DR 中，除非 {dmi-op} 中报告的当前状态为粘滞状态，否则 DTM 会启动 {dmi-op} 指定的操作。
+
+在 Capture-DR 中，DTM 使用该操作的结果更新 {dmi-data}；若当前 {dmi-op} 不是粘滞状态，还会更新 {dmi-op}。
+--
+
+其用法示例见 xref:dmiaccess[]。
+
+[NOTE]
+====
+“仍在进行中”状态采用粘滞设计，以适应将多次扫描批量组合起来的调试器；这些扫描要么全部执行，要么在出现问题时立即停止。
+
+例如，一系列扫描可写入并执行一段调试程序。如果其中一次写入失败但执行仍继续，则调试程序可能挂起或产生其他意外副作用。
+====
+
+
+[[norm:dtm_dmi_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["" "abits+33" "" "" "" "" "34" "33" "" "" "" "" "" "" "" "2" "1" "" "0" "" "" "" "" ""]})
+(draw-box (text "address" {:font-size 20}) {:span 7})
+(draw-box (text "data" {:font-size 20}) {:span 9})
+(draw-box (text "op" {:font-size 20}) {:span 3})
+(draw-box "" {:span 5 :borders {}})
+(draw-box "abits" {:span 7 :borders {}})
+(draw-box "32" {:span 9 :borders {}})
+(draw-box "2" {:span 3 :borders {}})
+(draw-box "" {:span 5 :borders {}})
+----
+[float="center",align="center",cols="<23,<61,^10,^10",options="header"]
+|===
+|字段 |说明 |访问 |复位
+|[[dmi-address]][[norm:dtm_dmi_address_acc_rst]] `((address))`
+a|[#norm:dtm_dmi_address_op]##用于 DMI 访问的地址。在 Update-DR 中，此值用于通过 DMI 访问 DM。##{dmi-op} 定义了每种可能的操作之后此寄存器的内容。
+a|*R/W*
+a|0
+|[[dmi-data]][[norm:dtm_dmi_data_acc_rst]] `((data))`
+a|[#norm:dtm_dmi_data_op]##Update-DR 期间通过 DMI 发送给 DM 的数据，以及上一操作产生的、由 DM 返回的数据。##
+a|*R/W*
+a|0
+|[[dmi-op]][[norm:dtm_dmi_op_acc_rst]] `((op))`
+a|调试器写入此字段时，其含义如下：
+
+[#norm:dtm_dmi_op_wr_nop]##0（nop）：忽略 {dmi-data} 和 {dmi-address}。##
+
+[#norm:dtm_dmi_op_wr_nop_no_send]##在 Update-DR 期间不通过 DMI 发送任何内容。##此操作不应影响 DMI 的忙或错误状态。[#norm:dtm_dmi_op_wr_nop_capture_undefined]##随后的 Capture-DR 所报告的地址和数据未定义。##
+
+[#norm:dtm_dmi_op_wr_nop_unspecified]##此操作后，{dmi-address} 和 {dmi-data} 中的值为 UNSPECIFIED。##
+
+
+[#norm:dtm_dmi_op_wr_read]##1（read）：从 {dmi-address} 读取。##
+
+[#norm:dtm_dmi_op_wr_read_result]##此操作成功时，{dmi-address} 包含所读取的地址，{dmi-data} 包含所读取的值。##
+
+
+[#norm:dtm_dmi_op_wr_write]##2（write）：将 {dmi-data} 写入 {dmi-address}。##
+
+[#norm:dtm_dmi_op_wr_write_unspecified]##此操作后，{dmi-address} 和 {dmi-data} 中的值为 UNSPECIFIED。##
+
+
+[#norm:dtm_dmi_op_wr_rsv]##3（reserved）：保留。##
+
+调试器读取此字段时，其含义如下：
+
+[#norm:dtm_dmi_op_rd_success]##0（success）：上一操作成功完成。##
+
+
+[#norm:dtm_dmi_op_rd_rsv]##1（reserved）：保留。##
+
+
+[#norm:dtm_dmi_op_rd_failed]##2（failed）：先前的某个操作失败。## [#norm:dtm_dmi_op_rd_failed_ignore]##本次访问中扫描到 {dtm-dmi} 的数据将被忽略。## [#norm:dtm_dmi_op_rd_failed_sticky]##此状态为粘滞状态，通过写 {dtm-dtmcs} 中的 {dtmcs-dmireset} 可将其清除。##
+
+[#norm:dtm_dmi_op_rd_failed_cause]##这表明 DM 本身或 DMI 返回了错误。## [#norm:dtm_dmi_errors_optional]##规范未规定 DM 会返回错误的情形，也不要求 DMI 支持返回错误。##
+
+若调试器看到此状态，{dtmcs-errinfo} 中可能有更多信息。
+
+
+[#norm:dtm_dmi_op_rd_busy]##3（busy）：试图在前一个 DMI 操作仍在进行时发起 DMI 操作。## [#norm:dtm_dmi_op_rd_busy_ignore]##本次访问中扫描到 {dtm-dmi} 的数据将被忽略。## [#norm:dtm_dmi_op_rd_busy_sticky]##此状态为粘滞状态，通过写 {dtm-dtmcs} 中的 {dtmcs-dmireset} 可将其清除。##若调试器看到此状态，则需要在 Update-DR 与 Capture-DR 之间向目标端提供更多 TCK 边沿。最简单的方法是在 Run-Test/Idle 中增加额外的状态转换。
+a|*R/W*
+a|0
+|===
+
+[[dtm-bypass]]
+==== ((`BYPASS`))（地址 0x1f）
+
+[#norm:dtm_bypass_sz_op]##该寄存器为 1 位，不起任何作用。##调试器不希望与此 TAP 通信时使用此寄存器。
+
+[#norm:dtm_bypass_acc]##整个寄存器均为只读。##
+
+[[norm:dtm_bypass_enc_img]]
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["0" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "0" {:font-size 20}) {:span 1})
+(draw-box "" {:span 23 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "" {:span 23 :borders {}})
+----

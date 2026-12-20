@@ -1,0 +1,902 @@
+[[app:mm-formal]]
+=== 形式化内存模型规范（0.1 版）
+
+为便于对 RVWMO 进行形式化分析，本章给出一组采用不同工具和建模方法的形式化描述。任何差异均非有意为之；预期这些模型描述的合法行为集合完全相同。
+
+本附录应当作为评注看待；所有规范性内容均在 <<memorymodel>> 以及 ISA 规范正文的其余部分给出。当前已知的所有差异均列于 <<discrepancies>>。任何其他差异均非有意为之。
+
+[[alloy]]
+==== Alloy 中的形式化公理规范
+
+我们使用 Alloy（http://alloy.mit.edu）给出 RVWMO 内存模型的形式化规范。该模型可在线获取，网址为 https://github.com/daniellustig/riscv-memory-model。
+
+在线材料还包含一些 litmus 测试，以及如何使用 Alloy 对 <<memory_porting>> 中的部分映射进行模型检查的示例。
+
+.The RVWMO memory model formalized in Alloy (1/5: PPO)
+[source,c]
+----
+// =RVWMO PPO=
+
+// Preserved Program Order
+fun ppo : Event->Event {
+  // same-address ordering
+  po_loc :> Store
+  + rdw
+  + (AMO + StoreConditional) <: rfi
+
+  // explicit synchronization
+  + ppo_fence
+  + Acquire <: ^po :> MemoryEvent
+  + MemoryEvent <: ^po :> Release
+  + RCsc <: ^po :> RCsc
+  + pair
+
+  // syntactic dependencies
+  + addrdep
+  + datadep
+  + ctrldep :> Store
+
+  // pipeline dependencies
+  + (addrdep+datadep).rfi
+  + addrdep.^po :> Store
+}
+
+// the global memory order respects preserved program order
+fact { ppo in ^gmo }
+----
+
+.The RVWMO memory model formalized in Alloy (2/5: Axioms)
+[,io]
+....
+// =RVWMO axioms=
+
+// Load Value Axiom
+fun candidates[r: MemoryEvent] : set MemoryEvent {
+  (r.~^gmo & Store & same_addr[r]) // writes preceding r in gmo
+  + (r.^~po & Store & same_addr[r]) // writes preceding r in po
+}
+
+fun latest_among[s: set Event] : Event { s - s.~^gmo }
+
+pred LoadValue {
+  all w: Store | all r: Load |
+    w->r in rf <=> w = latest_among[candidates[r]]
+}
+
+// Atomicity Axiom
+pred Atomicity {
+  all r: Store.~pair |            // starting from the lr,
+    no x: Store & same_addr[r] |  // there is no store x to the same addr
+      x not in same_hart[r]       // such that x is from a different hart,
+      and x in r.~rf.^gmo         // x follows (the store r reads from) in gmo,
+      and r.pair in x.^gmo        // and r follows x in gmo
+}
+
+// Progress Axiom implicit: Alloy only considers finite executions
+
+pred RISCV_mm { LoadValue and Atomicity /* and Progress */ }
+....
+
+
+.The RVWMO memory model formalized in Alloy (3/5: model of memory)
+[source,sml]
+....
+//Basic model of memory
+
+sig Hart {  // hardware thread
+  start : one Event
+}
+sig Address {}
+abstract sig Event {
+  po: lone Event // program order
+}
+
+abstract sig MemoryEvent extends Event {
+  address: one Address,
+  acquireRCpc: lone MemoryEvent,
+  acquireRCsc: lone MemoryEvent,
+  releaseRCpc: lone MemoryEvent,
+  releaseRCsc: lone MemoryEvent,
+  addrdep: set MemoryEvent,
+  ctrldep: set Event,
+  datadep: set MemoryEvent,
+  gmo: set MemoryEvent,  // global memory order
+  rf: set MemoryEvent
+}
+sig LoadNormal extends MemoryEvent {} // l{b|h|w|d}
+sig LoadReserve extends MemoryEvent { // lr
+  pair: lone StoreConditional
+}
+sig StoreNormal extends MemoryEvent {}       // s{b|h|w|d}
+// all StoreConditionals in the model are assumed to be successful
+sig StoreConditional extends MemoryEvent {}  // sc
+sig AMO extends MemoryEvent {}               // amo
+sig NOP extends Event {}
+
+fun Load : Event { LoadNormal + LoadReserve + AMO }
+fun Store : Event { StoreNormal + StoreConditional + AMO }
+
+sig Fence extends Event {
+  pr: lone Fence, // opcode bit
+  pw: lone Fence, // opcode bit
+  sr: lone Fence, // opcode bit
+  sw: lone Fence  // opcode bit
+}
+sig FenceTSO extends Fence {}
+
+/* Alloy encoding detail: opcode bits are either set (encoded, e.g.,
+ * as f.pr in iden) or unset (f.pr not in iden).  The bits cannot be used for
+ * anything else */
+fact { pr + pw + sr + sw in iden }
+// likewise for ordering annotations
+fact { acquireRCpc + acquireRCsc + releaseRCpc + releaseRCsc in iden }
+// don't try to encode FenceTSO via pr/pw/sr/sw; just use it as-is
+fact { no FenceTSO.(pr + pw + sr + sw) }
+....
+
+.The RVWMO memory model formalized in Alloy (4/5: Basic model rules)
+[source,scala]
+....
+// =Basic model rules=
+
+// Ordering annotation groups
+fun Acquire : MemoryEvent { MemoryEvent.acquireRCpc + MemoryEvent.acquireRCsc }
+fun Release : MemoryEvent { MemoryEvent.releaseRCpc + MemoryEvent.releaseRCsc }
+fun RCpc : MemoryEvent { MemoryEvent.acquireRCpc + MemoryEvent.releaseRCpc }
+fun RCsc : MemoryEvent { MemoryEvent.acquireRCsc + MemoryEvent.releaseRCsc }
+
+// There is no such thing as store-acquire or load-release, unless it's both
+fact { Load & Release in Acquire }
+fact { Store & Acquire in Release }
+
+// FENCE PPO
+fun FencePRSR : Fence { Fence.(pr & sr) }
+fun FencePRSW : Fence { Fence.(pr & sw) }
+fun FencePWSR : Fence { Fence.(pw & sr) }
+fun FencePWSW : Fence { Fence.(pw & sw) }
+
+fun ppo_fence : MemoryEvent->MemoryEvent {
+    (Load  <: ^po :> FencePRSR).(^po :> Load)
+  + (Load  <: ^po :> FencePRSW).(^po :> Store)
+  + (Store <: ^po :> FencePWSR).(^po :> Load)
+  + (Store <: ^po :> FencePWSW).(^po :> Store)
+  + (Load  <: ^po :> FenceTSO) .(^po :> MemoryEvent)
+  + (Store <: ^po :> FenceTSO) .(^po :> Store)
+}
+
+// auxiliary definitions
+fun po_loc : Event->Event { ^po & address.~address }
+fun same_hart[e: Event] : set Event { e + e.^~po + e.^po }
+fun same_addr[e: Event] : set Event { e.address.~address }
+
+// initial stores
+fun NonInit : set Event { Hart.start.*po }
+fun Init : set Event { Event - NonInit }
+fact { Init in StoreNormal }
+fact { Init->(MemoryEvent & NonInit) in ^gmo }
+fact { all e: NonInit | one e.*~po.~start }  // each event is in exactly one hart
+fact { all a: Address | one Init & a.~address } // one init store per address
+fact { no Init <: po and no po :> Init }
+....
+
+.The RVWMO memory model formalized in Alloy (5/5: Auxiliaries)
+[source,asm]
+....
+// po
+fact { acyclic[po] }
+
+// gmo
+fact { total[^gmo, MemoryEvent] } // gmo is a total order over all MemoryEvents
+
+//rf
+fact { rf.~rf in iden } // each read returns the value of only one write
+fact { rf in Store <: address.~address :> Load }
+fun rfi : MemoryEvent->MemoryEvent { rf & (*po + *~po) }
+
+//dep
+fact { no StoreNormal <: (addrdep + ctrldep + datadep) }
+fact { addrdep + ctrldep + datadep + pair in ^po }
+fact { datadep in datadep :> Store }
+fact { ctrldep.*po in ctrldep }
+fact { no pair & (^po :> (LoadReserve + StoreConditional)).^po }
+fact { StoreConditional in LoadReserve.pair } // assume all SCs succeed
+
+// rdw
+fun rdw : Event->Event {
+  (Load <: po_loc :> Load)  // start with all same_address load-load pairs,
+  - (~rf.rf)                // subtract pairs that read from the same store,
+  - (po_loc.rfi)            // and subtract out "fri-rfi" patterns
+}
+
+// filter out redundant instances and/or visualizations
+fact { no gmo & gmo.gmo } // keep the visualization uncluttered
+fact { all a: Address | some a.~address }
+
+// =Optional: opcode encoding restrictions=
+
+// the list of blessed fences
+fact { Fence in
+  Fence.pr.sr
+  + Fence.pw.sw
+  + Fence.pr.pw.sw
+  + Fence.pr.sr.sw
+  + FenceTSO
+  + Fence.pr.pw.sr.sw
+}
+
+pred restrict_to_current_encodings {
+  no (LoadNormal + StoreNormal) & (Acquire + Release)
+}
+
+// =Alloy shortcuts=
+pred acyclic[rel: Event->Event] { no iden & ^rel }
+pred total[rel: Event->Event, bag: Event] {
+  all disj e, f: bag | e->f in rel + ~rel
+  acyclic[rel]
+}
+....
+
+[[sec:herd]]
+==== Herd 中的形式化公理规范
+
+工具 [.sans-serif]#herd# 以内存模型和 litmus 测试为输入，并在该内存模型之上模拟测试的执行。内存模型使用领域特定语言 Cat 编写。本节给出 RVWMO 的两个 Cat 内存模型。在 Cat 模型能力所及的范围内，第一个模型 <<herd2>> 尽可能遵循 <<memorymodel>> 中 RVWMO 的__全局内存顺序__定义。第二个模型 <<herd3>> 是一个等价的、更高效的、基于偏序的 RVWMO 模型。
+
+模拟器 `herd` 是 `diy` 工具套件的一部分，软件和文档见 http://diy.inria.fr。这些模型及更多内容可在线获取：http://diy.inria.fr/cats7/riscv/。
+[[herd1]]
+.riscv-defs.cat, a herd definition of preserved program order (1/3)
+[source,asm]
+....
+(*************)
+(* Utilities *)
+(*************)
+
+(* All fence relations *)
+let fence.r.r = [R];fencerel(Fence.r.r);[R]
+let fence.r.w = [R];fencerel(Fence.r.w);[W]
+let fence.r.rw = [R];fencerel(Fence.r.rw);[M]
+let fence.w.r = [W];fencerel(Fence.w.r);[R]
+let fence.w.w = [W];fencerel(Fence.w.w);[W]
+let fence.w.rw = [W];fencerel(Fence.w.rw);[M]
+let fence.rw.r = [M];fencerel(Fence.rw.r);[R]
+let fence.rw.w = [M];fencerel(Fence.rw.w);[W]
+let fence.rw.rw = [M];fencerel(Fence.rw.rw);[M]
+let fence.tso =
+  let f = fencerel(Fence.tso) in
+  ([W];f;[W]) | ([R];f;[M])
+
+let fence =
+  fence.r.r | fence.r.w | fence.r.rw |
+  fence.w.r | fence.w.w | fence.w.rw |
+  fence.rw.r | fence.rw.w | fence.rw.rw |
+  fence.tso
+
+(* Same address, no W to the same address in-between *)
+let po-loc-no-w = po-loc \ (po-loc?;[W];po-loc)
+(* Read same write *)
+let rsw = rf^-1;rf
+(* Acquire, or stronger  *)
+let AQ = Acq|AcqRel
+(* Release or stronger *)
+let RL = Rel|AcqRel
+(* All RCsc *)
+let RCsc = Acq|Rel|AcqRel
+(* Amo events are both R and W, relation rmw relates paired lr/sc *)
+let AMO = R & W
+let StCond = range(rmw)
+
+(*************)
+(* ppo rules *)
+(*************)
+
+(* Overlapping-Address Orderings *)
+let r1 = [M];po-loc;[W]
+and r2 = ([R];po-loc-no-w;[R]) \ rsw
+and r3 = [AMO|StCond];rfi;[R]
+(* Explicit Synchronization *)
+and r4 = fence
+and r5 = [AQ];po;[M]
+and r6 = [M];po;[RL]
+and r7 = [RCsc];po;[RCsc]
+and r8 = rmw
+(* Syntactic Dependencies *)
+and r9 = [M];addr;[M]
+and r10 = [M];data;[W]
+and r11 = [M];ctrl;[W]
+(* Pipeline Dependencies *)
+and r12 = [R];(addr|data);[W];rfi;[R]
+and r13 = [R];addr;[M];po;[W]
+
+let ppo = r1 | r2 | r3 | r4 | r5 | r6 | r7 | r8 | r9 | r10 | r11 | r12 | r13
+....
+[[herd2]]
+.riscv.cat, a herd version of the RVWMO memory model (2/3)
+[source,asm]
+....
+Total
+
+(* Notice that herd has defined its own rf relation *)
+
+(* Define ppo *)
+include "riscv-defs.cat"
+
+(********************************)
+(* Generate global memory order *)
+(********************************)
+
+let gmo0 = (* precursor: ie build gmo as an total order that include gmo0 *)
+  loc & (W\FW) * FW | # Final write after any write to the same location
+  ppo |               # ppo compatible
+  rfe                 # includes herd external rf (optimization)
+
+(* Walk over all linear extensions of gmo0 *)
+with  gmo from linearizations(M\IW,gmo0)
+
+(* Add initial writes upfront -- convenient for computing rfGMO *)
+let gmo = gmo | loc & IW * (M\IW)
+
+(**********)
+(* Axioms *)
+(**********)
+
+(* Compute rf according to the load value axiom, aka rfGMO *)
+let WR = loc & ([W];(gmo|po);[R])
+let rfGMO = WR \ (loc&([W];gmo);WR)
+
+(* Check equality of herd rf and of rfGMO *)
+empty (rf\rfGMO)|(rfGMO\rf) as RfCons
+
+(* Atomicity axiom *)
+let infloc = (gmo & loc)^-1
+let inflocext = infloc & ext
+let winside  = (infloc;rmw;inflocext) & (infloc;rf;rmw;inflocext) & [W]
+empty winside as Atomic
+....
+[[herd3]]
+.`riscv.cat`, an alternative herd presentation of the RVWMO memory model (3/3)
+[source,asm]
+....
+Partial
+
+(***************)
+(* Definitions *)
+(***************)
+
+(* Define ppo *)
+include "riscv-defs.cat"
+
+(* Compute coherence relation *)
+include "cos-opt.cat"
+
+(**********)
+(* Axioms *)
+(**********)
+
+(* Sc per location *)
+acyclic co|rf|fr|po-loc as Coherence
+
+(* Main model axiom *)
+acyclic co|rfe|fr|ppo as Model
+
+(* Atomicity axiom *)
+empty rmw & (fre;coe) as Atomic
+....
+
+[[operational]]
+==== 一种操作式内存模型
+
+这里以操作式风格给出 RVWMO 内存模型的另一种表述。其目标是与公理化表述具有完全相同的外延行为：对于任何给定程序，当且仅当公理化表述允许某个执行时，本表述才允许该执行。
+
+公理化表述定义为针对完整候选执行的谓词。相比之下，这种操作式表述带有抽象微体系结构色彩：它表示为一个状态机，其状态是硬件机器状态的抽象表示，并显式描述乱序执行和推测执行（但抽象掉寄存器重命名、存储缓冲器、缓存层次结构、缓存协议等更依赖具体实现的微体系结构细节）。因此，它能提供有用的直观认识。它还能逐步构造执行，从而可以交互式、随机地探索较大示例的行为；而公理化模型要求先给出完整的候选执行，才能据此检查各条公理。
+
+操作式表述涵盖混合大小执行，其内存访问的字节数可为不同的 2 的幂，且访问之间可能相互重叠。非对齐访问拆分为单字节访问。
+
+`rmem` 探索工具（https://github.com/rems-project/rmem）集成了该操作模型和 RISC-V ISA 语义的一个片段（RV64I 和 A）。`rmem` 能以穷尽、伪随机和交互方式探索 litmus 测试（见 <<litmustests>>）以及小型 ELF 二进制文件。在 `rmem` 中，ISA 语义以 Sail 显式表示（Sail 语言见 https://github.com/rems-project/sail，RISC-V ISA 模型见 https://github.com/rems-project/sail-riscv），并发语义则以 Lem 表示（Lem 语言见 https://github.com/rems-project/lem）。
+
+`rmem` 提供命令行接口和 Web 接口。Web 接口完全在客户端运行，并与一个 litmus 测试库一起在线提供：http://www.cl.cam.ac.uk/。命令行接口比 Web 接口更快，在穷尽模式下尤其如此。
+
+下面非正式介绍模型的状态和转换。形式化模型的描述从下一小节开始。
+
+术语：与公理化表述不同，此处的每个内存操作要么是加载，要么是存储。因此，AMO 会产生两个不同的内存操作：一个加载和一个存储。`load` 和 `store` 这两个术语与 `instruction` 连用时，指产生此类内存操作的指令，因此二者都包括 AMO 指令。`acquire` 一词指带 acquire-RCpc 或 acquire-RCsc 标注的指令（或其内存操作）；`release` 一词指带 release-RCpc 或 release-RCsc 标注的指令（或其内存操作）。
+
+**模型状态**
+
+模型状态：模型状态由共享内存和一个由各硬件线程状态组成的元组构成。
+
+
+["ditaa",shadows=false, separation=false, fontsize: 14,float="center"]
+....
++----------+     +---------+
+|  Hart 0  | ... |  Trace  |
++----------+     +---------+
+   ↑     ↓         ↑     ↓
++--------------------------+
+|       Shared memory      |
++--------------------------+
+....
+
+共享内存状态按存储操作的传播顺序，记录迄今已传播的所有内存存储操作（可以采用更高效的实现方式，但为简化表述，这里保留这种形式）。
+
+每个硬件线程状态主要由一棵指令实例树组成，其中一些实例已__完成__，另一些尚未完成。未完成的指令实例可发生__重启__，例如，当其依赖的乱序或推测加载后来被证实不成立时。
+
+条件分支和间接跳转指令在指令树中可有多个后继。此类指令完成时，即丢弃所有未采用的备选路径。
+
+指令树中的每个指令实例都有一个状态，其中包含指令内语义（即该指令的 ISA 伪代码）的执行状态。模型使用 Sail 对指令内语义进行形式化描述。可以将指令的执行状态理解为伪代码控制状态、伪代码调用栈和局部变量值的表示。指令实例状态还包括该实例的内存和寄存器足迹、寄存器读写、内存操作以及是否已完成等信息。
+
+**模型转换**
+
+对于任一模型状态，模型都定义了一组允许的转换，每次转换都是以单个原子步骤进入新的抽象机器状态。执行单条指令通常涉及多次转换，而且在操作模型的执行过程中，这些转换可与其他指令产生的转换交错进行。每次转换都源于单个指令实例；它会改变该实例的状态，并可依赖于或改变其所属硬件线程状态的其余部分以及共享内存状态，但不依赖于其他硬件线程状态，也不会改变这些状态。下面介绍各类转换，并在 <<transitions>> 中给出定义，包括每种转换的前置条件以及转换后模型状态的构造方法。
+
+适用于所有指令的转换：
+
+* <<fetch, 取指令>>：此转换表示对一个新指令实例进行取指和译码；该实例是先前已取出的指令实例（或初始取指地址）在程序顺序上的后继。
+
+模型假定指令内存固定不变，不描述自修改代码的行为。具体而言，<<fetch, 取指令>>转换不产生内存加载操作，共享内存也不参与此转换。模型转而依赖一个外部预言机，后者在给定内存位置时提供操作码。
+
+[circle]
+* <<reg_write, 寄存器写>>：此转换写入一个寄存器值。
+
+* <<reg_read, 寄存器读>>：此转换从对该寄存器执行写入、且在程序顺序上最近的前驱指令实例中读取寄存器值。
+
+* <<sail_interp, 伪代码内部步骤>>：此转换涵盖伪代码内部计算，如算术运算、函数调用等。
+
+* <<finish, 完成指令>>：此时，指令伪代码已执行完毕，该指令不能再重启，内存访问不能再丢弃，且所有内存效应均已发生。对于条件分支和间接跳转指令，如果某些程序顺序后继的取指地址并非写入 __pc__ 寄存器的地址，则丢弃这些后继及其下方的指令实例子树。
+
+加载指令特有的转换：
+
+[circle]
+* <<initiate_load, 启动内存加载操作>>：此时，加载指令的内存足迹已初步确定（若更早的指令重启，它仍可能改变），并且可开始满足其各个内存加载操作。
+
+[disc]
+* <<sat_by_forwarding, 通过未传播存储操作的前递满足内存加载操作>>：此转换通过程序顺序上位于其前的内存存储操作进行前递，部分或全部满足单个内存加载操作。
+
+* <<sat_from_mem, 从内存满足内存加载操作>>：此转换从内存中完全满足单个内存加载操作的所有尚未满足片段。
+
+[circle]
+* <<complete_loads, 完成加载操作>>：此时，该指令的所有内存加载操作均已完全满足，指令伪代码可继续执行。在发生 <<finish, 完成指令>>转换之前，加载指令均可能重启。但在某些条件下，即使指令尚未完成，模型也可能将其视为不可重启（例如见 <<prop_store, 传播存储操作>>）。
+
+存储指令特有的转换：
+
+[circle]
+* <<initiate_store_footprint, 初始化内存存储操作足迹>>：此时，存储操作的内存足迹已初步确定。
+
+* <<instantiate_store_value, 实例化内存存储操作值>>：此时，各内存存储操作已具有各自的值，程序顺序上位于其后的内存加载操作可通过这些存储操作的前递得到满足。
+
+* <<commit_stores, 提交存储指令>>：此时，存储操作必然会发生（该指令已不能再重启或丢弃），并且可开始传播到内存。
+
+[disc]
+* <<prop_store, 传播存储操作>>：此转换将单个内存存储操作传播到内存。
+
+[circle]
+* <<complete_stores, 完成存储操作>>：此时，该指令的所有内存存储操作均已传播到内存，指令伪代码可继续执行。
+
+`sc` 指令特有的转换：
+
+[disc]
+* <<early_sc_fail, sc 提前失败>>：此转换使 `sc` 失败，可能是自发失败，也可能是因为它没有与程序顺序上位于其前的 `lr` 配对。
+
+* <<paired_sc, sc 配对>>：此转换表明 `sc` 已与某个 `lr` 配对，并且可能成功。
+
+* <<commit_sc, 提交并传播 sc 的存储操作>>：此转换以原子方式执行 <<commit_stores, 提交存储指令>>和 <<prop_store, 传播存储操作>>两次转换，仅当作为 `lr` 读取来源的存储操作尚未被覆写时才可执行。
+
+* <<late_sc_fail, sc 后期失败>>：此转换使 `sc` 失败，可能是自发失败，也可能是因为作为 `lr` 读取来源的存储操作已被覆写。
+
+AMO 指令特有的转换：
+
+[disc]
+* <<do_amo, 满足、提交并传播 AMO 的各项操作>>：此转换以原子方式执行满足加载操作、完成所需算术运算并传播存储操作所需的全部转换。
+
+内存屏障指令特有的转换：
+
+[circle]
+* <<commit_fence, 提交内存屏障>>
+
+标记为 {circ} 的转换总可在其前置条件满足后立即执行，且不会排除其他行为；标记为 {bullet} 的转换则不能如此。尽管 <<fetch, 取指令>>带有 {bullet} 标记，只要不是无限次执行该转换，就可立即执行它。
+
+非 AMO 加载指令的实例在取指后，通常会按以下顺序经历这些转换：
+
+. <<reg_read, 寄存器读>>
+. <<initiate_load, 启动内存加载操作>>
+. <<sat_by_forwarding, 通过未传播存储操作的前递满足内存加载操作>>、<<sat_from_mem, 从内存满足内存加载操作>>或二者（按需执行，直至满足该实例的所有加载操作）
+. <<complete_loads, 完成加载操作>>
+. <<reg_write, 寄存器写>>
+. <<finish, 完成指令>>
+
+在上述转换之前、之间和之后，可出现任意次 <<sail_interp, 伪代码内部步骤>>转换。此外，用于取出下一程序位置指令的 <<fetch, 取指令>>转换将一直可用，直至执行该转换。
+
+至此，操作模型的非正式描述结束。以下各节描述形式化操作模型。
+
+[[pseudocode_exec]]
+===== 指令内伪代码执行
+
+每个指令实例的指令内语义表示为一个状态机，本质上是在运行该指令的伪代码。给定一个伪代码执行状态，它会计算下一个状态。大多数状态会指明伪代码请求的、需由内存模型完成的一项待处理内存或寄存器操作。这些状态如下（这是一个带标签的联合；标签使用小型大写字母）：
+
+[cols="<,<",grid="none"]
+|===
+|Load_mem(_kind_, _address_, _size_, _load_continuation_) |- 内存加载操作
+
+|Early_sc_fail(_res_continuation_) |- 允许 `sc` 提前失败
+
+|Store_ea(_kind_, _address_, _size_, _next_state_) |- 内存存储有效地址
+
+|Store_memv(_mem_value_, _store_continuation_) |- 内存存储值
+
+|Fence(_kind_, _next_state_) |- 内存屏障
+
+|Read_reg(_reg_name_, _read_continuation_) |- 寄存器读
+
+|Write_reg(_reg_name_, _reg_value_, _next_state_) |- 寄存器写
+
+|Internal(_next_state_) |- 伪代码内部步骤
+
+|Done |- 伪代码结束
+|===
+
+其中：
+
+* _mem_value_ 和 _reg_value_ 是字节列表；
+* _address_ 是一个 XLEN 位整数；
+
+对于加载和存储，_kind_ 用于标识其属于 `lr/sc`、acquire-RCpc/release-RCpc、acquire-RCsc/release-RCsc 还是 acquire-release-RCsc；
+* 对于内存屏障，_kind_ 用于标识其属于普通屏障还是 TSO 屏障，以及（对于普通屏障）其前驱和后继排序位；
+* _reg_name_ 标识寄存器及其中一个片段（起始位索引和结束位索引）；各续延则描述周边内存模型可能提供每个值时，指令实例将如何继续执行（_load_continuation_ 和 _read_continuation_ 分别接收从内存加载的值和从前一次寄存器写入读取的值；_store_continuation_ 在 `sc` 失败时接收 _false_，其他所有情况下接收 _true_；如果 `sc` 失败，_res_continuation_ 接收 _false_，否则接收 _true_）。
+[NOTE]
+====
+例如，对于加载指令 `lw x1,0(x2)`，一次执行通常如下进行。初始执行状态根据给定操作码的伪代码计算得出。可以预期该状态为 Read_reg(`x2`, _read_continuation_)。将寄存器 `x2` 最近写入的值（必要时，指令语义会阻塞，直至该寄存器值可用），例如 `0x4000`，传给 _read_continuation_，会返回 Load_mem(`plain_load`, `0x4000`, `4`, _load_continuation_)。将从内存位置 `0x4000` 加载的 4 字节值（例如 `0x42`）传给 _load_continuation_，会返回 Write_reg(`x1`, `0x42`, Done)。在上述状态之前和之间，还可能出现许多 Internal(_next_state_) 状态。
+====
+注意，写入内存拆分为 Store_ea 和 Store_memv 两步：第一步初步确定存储操作的内存足迹，第二步加入待存储的值。我们确保这两步在伪代码中成对出现（Store_ea 后接 Store_memv），但二者之间可有其他步骤。
+[NOTE]
+====
+可以观察到，Store_ea 可能发生在待存储值确定之前。例如，要使操作模型允许 litmus 测试 LB+fence.r.rw+data-po（RVWMO 也允许该测试），硬件线程 1 中的第一个存储操作必须在其值确定之前执行 Store_ea 步骤，以便第二个存储操作能确认其内存足迹与第一个存储操作不重叠，从而可乱序提交而不违反一致性。
+====
+除 AMO 恰好执行一次加载和一次存储外，每条指令的伪代码至多执行一个存储操作或一个加载操作。随后，硬件线程语义将这些内存访问拆分为架构原子单元（见下文的 <<initiate_load, 启动内存加载操作>>和 <<initiate_store_footprint, 初始化内存存储操作足迹>>）。
+
+简而言之，寄存器读取的每一位都应当来自按程序顺序最近且能写入该位的指令实例所执行的寄存器写入（若不存在此类写入，则来自硬件线程的初始寄存器状态）。因此，必须知道每个指令实例的寄存器写入足迹；我们在创建指令实例时计算该足迹（见下文 <<fetch, 取指令>>的操作）。我们还在伪代码中确保，每条指令对每个寄存器位至多执行一次寄存器写入，并且不会试图读取自己刚刚写入的寄存器值。
+
+模型中的数据流依赖（地址依赖和数据依赖）源于以下事实：每次寄存器读取都必须等待相应的寄存器写入执行完毕（如上所述）。
+
+[[inst_state]]
+===== 指令实例状态
+
+每个指令实例 __i_ 的状态包括：
+
+* _program_loc_，取出该指令的内存地址；
+* _instruction_kind_，标识该指令属于加载、存储、AMO、内存屏障、分支/跳转还是 `simple` 指令（其中还包含与伪代码执行状态中所述类似的 _kind_）；
+* _src_regs_，源 _reg_name_s 的集合（包括系统寄存器），根据该指令的伪代码静态确定；
+* _dst_regs_，目的 _reg_name_s 的集合（包括系统寄存器），根据该指令的伪代码静态确定；
+* _pseudocode_state_（有时简称为 `state`），其值为下列状态之一（这是一个带标签的联合；标签使用小型大写字母）： +
+
+
+[cols="<,<",grid="none"]
+|===
+|Plain(_isa_state_) |- 可执行伪代码转换
+
+|Pending_mem_loads(_load_continuation_) |- 请求一个或多个内存加载操作
+
+|Pending_mem_stores(_store_continuation_) |- 请求一个或多个内存存储操作
+|===
+* _reg_reads_，该实例已执行的寄存器读取，并针对每次读取，记录其读取来源的寄存器写入片段；
+* _reg_writes_，该实例已执行的寄存器写入；
+* _mem_loads_，一组内存加载操作；对于每个操作，记录尚未满足的片段（即尚未满足的字节索引），并针对已满足的片段，记录使其得到满足的存储片段（每个存储片段由一个内存存储操作及其字节索引子集组成）；
+* _mem_stores_，一组内存存储操作；对于每个操作，用一个标志指明它是否已传播（即传给共享内存）；
+* 记录该实例是否已提交、完成等的信息。
+
+每个内存加载操作都包含内存足迹（地址和大小）。每个内存存储操作都包含内存足迹，并在值可用时包含该值。
+
+若加载指令实例的 _mem_loads_ 非空，且其中所有加载操作均已得到满足（即不存在未满足的加载片段），则称该实例已__完全满足__。
+
+简而言之，如果为指令实例的源寄存器提供值的加载（和 `sc`）指令均已完成，则称该指令实例具有__完全确定的数据__。同样，如果为其内存操作地址寄存器提供值的加载（和 `sc`）指令均已完成，则称该指令实例具有__完全确定的内存足迹__。在形式化定义中，首先定义__完全确定的寄存器写入__这一概念：如果满足下列条件之一，则称指令实例 _i_ 的 _reg_writes_ 中的一次寄存器写入 _w_ 是__完全确定的__：
+
+. _i_ 已完成；或
+. _w_ 写入的值不受 _i_ 已执行的任何内存操作（即从内存加载的值或 `sc` 的结果）影响；并且，对于 _i_ 已执行且会影响 _w_ 的每次寄存器读取，作为 _i_ 读取来源的寄存器写入均完全确定（或者 _i_ 从初始寄存器状态读取）。
+
+现在，如果对于 _reg_reads_ 中的每次寄存器读取 _r_，作为 _r_ 读取来源的各寄存器写入均完全确定，则称指令实例 _i_ 具有__完全确定的数据__。对于 _reg_reads_ 中每次为 _i_ 的内存操作地址提供数据的寄存器读取 _r_，如果作为 _r_ 读取来源的各寄存器写入均完全确定，则称指令实例 _i_ 具有__完全确定的内存足迹__。
+[NOTE]
+====
+`rmem` 工具为每次寄存器写入记录一个集合，其中包含执行该写入时，此指令已经读取过的、来自其他指令的寄存器写入。通过精心编排该工具所涵盖指令的伪代码，我们使这个集合恰好就是此次写入所依赖的寄存器写入集合。
+====
+
+[[_hart_state]]
+===== 硬件线程状态
+
+单个硬件线程的模型状态由以下各项组成：
+
+* _hart_id_，硬件线程的唯一标识符；
+* _initial_register_state_，每个寄存器的初始值；
+* _initial_fetch_address_，初始取指地址；
+* _instruction_tree_，由已取出（且未丢弃）的指令实例按程序顺序组成的树。
+
+[[_shared_memory_state]]
+===== 共享内存状态
+
+共享内存的模型状态由一个内存存储操作列表组成，这些操作按其传播到共享内存的顺序排列。
+
+存储操作传播到共享内存时，只需将其添加到列表末尾。从内存满足加载操作时，对于该加载操作的每个字节，返回最近的相应存储片段。
+[NOTE]
+====
+在多数情况下，将共享内存简单地视为一个数组更方便，即从内存位置到内存存储操作片段的映射，其中每个内存位置都映射到最近一次面向该位置的内存存储操作中的一个字节片段。然而，这种抽象不够详细，无法妥善处理 `sc` 指令。RVWMO 的 <<ax-atom, 原子性公理>>允许与 `sc` 位于同一硬件线程的存储操作，插入 `sc` 的存储操作与配对 `lr` 的读取来源存储操作之间。为允许此类存储操作介入并禁止其他存储操作介入，必须扩展数组抽象以记录更多信息。这里采用列表是因为它非常简单，但更高效且可扩展的实现大概需要采用更好的方案。
+====
+
+[[transitions]]
+===== 转换
+
+以下各段分别描述一种系统转换。描述首先给出关于当前系统状态的条件。只有满足该条件，才能在当前状态下执行此转换。条件之后是一个操作；执行转换时，对该状态施加此操作，以生成新的系统状态。
+
+[[fetch]]
+====== 取指
+
+若满足以下条件，则可从地址 _loc_ 为指令实例 _i_ 的一个可能的程序顺序后继取指：
+
+. 该后继尚未取指，即硬件线程的 _instruction_tree_ 中，_i_ 的直接后继都不是来自 _loc_；且
+. 若 _i_ 的伪代码已将地址写入 _pc_，则 _loc_ 必须为该地址；否则，_loc_ 为：
+* 对于条件分支，为后继地址或分支目标地址；
+* 对于（直接）跳转并链接指令（`jal`），为目标地址；
+* 对于间接跳转指令（`jalr`），为任意地址；以及
+* 对于任何其他指令，为 _i.program_loc_+4。
+
+操作：为程序内存中 _loc_ 处的指令构造一个新初始化的指令实例 _i'_，其状态为 Plain(_isa_state_)，该状态根据指令伪代码计算得出，其中包括伪代码提供的静态信息，如其 _instruction_kind_、_src_regs_ 和 _dst_regs_；然后将 _i'_ 作为 _i_ 的后继添加到硬件线程的 _instruction_tree_ 中。
+
+对 _i_ 取指后，可能的下一个取指地址（_loc_）立即可用，模型无须等待伪代码写入 _pc_；这支持乱序执行，以及对条件分支和跳转之后的指令进行推测执行。对于大多数指令，这些地址都可轻松地从指令伪代码获得。唯一的例外是间接跳转指令（`jalr`），其地址取决于寄存器中保存的值。原则上，此处的数学模型需允许推测至任意地址。`rmem` 工具中的穷举搜索通过多次运行穷举搜索来处理这种情况，每次针对每个间接跳转使用不断扩大的可能下一取指地址集合。初始搜索使用空集，因此在间接跳转指令的伪代码写入 _pc_ 之前，不会在该指令之后取指；随后使用该值来取下一条指令。在开始下一轮穷举搜索之前，针对每个间接跳转（按代码位置分组），收集其在上一轮搜索的所有执行中写入 _pc_ 的值集合，并将其作为该指令的可能下一取指地址。当检测不到新的取指地址时，此过程终止。
+
+[[initiate_load]]
+====== 发起内存加载操作
+
+处于 Plain(Load_mem(_kind_, _address_, _size_, _load_continuation_)) 状态的指令实例 _i_ 总能发起相应的内存加载操作。操作：
+
+. 构造适当的内存加载操作 _mlos_：
+* 若 _address_ 按 _size_ 对齐，则 _mlos_ 是从 _address_ 开始的单个 _size_ 字节内存加载操作；
+* 否则，_mlos_ 是由 _size_ 个内存加载操作组成的集合，每个操作均为 1 字节，地址分别为 _address_..._address_+_size_−1。
+. 将 _i_ 的 _mem_loads_ 设为 _mlos_；以及
+. 将 _i_ 的状态更新为 Pending_mem_loads(_load_continuation_)。
+[NOTE]
+====
+<<rvwmo-primitives>> 中指出，非对齐内存访问可按任意粒度拆分。这里将其拆分为 1 字节访问，因为这种粒度涵盖了所有其他粒度。
+====
+[[sat_by_forwarding]]
+====== 通过前递未传播的存储操作满足内存加载操作
+
+对于处于 Pending_mem_loads(_load_continuation_) 状态的非 AMO 加载指令实例 _i_，以及 _i.mem_loads_ 中仍有未满足分片的内存加载操作 _mlo_，若满足以下条件，则可由程序顺序中位于 _i_ 之前的存储指令实例，通过前递未传播的内存存储操作，部分或全部满足该内存加载操作：
+
+. 程序顺序中先前所有 `.sr` 和 `.pw` 均置位的 `fence` 指令均已结束；
+. 对于程序顺序中先前每条 `.sr` 和 `.pr` 置位而 `.pw` 未置位的 `fence` 指令 _f_，若 _f_ 尚未结束，则程序顺序中位于 _f_ 之前的所有加载指令均已完全满足；
+. 对于程序顺序中先前每条尚未结束的 `fence.tso` 指令 _f_，程序顺序中位于 _f_ 之前的所有加载指令均已完全满足；
+. 若 _i_ 是 RCsc 获取加载，则程序顺序中先前的所有 RCsc 释放存储均已结束；
+. 若 _i_ 是获取-释放加载，则程序顺序中先前的所有指令均已结束；
+. 程序顺序中先前所有尚未结束的获取加载指令均已完全满足；以及
+. 程序顺序中先前的所有获取-释放存储指令均已结束；
+
+令 _msoss_ 为所有满足以下条件的未传播内存存储操作分片组成的集合：它们来自程序顺序中位于 _i_ 之前且已计算出待存储值的非 `sc` 存储指令实例，与 _mlo_ 的未满足分片重叠，并且未被介于其间的存储操作或介于其间的加载所读取的存储操作取代。最后一个条件要求，对于 _msoss_ 中来自指令 _i'_ 的每个内存存储操作分片 _msos_：
+
+* 在程序顺序中，_i_ 与 _i'_ 之间不存在具有与 _msos_ 重叠的内存存储操作的存储指令；以及
+* 在程序顺序中，_i_ 与 _i'_ 之间不存在从来自不同硬件线程的重叠内存存储操作分片得到满足的加载指令。
+
+操作：
+
+. 更新 _i.mem_loads_，以指示 _mlo_ 已由 _msoss_ 满足；以及
+. 重启因此违反一致性的所有推测指令，即对于每个尚未结束且为 _i_ 的程序顺序后继的指令 _i'_，以及 _i'_ 的每个已从 _msoss'_ 得到满足的内存加载操作 _mlo'_，若 _msoss'_ 中存在内存存储操作分片 _msos'_，且 _msoss_ 中存在一个来自不同内存存储操作并与之重叠的内存存储操作分片，同时 _msos'_ 不是来自 _i_ 的程序顺序后继指令，则重启 _i'_ 及其 _restart-dependents_。
+
+其中，指令 _j_ 的 _restart-dependents_ 为：
+
+* _j_ 的程序顺序后继中，对 _j_ 的寄存器写入存在数据流依赖的指令；
+* _j_ 的程序顺序后继中，具有通过前递从 _j_ 的内存存储操作读取数据的内存加载操作的指令；
+* 若 _j_ 是获取加载，则为 _j_ 的所有程序顺序后继；
+* 若 _j_ 是加载，则对于每条 `.sr` 和 `.pr` 置位而 `.pw` 未置位、且为 _j_ 的程序顺序后继的 `fence` 指令 _f_，包括 _f_ 的所有程序顺序后继加载指令；
+* 若 _j_ 是加载，则对于每条为 _j_ 的程序顺序后继的 `fence.tso` 指令 _f_，包括 _f_ 的所有程序顺序后继加载指令；以及
+* （递归地）上述所有指令实例的全部重启依赖指令。
+[NOTE]
+====
+将内存存储操作前递给内存加载，可能仅满足加载的某些分片，而其他分片仍未满足。
+
+执行上述转换时尚不可用的程序顺序先前存储操作，在变为可用时，可能使 _msoss_ 暂时不成立（违反一致性）。该存储将阻止加载结束（见 <<finish, 结束指令>>），并在该存储操作传播时导致加载重启（见 <<prop_store, 传播存储操作>>）。
+
+上述转换条件的一个结果是，RCsc 释放存储的内存存储操作无法前递给 RCsc 获取加载指令：_msoss_ 不包含已结束存储的内存存储操作（因为这些操作必然已经传播），而上述条件要求，当加载为 RCsc 获取加载时，程序顺序中先前的所有 RCsc 释放存储均已结束。
+====
+[[sat_from_mem]]
+====== 从内存满足内存加载操作
+
+对于非 AMO 加载指令的指令实例 _i_，或 <<do_amo, 满足、提交并传播 AMO 的操作>> 转换上下文中的 AMO 指令实例 _i_，若 <<sat_by_forwarding, 通过前递未传播的存储操作满足内存加载操作>> 的所有条件均满足，则 _i.mem_loads_ 中任何具有未满足分片的内存加载操作 _mlo_ 都可从内存得到满足。操作：令 _msoss_ 为内存中覆盖 _mlo_ 未满足分片的内存存储操作分片，并执行 <<sat_by_forwarding, 通过前递未传播的存储操作满足内存加载操作>> 的操作。
+[NOTE]
+====
+请注意，<<sat_by_forwarding, 通过前递未传播的存储操作满足内存加载操作>> 可能使内存加载操作的某些分片仍未满足，这些分片需要通过再次执行该转换或执行 <<sat_from_mem, 从内存满足内存加载操作>> 来满足。另一方面，<<sat_from_mem, 从内存满足内存加载操作>> 总会满足内存加载操作的所有未满足分片。
+====
+[[complete_loads]]
+====== 完成加载操作
+
+若 _i.mem_loads_ 中的所有内存加载操作均已完全满足（即不存在未满足的分片），则处于 Pending_mem_loads(_load_continuation_) 状态的加载指令实例 _i_ 可完成（不要与结束混淆）。操作：将 _i_ 的状态更新为 Plain(_load_continuation(mem_value)_)，其中 _mem_value_ 由满足 _i.mem_loads_ 的所有内存存储操作分片组合而成。
+
+[[early_sc_fail]]
+====== `sc` 提前失败
+
+处于 Plain(Early_sc_fail(_res_continuation_)) 状态的 `sc` 指令实例 _i_ 总可使其失败。操作：将 _i_ 的状态更新为 Plain(_res_continuation(false)_)。
+
+[[paired_sc]]
+====== 已配对的 `sc`
+
+若处于 Plain(Early_sc_fail(_res_continuation_)) 状态的 `sc` 指令实例 _i_ 已与一条 `lr` 配对，则可继续执行（且可能成功）。操作：将 _i_ 的状态更新为 Plain(_res_continuation(true)_)。
+
+[[initiate_store_footprint]]
+====== 发起内存存储操作足迹
+
+处于 Plain(Store_ea(_kind_, _address_, _size_, _next_state_)) 状态的指令实例 _i_ 总能公布其待处理内存存储操作的足迹。操作：
+
+. 构造适当的内存存储操作 _msos_（不含存储值）：
+* 若 _address_ 按 _size_ 对齐，则 _msos_ 是向 _address_ 写入 _size_ 字节的单个内存存储操作；
+* 否则，_msos_ 是由 _size_ 个内存存储操作组成的集合，每个操作的大小均为 1 字节，目标地址分别为 _address_..._address_+_size_−1。
+. 将 _i.mem_stores_ 设为 _msos_；以及
+. 将 _i_ 的状态更新为 Plain(_next_state_)。
+[NOTE]
+====
+请注意，执行上述转换后，内存存储操作尚不具有各自的值。将本转换与下述转换分开的重要性在于，它使其他程序顺序后继存储指令能够观察该指令的内存足迹；若足迹不重叠，这些存储指令就能尽早乱序传播（即在数据寄存器值可用之前）。
+====
+[[instantiate_store_value]]
+====== 实例化内存存储操作的值
+
+处于 Plain(Store_memv(_mem_value_, _store_continuation_)) 状态的指令实例 _i_ 总能实例化 _i.mem_stores_ 中内存存储操作的值。操作：
+
+. 在 _i.mem_stores_ 中的内存存储操作之间拆分 _mem_value_；以及
+. 将 _i_ 的状态更新为 Pending_mem_stores(_store_continuation_)。
+
+[[commit_stores]]
+====== 提交存储指令
+
+处于 Pending_mem_stores(_store_continuation_) 状态的未提交指令实例 _i_（非 `sc` 存储指令，或 <<commit_sc, 提交并传播 `sc` 的存储操作>> 转换上下文中的 `sc` 指令），若满足以下条件，则可提交（不要与传播混淆）：
+
+. _i_ 的数据已完全确定；
+. 程序顺序中先前的所有条件分支和间接跳转指令均已结束；
+. 程序顺序中先前所有 `.sw` 置位的 `fence` 指令均已结束；
+. 程序顺序中先前的所有 `fence.tso` 指令均已结束；
+. 程序顺序中先前的所有获取加载指令均已结束；
+. 程序顺序中先前的所有获取-释放存储指令均已结束；
+. 若 _i_ 是释放存储，则程序顺序中先前的所有指令均已结束；
+. 程序顺序中先前的所有访存指令均具有完全确定的内存足迹；
+. 除失败的 `sc` 外，程序顺序中先前的所有存储指令均已发起，因此其 _mem_stores_ 非空；以及
+. 程序顺序中先前的所有加载指令均已发起，因此其 _mem_loads_ 非空。
+
+操作：记录 _i_ 已提交。
+[NOTE]
+====
+请注意，若满足条件 <<commit_stores, 8>>，则条件 <<commit_stores, 9>> 和 <<commit_stores, 10>> 也会满足，或将在执行若干即时转换后满足。因此，要求这些条件并不会强化模型。通过要求这些条件，我们保证先前的访存指令已执行足够多的转换，使其内存操作在 <<prop_store, 传播存储操作>> 的条件检查中可见；该转换是指令接下来将执行的转换，而这简化了该转换的条件。
+====
+[[prop_store]]
+====== 传播存储操作
+
+对于处于 Pending_mem_stores(_store_continuation_) 状态的已提交指令实例 _i_，以及 _i.mem_stores_ 中未传播的内存存储操作 _mso_，若满足以下条件，则可传播 _mso_：
+
+. 程序顺序中先前的存储指令里，所有与 _mso_ 重叠的内存存储操作均已传播；
+. 程序顺序中先前的加载指令里，所有与 _mso_ 重叠的内存加载操作均已满足，且这些加载指令为 _non-restartable_（见下面的定义）；以及
+. 通过前递 _mso_ 而得到满足的所有内存加载操作均已完全满足。
+
+其中，若满足以下条件，尚未结束的指令实例 _j_ 即为 _non-restartable_（不可重启）：
+
+. 不存在存储指令 _s_ 及其未传播的内存存储操作 _mso_，使得对 _mso_ 执行 <<prop_store, 传播存储操作>> 转换的操作会导致 _j_ 重启；以及
+. 不存在尚未结束的加载指令 _l_ 及其内存加载操作 _mlo_，使得对 _mlo_ 执行 <<sat_by_forwarding, 通过前递未传播的存储操作满足内存加载操作>>/<<sat_from_mem, 从内存满足内存加载操作>> 转换的操作（即使 _mlo_ 已满足）会导致 _j_ 重启。
+
+操作：
+
+. 用 _mso_ 更新共享内存状态；
+. 更新 _i.mem_stores_，以指示 _mso_ 已传播；以及
+. 重启因此违反一致性的所有推测指令，即对于程序顺序中位于 _i_ 之后且尚未结束的每条指令 _i'_，以及 _i'_ 的每个已从 _msoss'_ 得到满足的内存加载操作 _mlo'_，若 _msoss'_ 中存在与 _mso_ 重叠但不是来自 _mso_ 的内存存储操作分片 _msos'_，且 _msos'_ 不是来自 _i_ 的程序顺序后继，则重启 _i'_ 及其 _restart-dependents_（见 <<sat_by_forwarding, 通过前递未传播的存储操作满足内存加载操作>>）。
+
+[[commit_sc]]
+====== 提交并传播 `sc` 的存储操作
+
+对于来自硬件线程 _h_、处于 Pending_mem_stores(_store_continuation_) 状态的未提交 `sc` 指令实例 _i_，若其配对的 `lr` _i'_ 已由某些存储分片 _msoss_ 满足，且满足以下条件，则该实例可同时提交并传播：
+
+. _i'_ 已结束；
+. 已前递给 _i'_ 的每个内存存储操作均已传播；
+. 满足 <<commit_stores, 提交存储指令>> 的条件；
+. 满足 <<prop_store, 传播存储指令>> 的条件（请注意，`sc` 指令只能有一个内存存储操作）；以及
+. 对于 _msoss_ 中的每个存储分片 _msos_，自 _msos_ 传播到内存以来，来自 _h_ 以外硬件线程的存储从未覆盖共享内存中的 _msos_。
+
+操作：
+
+. 执行 <<commit_stores, 提交存储指令>> 的操作；以及
+. 执行 <<prop_store, 传播存储指令>> 的操作。
+
+[[late_sc_fail]]
+====== `sc` 延后失败
+
+对于处于 Pending_mem_stores(_store_continuation_) 状态且尚未传播其内存存储操作的 `sc` 指令实例 _i_，总可使其失败。操作：
+
+. 清空 _i.mem_stores_；以及
+. 将 _i_ 的状态更新为 Plain(_store_continuation(false)_)。
+[NOTE]
+====
+为提高效率，`rmem` 工具仅在无法执行 <<commit_sc, 提交并传播 sc 的存储操作>> 转换时才允许此转换。这不会影响允许的最终状态集合；但在交互式探索中，若 `sc` 会失败，最好使用 <<early_sc_fail, sc 提前失败>> 转换，而不是等待此转换。
+====
+[[complete_stores]]
+====== 完成存储操作
+
+若 _i.mem_stores_ 中的所有内存存储操作均已传播，则处于 Pending_mem_stores(_store_continuation_) 状态的存储指令实例 _i_ 总能完成（不要与结束混淆）。操作：将 _i_ 的状态更新为 Plain(_store_continuation(true)_)。
+
+[[do_amo]]
+====== 满足、提交并传播 AMO 的操作
+
+若能在没有中间转换的情况下依次执行以下转换序列，则处于 Pending_mem_loads(_load_continuation_) 状态的 AMO 指令实例 _i_ 可执行其访存：
+
+. <<sat_from_mem, 从内存满足内存加载操作>>
+. <<complete_loads, 完成加载操作>>
+. <<sail_interp, 伪代码内部步骤>>（0 次或多次）
+. <<instantiate_store_value, 实例化内存存储操作的值>>
+. <<commit_stores, 提交存储指令>>
+. <<prop_store, 传播存储操作>>
+. <<complete_stores, 完成存储操作>>
+
+此外，这些转换之后，<<finish, 结束指令>> 的条件也成立，唯一例外是不要求 _i_ 处于 Plain(Done) 状态。操作：依次执行上述转换序列（不包括 <<finish, 结束指令>>），中间不得插入其他转换。
+[NOTE]
+====
+请注意，程序顺序中先前的存储无法前递给 AMO 的加载。原因仅仅是上述转换序列不包括前递转换。不过，即使包括该转换，该序列也会在尝试执行 <<prop_store, 传播存储操作>> 转换时失败，因为此转换要求程序顺序中先前所有与重叠内存足迹相关的存储操作均已传播，而前递要求存储操作尚未传播。
+
+此外，AMO 的存储也无法前递给程序顺序后继加载。在执行上述转换之前，AMO 的存储操作尚不具有其值，因此无法前递；执行上述转换之后，该存储操作已传播，因此也无法前递。
+====
+[[commit_fence]]
+====== 提交屏障指令
+
+若满足以下条件，处于 Plain(Fence(_kind_, _next_state_)) 状态的屏障指令实例 _i_ 可提交：
+
+. 若 _i_ 是普通屏障且 `.pr` 置位，则程序顺序中先前的所有加载指令均已结束；
+. 若 _i_ 是普通屏障且 `.pw` 置位，则程序顺序中先前的所有存储指令均已结束；以及
+. 若 _i_ 是 `fence.tso`，则程序顺序中先前的所有加载和存储指令均已结束。
+
+操作：
+
+. 记录 _i_ 已提交；以及
+. 将 _i_ 的状态更新为 Plain(_next_state_)。
+
+[[reg_read]]
+====== 寄存器读取
+
+若指令实例 _i_ 需从中读取的每个指令实例都已执行预期的 _reg_name_ 寄存器写入，则处于 Plain(Read_reg(_reg_name_, _read_cont_)) 状态的 _i_ 可读取寄存器 _reg_name_。
+
+对于 _reg_name_ 的每一位，令 _read_sources_ 包含程序顺序中最近的可写该位的指令实例对该位的写入（若存在此类指令）。若不存在此类指令，则来源为 _initial_register_state_ 中的初始寄存器值。令 _reg_value_ 为由 _read_sources_ 组合而成的值。操作：
+
+. 将 _reg_name_ 连同 _read_sources_ 和 _reg_value_ 添加到 _i.reg_reads_；以及
+. 将 _i_ 的状态更新为 Plain(_read_cont(reg_value)_)。
+
+[[reg_write]]
+====== 寄存器写入
+
+处于 Plain(Write_reg(_reg_name_, _reg_value_, _next_state_)) 状态的指令实例 _i_ 总能执行 _reg_name_ 寄存器写入。操作：
+
+. 将 _reg_name_ 连同 _deps_ 和 _reg_value_ 添加到 _i.reg_writes_；以及
+. 将 _i_ 的状态更新为 Plain(_next_state_)。
+
+其中，_deps_ 是一个二元组，由 _i.reg_reads_ 中所有 _read_sources_ 组成的集合和一个标志组成；当且仅当 _i_ 是已完全满足的加载指令实例时，该标志为真。
+
+[[sail_interp]]
+====== 伪代码内部步骤
+
+处于 Plain(Internal(_next_state_)) 状态的指令实例 _i_ 总能执行该伪代码内部步骤。操作：将 _i_ 的状态更新为 Plain(_next_state_)。
+
+[[finish]]
+====== 结束指令
+
+若满足以下条件，处于 Plain(Done) 状态且尚未结束的指令实例 _i_ 可结束：
+
+. 若 _i_ 是加载指令：
+.. 程序顺序中先前的所有获取加载指令均已结束；
+.. 程序顺序中先前所有 `.sr` 置位的 `fence` 指令均已结束；
+.. 对于程序顺序中先前每条尚未结束的 `fence.tso` 指令 _f_，程序顺序中位于 _f_ 之前的所有加载指令均已结束；以及
+.. 能够保证 _i_ 的内存加载操作所读取的值不会造成一致性违例，即对于程序顺序中位于 _i_ 之前的任何指令实例 _i'_，令 _cfp_ 为以下两部分组合而成的内存足迹：来自程序顺序中介于 _i_ 与 _i'_ 之间的存储指令的已传播内存存储操作，以及从程序顺序中介于 _i_ 与 _i'_ 之间（包括 _i'_）的存储指令前递给 _i_ 的 __固定内存存储操作__；并令 _/cfp_ 为 _cfp_ 在 _i_ 的内存足迹中的补集。若 _/cfp_ 非空：
+... _i'_ 的内存足迹已完全确定；
+... _i'_ 没有与 _/cfp_ 重叠的未传播内存存储操作；以及
+... 若 _i'_ 是加载指令，且其内存足迹与 _/cfp_ 重叠，则 _i'_ 的所有与 _/cfp_ 重叠的内存加载操作均已满足，并且 _i'_ 为 _non-restartable_（如何确定指令是否不可重启，见 <<prop_store, 传播存储操作>> 转换）。
++
+此处，若存储指令的数据已完全确定，则其内存存储操作称为固定操作。
+. _i_ 的数据已完全确定；以及
+. 若 _i_ 不是屏障指令，则程序顺序中先前的所有条件分支和间接跳转指令均已结束。
+
+操作：
+
+. 若 _i_ 是条件分支或间接跳转指令，则丢弃所有未采用的执行路径，即移除 _instruction_tree_ 中无法通过所采用的分支/跳转到达的所有指令实例；以及
+. 将指令记录为已结束，即将 _finished_ 设为 _true_。
+
+[[limitations]]
+===== 局限性
+
+* 该模型涵盖用户级 RV64IA。具体而言，它不支持非对齐原子性粒度 PMA 或全存储排序扩展 ext:ztso[]。将该模型适配到 RV32IA 以及 ext:g[]、ext:q[] 和 ext:c[] 扩展只需很少工作，但我们从未尝试过。适配工作主要是为这些指令编写 Sail 代码，对并发模型只需极少修改，甚至无须修改。
+* 该模型仅涵盖普通内存访问（不处理 I/O 访问）。
+* 该模型不涵盖 TLB 相关效应。
+* 该模型假设指令内存固定不变。具体而言，<<fetch, 取指>> 转换不会生成内存加载操作，且共享内存不参与该转换。模型依赖一个外部预言机，在给出内存位置时由它提供操作码。
+* 该模型不涵盖异常、陷阱和中断。
+
+//

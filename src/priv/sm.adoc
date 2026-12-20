@@ -1,0 +1,16 @@
+[[sm]]
+== ext:sm[] 机器扩展
+
+NOTE: 本章目前正在重构。
+其内容具有规范性，但编排可能显得不连贯。
+
+include::smstateen.adoc[]
+include::smcsrind.adoc[]
+include::smepmp.adoc[]
+include::smcntrpmf.adoc[]
+include::smrnmi.adoc[]
+include::smcdeleg.adoc[]
+include::smdbltrp.adoc[]
+include::smctr.adoc[]
+include::cfi.adoc[]
+include::zpm.adoc[]

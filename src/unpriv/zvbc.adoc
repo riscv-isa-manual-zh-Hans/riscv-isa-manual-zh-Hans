@@ -1,0 +1,186 @@
+[[ext:zvbc]]
+=== ext:zvbc[] 无进位乘法向量扩展
+
+该扩展提供针对向量寄存器的无进位乘法指令。
+[#norm:Zvbc_dependent_Zve64x]##ext:zvbc[] 依赖于 ext:zve64x[] 扩展。##
+
+[#norm:Zvbc_sew64only]##ext:zvbc[] 中的指令仅针对 SEW=64 定义。##
+
+[[insns-vclmul, Vector Carry-less Multiply]]
+==== insn:vclmul.vv[] 和 insn:vclmul.vx[]
+
+Synopsis::
+Vector Carry-less Multiply by vector or scalar - returning low half of product.
+
+Mnemonic::
+insn:vclmul.vv[vd,vs2,vs1,vm] +
+insn:vclmul.vx[vd,vs2,rs1,vm]
+
+Encoding (Vector-Vector)::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-V'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: 'vs1'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: 'vm'},
+{bits: 6, name: '001100'},
+]}
+....
+
+编码（向量-标量）::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-V'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVX'},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: 'vm'},
+{bits: 6, name: '001100'},
+]}
+....
+Reserved Encodings::
+* [#norm:vclmul_sewn64_rsv]#SEW is any value other than 64#
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2"]
+|===
+|寄存器
+|方向
+|定义
+
+| _vs1_/_rs1_ | 输入 | 乘数
+| _vs2_       | 输入 | 被乘数
+| _vd_        | 输出 | 无进位乘积低半部分
+|===
+
+描述::
+生成 128 位无进位乘积的低半部分。
+
+[#norm:vclmul_op]##将 __vs2__ 向量寄存器中的每个 64 位元素与 __vs1__ 中相应的 64 位元素（向量-向量）或整数寄存器 __rs1__ 中的值（向量-标量）进行无进位乘法。若 XLEN < SEW，则将 __rs1__ 中的值零扩展至 SEW 位。结果为无进位乘积的低 64 位。##
+
+[NOTE]
+====
+未提供 ext:zvkg[] 扩展时，可使用 64 位无进位乘法指令实现 GCM。
+我们并未使这些指令互斥，因为 64 位无进位乘法很容易由 ext:zvkg[] 扩展中的指令推导得出，而且在其他领域也可能有用。
+同样，我们将其他 SEW 值作为保留值处理，以免阻碍未来扩展将该操作码用于不同的元素宽度。
+例如，未来扩展可能定义该指令的 SEW=32 版本，使 ext:zve32*[] 实现能提供向量无进位乘法指令。
+====
+
+操作::
+[source,sail]
+--
+
+
+function clause execute (VCLMUL(vs2, vs1, vd, suffix)) = {
+
+  foreach (i from vstart to vl-1) {
+    let op1 : bits (64) = if suffix =="vv" then get_velem(vs1,i)
+                          else zext_or_truncate_to_sew(X(vs1));
+    let op2 : bits (64) = get_velem(vs2,i);
+    let product : bits (64) = clmul(op1,op2,SEW);
+    set_velem(vd, i, product);
+  }
+  RETIRE_SUCCESS
+}
+
+function clmul(x, y, width) = {
+  let result : bits(width) = zeros();
+  foreach (i from 0 to (width - 1)) {
+    if y[i] == 1 then result = result ^ (x << i);
+  }
+  result
+}
+--
+
+[[insns-vclmulh, Vector Carry-less Multiply Return High Half]]
+==== insn:vclmulh.vv[] 和 insn:vclmulh.vx[]
+
+Synopsis::
+Vector Carry-less Multiply by vector or scalar - returning high half of product.
+
+Mnemonic::
+insn:vclmulh.vv[vd,vs2,vs1,vm] +
+insn:vclmulh.vx[vd,vs2,rs1,vm]
+
+Encoding (Vector-Vector)::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-V'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: 'vs1'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: 'vm'},
+{bits: 6, name: '001101'},
+]}
+....
+
+编码（向量-标量）::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-V'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVX'},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: 'vm'},
+{bits: 6, name: '001101'},
+]}
+....
+Reserved Encodings::
+* [#norm:vclmulh_sewn64_rsv]#SEW is any value other than 64#
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2"]
+|===
+|寄存器
+|方向
+|定义
+
+| _vs1_ | 输入 | 乘数
+| _vs2_ | 输入 | 被乘数
+| _vd_  | 输出 | 无进位乘积高半部分
+|===
+
+描述::
+生成 128 位无进位乘积的高半部分。
+
+[#norm:vclmulh_op]##将 __vs2__ 向量寄存器中的每个 64 位元素与 __vs1__ 中相应的 64 位元素（向量-向量）或整数寄存器 __rs1__ 中的值（向量-标量）进行无进位乘法。若 XLEN < SEW，则将 __rs1__ 中的值零扩展至 SEW 位。结果为无进位乘积的高 64 位。##
+
+操作::
+[source,sail]
+--
+function clause execute (VCLMULH(vs2, vs1, vd, suffix)) = {
+
+  foreach (i from vstart to vl-1) {
+    let op1 : bits (64) = if suffix =="vv" then get_velem(vs1,i)
+                          else zext_or_truncate_to_sew(X(vs1));
+    let op2 : bits (64) = get_velem(vs2, i);
+    let product : bits (64) = clmulh(op1, op2, SEW);
+    set_velem(vd, i, product);
+  }
+  RETIRE_SUCCESS
+}
+
+function clmulh(x, y, width) = {
+  let result : bits(width) = 0;
+  foreach (i from 1 to (width - 1)) {
+    if y[i] == 1 then result = result ^ (x >> (width - i));
+  }
+  result
+}
+
+--
+
+//

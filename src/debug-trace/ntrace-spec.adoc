@@ -1,0 +1,1929 @@
+[[_introduction_to_n_trace]]
+== N-Trace 简介
+
+本**RISC-V N-Trace（基于 Nexus 的跟踪）规范**以成熟的**IEEE-5001 Nexus 标准**为基础，并针对 RISC-V ISA 内核、硬件线程及 SoC/MCU 设计的跟踪支持进行了定制。
+
+本规范面向多类读者：
+
+* N-Trace 编码器逻辑/IP 开发者。
+* 负责测试 N-Trace 实现的验证团队。
+* 调试和跟踪工具开发者。
+* 利用跟踪对基于 RISC-V 的系统进行调试和性能调优的软件程序员。
+
+本规范与**RISC-V 跟踪控制接口规范**及**RISC-V 跟踪连接器规范**共同为基于 RISC-V 的 SoC 提供完整的端到端跟踪系统。
+
+已批准的**RISC-V 高效跟踪规范**定义了跟踪入口端口，该端口用作 RISC-V 硬件线程与跟踪系统之间的连接。
+此端口使 RISC-V 硬件线程能够向跟踪系统传达执行信息。
+N-Trace 编码器负责将执行流编码为跟踪消息流。
+本文档介绍了一组与原始 IEEE-5001 Nexus 标准兼容、经过适当选择的 N-Trace 消息。
+
+首要目标是定义程序流跟踪消息。为实现更好的跟踪压缩，已引入相关扩展。未来版本可包含兼容 IEEE-5001 Nexus 的数据跟踪和总线跟踪。
+
+控制 N-Trace 解码器的寄存器由**RISC-V 跟踪控制接口规范**定义。该规范与 E-Trace 共用，因此 N-Trace 不支持其中所有的寄存器和寄存器字段。
+
+IEEE-5001 Nexus 标准定义的跟踪连接器面向调试，因而无法直接应用。作为替代，**RISC-V 跟踪连接器规范**定义了符合 MIPI 的行业标准连接器。这些连接器只是对已批准的**RISC-V 调试规范**所定义的仅用于调试且符合 MIPI 的连接器的扩展。
+
+[[_related_specifications]]
+=== 相关规范
+
+本文档引用了与本**RISC-V N-Trace 规范**同步制定的以下独立文档：
+
+[#RISC-V_Trace_Control_Interface]
+* **RISC-V 跟踪控制接口规范**（<<chap:tci>>）——定义 RISC-V 跟踪控制接口。
+** 本文档旨在与已批准的**RISC-V 高效跟踪规范**（<<chap:trace>>）共用。
+* **RISC-V 跟踪连接器规范**（<<chap:connectors>>）——定义 RISC-V 跟踪连接器（用于外部跟踪探针）。
+
+
+[#E-Trace_Specification]
+
+已批准的**RISC-V 高效跟踪规范**（<<chap:trace>>）定义了 RISC-V 跟踪入口端口信号（<<Interface>>）。截至本文撰写时，其版本为 2.0（于 2022 年 5 月 5 日批准）。
+
+NOTE: 将来可在独立文档中定义跟踪入口端口；在这种情况下，无须再引用 E-Trace 规范。
+
+////
+This comment is taken AS-IS from iommu_intro.adoc file
+Please in ditaa figures don't use the minus key '-' in your keyboard when
+typing text (like 'non-privileged' in the figure below).
+'-' is a special character that is used by ditaa to draw lines, not text.
+Instead use a different unicode character that looks similar.
+The figure below uses the unicode character with code U+2212 instead of the '-'
+character of your keyboard (which has the unicode code U+002B).
+Note that in your editor both probably look the same, but when rendered by
+ditaa/asciidoc the '-' from your keyboard is used to draw a line, while the
+alternative looks as a minus symbol.
+If you don't know how to type an unicode character in your editor you might
+simply copy the '−' character in the 'non−privileged' word from the drawing
+below.
+Other potential unicode characters might be found in the following links:
+- https://www.compart.com/en/unicode/category/Pd
+- https://www.compart.com/en/unicode/bidiclass/ES
+////
+
+[[_trace_encoder_interfaces]]
+=== 跟踪编码器接口
+
+下图展示了仅含单个 RISC-V 硬件线程的一种可能实现。在包含多个内核/硬件线程的系统中，宜为每个硬件线程分别复制**跟踪入口端口**、**跟踪编码器控制**和**跟踪编码器**模块。
+控制跟踪系统中其他（共享）组件的主**跟踪控制层**不进行复制。
+
+[[fig:trace-encoder-interfaces]]
+.Trace Encoder Interfaces
+["ditaa",shadows=true, separation=false, fontsize: 14]
+....
+
+                      +--- Control register
+                      |    read/write
+                      |
+      +----------+    V    +---------------------+
+      |          |         | Trace Control Layer |
+      | Debug    |<=======>|                     |-----> Control of other
+      | Module   |         |  +-------------+    |       trace components
+      |          |<------->|  |Trace Encoder|    |       (transport/storage)
+      +----------+    ^    +--|  Control    |----+
+            ^         |       +-------------+
+            | <--- triggers,      ^
+            |      stall etc.     |
+            V                     | <------ Encoder control/status signals
++----------------+                |         (bits/fields in registers)
+| RISC−V Hart    |                V
+|          +---------+       +---------+
+|          |  Trace  |       |  Trace  |                To N−Trace transport
+|          | Ingress |======>| Encoder |==============> for multiplexing/
+|          |  Port   |   ^   |         |       ^        storage/export
+|          +---------+   |   +---------+       |
+|                |       |                     +--- Encoded trace messages
+|                |       |   Ingress port           for single hart (with
++----------------+       +-- signals defined        optional source ID)
+                             in E−Trace spec
+....
+
+NOTE: 跟踪编码器和跟踪控制层的位置由具体实现决定。
+
+[[_definitions_and_terminology]]
+=== 定义和术语
+
+[#Terms Used In This Specification]
+.本规范中使用的术语
+[cols="20%,~",options="header"]
+|======================================================================================================
+|术语|定义
+|消息|N-Trace 消息是字节序列。每条消息的第一个字节包含 TCODE 字段，该字段定义消息所承载信息的类型及消息格式。传输或存储消息时，由<<_n_trace_transmission_protocol,N-Trace 传输协议>>一章所述的协议定义每条消息的起始和结束。
+
+|字段|字段是消息中包含的一项独立信息；除首个 TCODE 字段外，消息可包含 1 个或多个字段。字段可为固定长度或可变长度。可将多个字段打包到单个字节中，单个字段也可跨越多个字节。所有字段的定义见<<_fields_in_messages,消息中的字段>>一章。
+
+|可变长度字段|将字段规定为可变长度（字段大小定义使用**Var**）意味着消息应包含该字段，但其大小可变化，最小为 1 位。传输或存储消息时，可变长度字段应以字节边界结束。如有必要，应将可变长度数据最高位之后的位补零。由于同一类型消息中的可变长度字段可能具有不同长度，因此传输或存储消息时，由<<_n_trace_transmission_protocol,N-Trace 传输协议>>一章所述的协议定义每个可变长度字段的结束位置。
+
+|可配置字段|可配置字段（字段大小使用**Cfg**）表示该字段是否存在及其大小取决于某项配置设置。详见<<_n_trace_specific_trace_controls,N-Trace 特定跟踪控制>>一章。
+|N-Trace|基于 IEEE-5001 Nexus 标准的 RISC-V 跟踪（定义见本规范）。
+|E-Trace|RISC-V 高效跟踪（定义见<<E-Trace_Specification,E-Trace 规范>>）。
+|无条件跳转|在 RISC-V ISA 中，所有跳转指令始终是无条件的，但这两个词始终连用，以避免与 IEEE-5001 Nexus 标准中使用的术语‘branch’混淆。与跟踪相关的无条件跳转有 2 个主要子类别：直接无条件跳转和间接无条件跳转。
+|直接条件分支|在 RISC-V ISA 中，所有分支指令始终是直接的、条件的（也是相对的），但这 3 个词始终连用，以避免与 IEEE-5001 Nexus 标准中使用的术语‘branch’混淆。
+|======================================================================================================
+
+[[_trace_ingress_port]]
+== 跟踪入口端口
+
+N-Trace 使用与<<E-Trace_Specification,E-Trace 规范>>（<<Interface>>）规定相同的入口端口。
+
+* 由于本规范尚未定义数据跟踪，**4.3 数据跟踪接口要求**和**4.4 数据跟踪接口**两节不适用。
+* 目标是提取单一、共享的**RISC-V 跟踪入口端口**规范（将本章与 E-Trace 的相关章节合并）。
+** 本规范所用‘itype’值的名称与 E-Trace 规范中的名称略有不同。ARC 在评审阶段强制规定，今后所有相关规范均应统一采用这些名称。
+
+下表详细列出了终止指令块的原因与相应**itype**编码之间的映射关系。该表可用于开发硬件线程内部的入口端口逻辑。对于某些指令，操作数会影响结果，例如，**JALR rd,rs1**指令可产生 5 种不同的**itype**值。
+
+[#Generating itype for different instructions]
+.为不同指令生成 itype
+[cols="18%,~,35%",options="header"]
+|======================================================================================================
+|指令|条件/注释|itype 值/名称
+|指令发生异常|在块中最后一条退休指令之后发生的异常陷阱。|1 = 异常
+|EBREAK、ECALL、C.EBREAK|由这些指令导致、在块中最后一条退休指令之后发生的异常陷阱。这些指令不退休。|1 = 异常
+|被中断的指令|在块中最后一条退休指令之后发生的中断陷阱。|2 = 中断
+|MRET、SRET|从异常或中断处理程序返回。|3 = 陷阱返回
+|<<itype_branch,条件分支>>|未跳转的直接条件分支。|4 = 未跳转分支
+|<<itype_branch,条件分支>>|已跳转的直接条件分支。|5 = 已跳转分支
+|任何其他指令|未在本表中直接列出的所有其他指令。|0 = 无特殊类型
+3+|**itype 值（<<itype_3_4,3 位>>）（不使用<<_implicit_return_optimization,隐式返回优化>>）**
+|JAL rd         |任何直接跳转/调用。|0 = 无特殊类型
+|JALR rd, rs    |任何间接跳转/调用。|6 = 间接跳转（有或无链接）
+|C.J 或 C.JAL   |C 扩展仅有直接跳转/调用。|0 = 无特殊类型
+|CM.JT          |由<<zcmt,Zcmt>>扩展定义。|0 = 无特殊类型
+|CM.JALT        |由<<zcmt,Zcmt>>扩展定义。|0 = 无特殊类型
+|CM.POPRET*     |由**Zcmp**扩展定义。|6 = 间接跳转（有或无链接）
+3+|**itype 值（<<itype_3_4,4 位>>）（<<_implicit_return_optimization,隐式返回优化>>需要）**。<<link,link>>表示**x1**或**x5**。
+|JAL rd         |rd = `link`|9 = 直接调用
+|               |rd = **x0**|11 = 直接跳转（无链接）
+|               |rd != `link`且 rd != **x0**|15 = 其他直接跳转（有链接）
+|JALR rd, rs    |rd = `link`且 rs != `link`|8 = 间接调用
+|               |rd = `link`且 rs = `link`且 rd = rs|8 = 间接调用
+|               |rd = `link`且 rs = `link`且 rd != rs|12 = 协程交换
+|               |rd != `link`且 rs = `link`|13 = 函数返回
+|               |rd = **x0**且 rs != `link`|10 = 间接跳转（无链接）
+|               |rd != `link`且 rd != **x0**且 rs != `link`|14 = 其他间接跳转（有链接）
+|C.JAL          |展开为 `JAL x1, offset`|9 = 直接调用
+|C.JALR rs      |rs = **x5**|12 = 协程交换
+|               |rs != **x5**|8 = 间接调用
+|C.JR rs        |rs = `link`|13 = 函数返回
+|               |rs != `link`|10 = 间接跳转（无链接）
+|C.J            |展开为 `JAL x0, offset`|11 = 直接跳转（无链接）
+|CM.JT          |由<<zcmt,Zcmt>>扩展定义。|11 = 直接跳转（无链接）
+|CM.JALT        |由<<zcmt,Zcmt>>扩展定义。|9 = 直接调用
+|CM.POPRET*     |由**Zcmp**扩展定义。|13 = 函数返回
+|======================================================================================================
+
+[[itype_branch]]
+NOTE: 分支（**itype**=4、5）始终是直接条件分支。在 RISC-V ISA 中，所有跳转、调用和返回始终是无条件的。
+
+[[itype_3_4]]
+NOTE: 只有实现<<_implicit_return_optimization,隐式返回优化>>时，才需要扩展的 4 位**itype**（编码 8..15）。
+
+[[link]]
+NOTE: 符号 `link` 表示寄存器**x1**或**x5**，具体规定见**RISC-V 指令集手册，第 I 卷：非特权 ISA**。
+
+[[zcmt]]
+NOTE: 已批准的**Zcmt**扩展定义的跳转指令（CM.JT 和 CM.JALT）按直接（可推断）跳转处理，因为假定跳转表为静态且解码器已知。
+
+下表规定了 N-Trace 编码器宜如何处理跟踪入口端口上不同的 3 位**itype**值。
+
+[#Handling of 3-bit itype values]
+.3 位 itype 值的处理
+[cols="5%,20%,75%",options="header"]
+|======================================================================================================
+|#|itype|编码器操作
+|0|无特殊类型|仅更新<<field_I-CNT,I-CNT>>字段。
+|1|异常|更新<<field_I-CNT,I-CNT>>字段。 +
+发出间接分支消息，且<<field_B-TYPE,B-TYPE>>=2 或 1。 +
+*IMPORTANT:* 所发出的地址要到下一个有效入口端口周期才能确定。
+|2|中断|更新<<field_I-CNT,I-CNT>>字段。 +
+发出间接分支消息，且<<field_B-TYPE,B-TYPE>>=3 或 1。 +
+*IMPORTANT:* 所发出的地址要到下一个有效入口端口周期才能确定。
+|3|陷阱返回|更新<<field_I-CNT,I-CNT>>字段。 +
+发出间接分支消息，且<<field_B-TYPE,B-TYPE>>=0。 +
+*IMPORTANT:* 所发出的地址要到下一个有效入口端口周期才能确定。
+|4|未跳转分支|**对于<<mode_BTM,BTM>>模式：** +
+  仅更新<<field_I-CNT,I-CNT>>字段。
+
+**对于<<mode_HTM,HTM>>模式：** +
+  更新<<field_I-CNT,I-CNT>>字段。 +
+  将 0 作为最低有效位添加到<<field_HIST,HIST>>字段。
+|5|已跳转分支|**对于<<mode_BTM,BTM>>模式：** +
+  更新<<field_I-CNT,I-CNT>>字段。 +
+  生成<<msg_DirectBranch,DirectBranch>>消息。
+
+**对于<<mode_HTM,HTM>>模式：** +
+更新<<field_I-CNT,I-CNT>>字段。 +
+将 1 作为最低有效位添加到<<field_HIST,HIST>>字段。
+|6|间接跳转（有或无链接）|更新<<field_I-CNT,I-CNT>>字段。 +
+发出间接分支消息，且<<field_B-TYPE,B-TYPE>>=0。 +
+*IMPORTANT:* 所发出的地址要到下一个有效入口端口周期才能确定。
+|7|保留|-
+|======================================================================================================
+
+当入口端口的**itype**输入为 4 位宽时，不宜生成间接跳转（有或无链接）**itype=6**，而宜生成以下值之一。若已启用，编码器应按<<_implicit_return_optimization,隐式返回优化>>一章的说明处理调用栈操作。
+
+[#Handling of 4-bit itype values]
+.4 位 itype 值的处理
+[cols="5%,20%,63%,12%",options="header"]
+|======================================================================================================
+|#|itype|编码器操作|栈操作
+|8|间接调用|更新<<field_I-CNT,I-CNT>>字段。发出间接分支消息，且<<field_B-TYPE,B-TYPE>>=0。|压栈
+|9|直接调用|仅更新<<field_I-CNT,I-CNT>>字段。|压栈
+|10|间接跳转（无链接）|更新<<field_I-CNT,I-CNT>>字段。 +
+发出间接分支消息，且<<field_B-TYPE,B-TYPE>>=0。 +
+<<same_handling,处理方式>>与**itype=14**相同。|-
+|11|直接跳转（无链接）|仅更新<<field_I-CNT,I-CNT>>字段。 +
+<<same_handling,处理方式>>与**itype=15**相同。|-
+|12|协程交换|更新<<field_I-CNT,I-CNT>>字段。 +
+如果出栈返回的地址与下一个有效入口端口周期的 PC 不同，则发出间接分支消息，且<<field_B-TYPE,B-TYPE>>=0。|出栈、压栈
+|13|返回|更新<<field_I-CNT,I-CNT>>字段。 +
+如果出栈返回的地址与下一个有效入口端口周期的 PC 不同，则发出间接分支消息，且<<field_B-TYPE,B-TYPE>>=0。
+|出栈
+|14|其他间接跳转（有链接）|更新<<field_I-CNT,I-CNT>>字段。 +
+发出间接分支消息，且<<field_B-TYPE,B-TYPE>>=0。 +
+<<same_handling,处理方式>>与**itype=10**相同。|-
+|15|其他直接跳转（有链接）|仅更新<<field_I-CNT,I-CNT>>字段。 +
+<<same_handling,处理方式>>与**itype=11**相同。|-
+|======================================================================================================
+
+[[same_handling]]
+IMPORTANT: N-Trace 消息不区分归类为**...跳转（有链接）**和**...跳转（无链接）**的指令，因此 N-Trace 入口端口和 N-Trace 编码器的实现均可忽略**有链接/无链接**值之间的差异。
+
+若可选的<<trTeInstEnAllJumps,trTeInstEnAllJumps>>位置位，跟踪入口端口应对所有直接无条件跳转报告**itype**=5（已跳转分支），而这些跳转通常报告为**itype** = 0 或 15。
+
+IMPORTANT: N-Trace 编码器不需要仅在异常和中断时有效的**cause**和**tval**入口端口信号，因为 N-Trace 消息不报告这些详细信息。N-Trace 仅提供异常或中断处理程序的地址。
+
+NOTE: 由于几乎每个入口端口周期都会更新 I-CNT，因此可能发生上溢。有关 I-CNT 管理和上溢处理的更多信息，见<<_i_cnt_details, I-CNT 详情>>一章。
+
+[[_n_trace_transmission_protocol]]
+== N-Trace 传输协议
+
+IEEE-5001 Nexus 标准定义了一种跟踪消息传输协议，使用若干**MDO**（Message Data Out，消息数据输出）信号和 1 个或 2 个称为**MSEO**（Message Start/End Out，消息开始/结束输出）的标志信号。Nexus 消息以由**MDO**和**MSEO**组成的记录形式发送或存储。
+
+N-Trace 规范定义 6 位**MDO**和 2 位**MSEO**，因此两者合起来可放入单个字节。
+
+* 这样既便于存储在内存中，也便于使用 1 位/2 位/4 位/8 位/16 位并行传输进行发送（许多现有跟踪探针和连接器均支持这种方式）。
+* 解码软件可按字节以及 32 位/64 位字进行处理，并预期每个字节的 2 个最低有效位为 MSEO 位。
+
+N-Trace 消息传输协议是 IEEE-5001 Nexus 标准跟踪消息传输协议的严格子集。
+
+[N-Trace subset]
+.N-Trace 子集
+[cols="25%,20%,~",options="header"]
+|====
+|协议特性|Nexus 标准|N-Trace（Nexus 的严格子集）
+|**MSEO**位数|1 或 2|2
+|**MDO**位数|至少 1|6
+|总位数（**MDO**+**MSEO**）|至少 2|8（1 个字节）
+|顺序（发送或存储）|由供应商定义|先**MSEO**后**MDO**，每个字段的最低有效位在前
+|最大字段大小|未规定|64 位（部分为 32 位或更小）
+|最大标准消息大小|未规定|38 字节（所有字段的最大总和）
+|====
+
+在本版本规范中，38 字节的最大标准消息大小用于传输<<msg_IndirectBranchHistSync,IndirectBranchHistSync>>消息，该消息包含 TCODE/SRC/SYNC/B-TYPE（共 5 字节）、I-CNT（30 位，5 字节）、F-ADDR（63 位，11 字节）、HIST（32 位，6 字节）和 TSTAMP（64 位，11 字节）。
+
+虽然实现可具有更小的最大消息大小（例如由于 I-CNT 较小），但其实现应确保内部 FIFO 的设计至少能容纳该实现可生成的 2 条最大尺寸消息。
+
+尽管解码软件可在设计时避免动态内存分配，但它仍应足够健壮，能够处理任意大小的消息。这是为了应对跟踪存储器可能损坏的场景，例如，全由 0 组成的跟踪数据可能被解释为一个异常长的可变长度字段。
+
+自定义消息和字段可承载不同的有效载荷，字段可大于 64 位，消息可大于 38 字节。
+
+[[_mseo_sequences]]
+=== MSEO 序列
+
+**MSEO[1:0]**位（位于每个字节的最低有效位）按以下规则定义：
+
+* 消息的首个字节发送消息的最低有效位，以**MSEO[1:0]=00**表示。
+* 固定长度字段占用的字节使用**MSEO[1:0]=00**发送。
+* 对并非消息最后一个字节的可变长度字段末字节，以**MSEO[1:0]=01**表示。
+** 消息中的可变长度字段始终在字节边界结束（按需要进行零扩展）。
+** 可变长度字段中除末字节外的字节以**MSEO[1:0]=00**表示。
+* 消息的最后一个字节以**MSEO[1:0]=11**表示。
+** 这也意味着消息的最后一个（固定长度或可变长度）字段结束。
+* 空闲字节（位于消息之间或用作填充）以**MSEO[1:0]=11**且**MDO[5:0]=111111**表示（整个字节为**0xFF**）。
+* 值**MSEO[1:0]=10**保留供未来扩展使用。
+
+下表给出了**MSEO[1:0]**位可能的序列（用于展开上述规则——**突出显示**的 MSEO 表示实际功能）：
+
+[#MSEO Transitions]
+.MSEO 位转换
+[cols="40%,60%",options="header",align=center,width=80%]
+|====
+|MSEO 功能|先前-**当前** MSEO[1:0] 序列
+|消息开始|11-**00**
+|字段中部|00（或 01）-**00**
+|可变长度字段结束|00（或 01）-**01**
+|消息结束|00（或 01）-**11**
+|空闲（无消息）|11-**11**
+|保留|11-**01**
+|保留|任意-**10**
+|====
+
+[NOTE]
+====
+原始 IEEE-5001 Nexus 标准对 MSEO 协议的定义如下：
+
+* 2 个 `1` 后接 1 个 `0`，表示消息开始。
+* `0` 后接 2 个或更多 `1`，表示消息结束。
+* `0` 后接 `1` 再接 `0`，表示可变长度字段结束。
+* 在消息传输期间的所有其他时钟周期均为 `0`。
+* 在无消息传输（空闲）期间的所有时钟周期均为 `1`。
+
+本 N-Trace 规范采用的双 MSEO 协议是这一通用（单和双）MSEO 协议定义的双引脚模式。
+====
+
+[[_unified_n_trace_message_structure]]
+=== 统一 N-Trace 消息结构
+
+每条 N-Trace 消息均具有相同结构（与 IEEE-5001 Nexus 标准 100% 兼容）：
+
+* 最前面的字段始终是固定长度的**TCODE**（Transport Code，传输代码），用于定义后续字段的含义和格式。
+* 在同时跟踪多个硬件线程的情况下，第二个字段始终是固定长度的**SRC**（Message Source，消息源）字段，用于提供消息源的唯一 ID。
+** 该字段使跟踪解码器无须了解每条消息的任何细节，就能分离来自不同跟踪源（跟踪编码器、硬件线程）的消息。
+** 利用 N-Trace 传输/存储/导出基础设施，此方法能用于处理不同的（不透明）跟踪、调试或性能数据。
+* 1 个或多个（固定长度或可变长度）有效载荷字段。这些字段的顺序和选择取决于**TCODE**字段的值。
+** 在少数情况下，前面的某个字段可定义后续字段的数量。
+* 最后一个字段是（可选的）可变长度**TSTAMP**（Timestamp，时间戳）字段。
+** 这样就有可能以统一（更简单）的方式生成和分析时间戳。
+
+[[_order_of_bits_and_bytes]]
+=== 位和字节的顺序
+
+位和字节的顺序：
+
+* 跟踪消息/数据包视为字节序列，并始终先发送最低有效位/字节。
+* IEEE-5001 Nexus 标准的 MSEO 位在最低有效部分传输，并首先传输位 #0。
+* 空闲状态应以全 1 的 MSEO 和 MDO 位发送。
+* 在 16 位接口（例如 PIB 16 位模式）上传输时，消息/数据包的第一个字节在最低有效部分传输，第二个/奇数字节的 MSEO 在位 #8-#9 上传输，MDO 在位 #10-#15 上传输。
+
+NOTE: 上述规则使接收方跟踪探针能够跳过空闲消息。
+
+[[_pib_idle_cycles_explained]]
+=== PIB 空闲周期说明
+
+本章介绍通过引脚接口块（PIB）进行传输的 N-Trace 专用细节，该传输方式在 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范中有述。
+
+跟踪消息可在跟踪时钟的任意边沿（上升沿或下降沿）开始。
+
+IMPORTANT: 消息一旦开始，该消息的所有位均应在连续的跟踪时钟边沿（上升沿和下降沿）上传输。
+
+这就是说，空闲序列可使用任意数量的跟踪时钟边沿（上升沿或下降沿）发送。
+
+为说明这一点，假设以下串行传输（1 位 PIB 模式）的位序列（最左侧为首先发送的 MSEO[0] 位）：
+
+* < `11` DDDDDD> - 消息最后一个字节中的 8 位（`11` = MSEO，DDDDDD = DATA 位）
+* < `1*n` >      - 由 `n` 位空闲位组成的序列（每位均应为 `1`）
+* < `00` TTTTTT> - 消息第一个字节中的 8 位（`00` = MSEO，TTTTTTT = TCODE 位）
+
+以下 4 个示例序列均有效：
+
+* ... < `11` DDDDDD> < `00` TTTTTT> ...           => 连续消息之间没有空闲位/周期。
+* ... < `11` DDDDDD> < `1*2` > < `00` TTTTTT> ... => 2 个（偶数个）空闲位。
+* ... < `11` DDDDDD> < `1*3` > < `00` TTTTTT> ... => 3 个（奇数个）空闲位（第 2 条消息在另一个跟踪时钟边沿开始）。
+* ... < `11` DDDDDD> < `1*8` > < `00` TTTTTT> ... => 8 个空闲位（空闲序列可视为字节 0xFF）。
+
+某些实现可能始终使用偶数个（甚至是 8 的倍数个）跟踪时钟发送空闲序列——在这种情况下，所有消息都将始终在跟踪时钟的上升沿或下降沿开始。但符合规范的跟踪探针应能处理任意数量的空闲时钟。
+
+[NOTE]
+====
+跟踪探针需要能够与跟踪流同步，并检测跟踪消息边界。此过程有时称为“消息对齐同步”或“对齐同步”。
+
+对于 8 位或 16 位跟踪，无须通过空闲周期来检测对齐，因为 MSEO 位处于明确定义的位置，跟踪探针可确定消息的起始位置。
+
+对于 1 位、2 位和 4 位跟踪模式，PIB 应生成至少 1 个空闲字节，以使跟踪探针能够检测哪一位是消息的第一个 MSEO 位。
+本规范未定义具体实现方式。以下是两种可能的实现：
+
+* 在跟踪流中消息之间的任意位置，定期生成至少 1 个空闲字节（PIB 知道消息边界，因为消息末尾的 MSEO=11 位）。
+* 始终在发送同步消息之前额外添加 1 个空闲字节。这将保证每条同步消息的边界始终可检测，并可从该消息开始解码。
+====
+
+[[_n_trace_message_example]]
+=== N-Trace 消息示例
+
+下表展示了包含多个字段的一条 N-Trace 消息。这是 N-Trace 转储工具（N-Trace 参考 C 代码的一部分）的输出，并添加了 **说明** 列。
+
+[#MDO_MSEO Examples]
+.MDO 和 MSEO 编码示例
+[cols="6%,10%,10%,18%,~",options="header"]
+|====
+|字节|MDO [5:0]|MSEO [1:0]|解码结果（由参考工具生成）|说明
+|0xFF| 111111|11 | 空闲 | 很可能是空闲，但也可能是上一条消息的最后一个字节。
+|0x70| 011100|00 | TCODE[6] = 28 - IndirectBranchHist| 第一个字节，全部 6 个 MDO 位均用于 TCODE。
+5+|此处可以有一个 SRC 字段（这会使 B-TYPE 的起始位置后移）。
+|0xD0| 110100|00 | B-TYPE[2] = 0x0| 这是 2 位（固定长度）字段。由于 B-TYPE 是固定长度字段，4 个最高有效位属于下一个字段（I-CNT）。
+|0x1D| 000111|01 | I-CNT[10] = 0x7D| 这是 10 位可变长度 I-CNT 字段（值为 0x7D）的第 2 个字节。4 个最低有效位（0b1101=0xD）在前一个 MDO 中定义。由于可变长度字段使用全部 6 个 MDO 位，3 个最高有效位均为 0。
+|0x1D| 000111|01 | U-ADDR[6] = 0x7| 这是单字节可变长度 U-ADDR 字段（3 个最高有效位为 0）。
+|0xF8| 111110|00 || 新字段的正常传输（6 个最低有效位）。
+|0xFF| 111111|11 | HIST[12] = 0xFFE| 消息的最后一个字节。它表示 12 位 HIST 字段结束。此字段中没有任何额外的最高有效位 0。
+5+|此处可以发送可选的 TSTAMP 字段 +
+（此时前一个 MSEO 需改为 01，以编码 HIST 字段结束，而不是消息结束）。
+|0xFF| 111111|11 | 空闲|这是空闲字节，因为这是第 2 个 MSEO=11 的字节（NOTE: 消息的最后一个字节也是 0xFF）。
+|====
+
+[[_n_trace_specific_trace_controls]]
+== N-Trace 专用跟踪控制
+
+本章说明跟踪编码器控制寄存器（采用 **trTe...** 模式命名）中的字段和位如何影响 N-Trace 编码器和 N-Trace 协议消息。除 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范中的描述外，还提供了 N-Trace 专用的澄清说明。
+
+NOTE: 下表未提供跟踪编码器控制寄存器的名称，因为跟踪控制接口中使用的位/字段名称是唯一的。
+
+[#Details_Control_Parameters]
+.跟踪编码器参数与控制
+[cols="25%,15%,~",options="header"]
+|======================================================================================================
+|跟踪控制字段|适用性|说明
+|trTeActive |**必需**|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|trTeEnable |**必需**|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|trTeInstTracing |**必需**|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|trTeEmpty |**必需**|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|[[trTeInstMode]] trTeInstMode |**必需**|
+**3：** 使用 <<mode_BTM,BTM>>（分支跟踪消息传递）模式生成指令跟踪。 +
+**6：** 使用 <<mode_HTM,HTM>>（历史跟踪消息传递）模式生成指令跟踪。 +
+**0、7：** 见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。 +
+**1-2、4-5：** 保留供未来 N-Trace 使用。 +
+至少应能设置 **3** 或 **6** 之一。
+|[[trTeContext]] trTeContext|可选|控制是否生成 <<msg2_Ownership,Ownership>> 消息。
+|trTeInstTrigEnable |可选|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|trTeInstStallOrOverflow |**必需**|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|trTeInstStallEna |可选|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|[[trTeInhibitSrc]] trTeInhibitSrc|可选|控制是否生成 <<field_SRC,SRC>> 字段。
+|[[trTeInstSyncMode]] trTeInstSyncMode |**必需**|控制是否生成 <<field_SYNC,SYNC>> 字段=2 的 <<_synchronizing_messages,同步消息>>。
+|[[trTeInstSyncMax]] trTeInstSyncMax |**必需**|控制是否生成 <<field_SYNC,SYNC>> 字段=2 的 <<_synchronizing_messages,同步消息>>。
+|trTeFormat |**必需**|应设为 **1**（表示 N-Trace 格式）。
+|trTeVerMajor |**必需**|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|trTeVerMinor |**必需**|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|trTeCompType |**必需**|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|[[trTeProtocolMajor]] trTeProtocolMajor|**必需**|**应为 1**，以编码此版本（1.0）的 N-Trace 协议。不为 1 的值视为不兼容版本；若跟踪工具仅符合 N-Trace 协议 1.0 版，则应拒绝该值。
+|[[trTeProtocolMinor]] trTeProtocolMinor|**必需**|**应为 0**，以编码此版本（1.0）的 N-Trace 协议。当 trTeProtocolMajor 为 1 时，0 以外的值视为向下兼容扩展，跟踪工具宜接受。未来的任何不兼容特性都宜通过新控制位专门使能，从而使旧工具（从不设置这些新位）也能够与其配合工作。
+|trTeInstNoAddrDiff|不适用|应硬编码为 **0**。
+|trTeInstNoTrapAddr|不适用|应硬编码为 **0**。
+|[[trTeInstEnSequentialJump]] trTeInstEnSequentialJump|可选|见 <<_sequential_jump_optimization,顺序跳转优化>> 一章。
+|[[trTeInstEnImplicitReturn]] trTeInstEnImplicitReturn|可选|见 <<_implicit_return_optimization,隐式返回优化>> 一章。
+|trTeInstEnBranchPrediction|不适用|应硬编码为 **0**。
+|trTeInstEnJumpTargetCache|不适用|应硬编码为 **0**。
+|[[trTeInstImplicitReturnMode]] trTeInstImplicitReturnMode|可选|见 <<_implicit_return_optimization,隐式返回优化>> 一章。
+|[[trTeInstEnRepeatedHistory]] trTeInstEnRepeatedHistory|可选|见 <<_repeated_history_optimization,重复历史优化>> 一章。
+|[[trTeInstEnAllJumps]] trTeInstEnAllJumps|可选|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|[[trTeInstExtendAddrMSB]] trTeInstExtendAddrMSB|可选|见 <<_virtual_addresses_optimization,虚拟地址优化>> 一章。
+|[[trTeSrcID]] trTeSrcID|可选|控制是否生成 <<field_SRC,SRC>> 字段。
+|[[trTeSrcBits]] trTeSrcBits|可选|控制是否生成 <<field_SRC,SRC>> 字段。
+|trTeInstFilters|可选|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|trTeDataImplemented|不适用|**应为 0**，因为 IEEE-5001 Nexus 标准数据跟踪消息不属于 N-Trace 规范 1.0 版。
+|**其他** trTeData...|不适用|**应为 0**，因为 IEEE-5001 Nexus 标准定义了数据跟踪消息；N-Trace 的未来版本可将其作为可选扩展予以支持。
+|**所有** trTeTrig...|可选|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|**所有** trTeFilter...|可选|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|**所有** trTeComp...|可选|见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|[[trTsEnable]] trTsEnable|可选| 作为可能共享的时间戳单元的一部分，控制是否生成 <<field_TSTAMP,TSTAMP>> 字段。时间戳单元的详细信息见 <<RISC-V_Trace_Control_Interface,RISC-V 跟踪控制接口>> 规范。
+|======================================================================================================
+
+[[_main_n_trace_trace_modes]]
+== N-Trace 主要跟踪模式
+
+RISC-V N-Trace 定义了 2 种指令跟踪模式：
+
+[[mode_BTM]]
+* **分支跟踪消息传递（BTM）** - 每个发生跳转的直接条件分支都会生成一条长度至少为 2 字节的消息。不过，可将重复分支聚合起来，用一条包含计数的消息报告，而无须生成大量相同的消息。
+
+[[mode_HTM]]
+* **历史跟踪消息传递（HTM）** - 每个直接条件分支无论是否发生跳转，都会在历史缓冲区中记录 1 位，从而显著提高跟踪效率。
+
+编码器应至少实现其中一种模式。可同时支持两种模式，但并非必需。
+
+[NOTE]
+====
+上述模式对应以下 IEEE-5001 Nexus 标准指令跟踪模式：
+
+* **使用传统消息的分支跟踪消息传递**
+
+* **使用分支历史消息的分支跟踪消息传递**
+====
+
+IMPORTANT: IEEE-5001 Nexus 标准定义了不同的合规级别。这些级别不直接适用于 N-Trace，因为 Nexus 级别始终包含调试级别。不同的 N-Trace 选项见 <<_n_trace_specific_trace_controls,N-Trace 专用跟踪控制>> 一章。
+
+[[_n_trace_messages_overview]]
+== N-Trace 消息（概述）
+
+IMPORTANT: IEEE-5001 Nexus 标准使用的术语 `Indirect Branch` 可能会引起混淆，因为 RISC-V ISA 仅允许直接条件分支，而且这类分支始终是相对的。此外，RISC-V ISA 区分“jump”（无条件控制流改变）和“branch”（有条件控制流改变），而 Nexus 术语未作这种区分，它将任何控制流改变（包括异常和中断）统称为“branch”。本规范按照 RISC-V ISA 的定义使用“branch”和“jump”这两个术语。
+
+// [#Fields in Messages]
+[[_fields_in_messages]]
+=== 消息中的字段
+
+下表列出了可生成的所有消息类型，每一行都完整定义了与特定消息类型关联的字段。不同消息中存在的字段按一致顺序排列。
+
+消息字段属性使用以下术语描述：
+
+* **[n]**：固定长度字段，宽度为 **n** 位；
+* **[Var]**：可变长度的非空字段（宽度至少为 1 位）；
+* **[Cfg]**：可配置字段，其是否存在及大小取决于编码器配置选项。
+
+.消息中的字段
+[cols="22%,8%,5%,6%,8%,14%,7%,8%,8%,~",options="header",]
+|===========================================================================================
+| 消息 ID/字段 [大小]|<<field_TCODE,TCODE>> [6]|<<field_SRC,SRC>> [Cfg]|<<field_SYNC,SYNC>> [4]|<<field_B-TYPE,B-TYPE>> [2]|其他字段|<<field_I-CNT,I-CNT>> [Var]|<<_address_compression,x-ADDR>> [Var]|<<field_HIST,HIST>> [Var]|<<field_TSTAMP,TSTAMP>> [Var,Cfg]
+|[[msg_Ownership]]<<msg2_Ownership,Ownership>>   |2    |Cfg|    |     |<<field_PROCESS,PROCESS>> *[Var]*        |    |     ||Cfg
+|[[msg_DirectBranch]]<<msg2_DirectBranch,DirectBranch>>          |3    |Cfg|    |     |                  |Yes |     ||Cfg
+|[[msg_IndirectBranch]]<<msg2_IndirectBranch,IndirectBranch>>        |4    |Cfg|    |Yes  |                  |Yes |<<field_U-ADDR,U-ADDR>>||Cfg
+|[[msg_Error]]<<msg2_Error,Error>>                 |8    |Cfg|    |     |<<field_ETYPE,ETYPE>> *[4]* + <<field_ECODE,ECODE>> *[Var]*  |    |     ||Cfg
+|[[msg_ProgTraceSync]]<<msg2_ProgTraceSync,ProgTraceSync>>         |9    |Cfg|Yes |     |                  |Yes |<<field_F-ADDR,F-ADDR>>||Cfg
+|[[msg_DirectBranchSync]]<<msg2_DirectBranchSync,DirectBranchSync>>      |11   |Cfg|Yes |     |                  |Yes |<<field_F-ADDR,F-ADDR>>||Cfg
+|[[msg_IndirectBranchSync]]<<msg2_IndirectBranchSync,IndirectBranchSync>>    |12   |Cfg|Yes |Yes  |                  |Yes |<<field_F-ADDR,F-ADDR>>||Cfg
+|[[msg_ResourceFull]]<<msg2_ResourceFull,ResourceFull>>          |27   |Cfg|    |     |<<field_RCODE,RCODE>> *[4]* + <<field_RDATA,RDATA>> *[Var]*|    |     ||Cfg
+|[[msg_IndirectBranchHist]]<<msg2_IndirectBranchHist,IndirectBranchHist>>    |28   |Cfg|    |Yes  |                  |Yes |<<field_U-ADDR,U-ADDR>>|Yes|Cfg
+|[[msg_IndirectBranchHistSync]]<<msg2_IndirectBranchHistSync,IndirectBranchHistSync>>|29   |Cfg|Yes |Yes  |                  |Yes |<<field_F-ADDR,F-ADDR>>|Yes|Cfg
+|[[msg_RepeatBranch]]<<msg2_RepeatBranch,RepeatBranch>>          |30   |Cfg|    |     |<<field_B-CNT,B-CNT>> *[Var]*           |    |     ||Cfg
+|[[msg_ProgTraceCorrelation]]<<msg2_ProgTraceCorrelation,ProgTraceCorrelation>>  |33   |Cfg|    |     |<<field_EVCODE,EVCODE>> *[4]* + <<field_CDF,CDF>> *[2]* |Yes |     |*Cfg*|Cfg
+|<<msg_other,Vendor Defined>>|56..62|Cfg 7+| 供供应商定义的消息使用
+|<<msg_other,Reserved>>|其他|Cfg 7+| 保留供 N-Trace 规范的未来扩展使用
+|===========================================================================================
+
+IMPORTANT: 任何消息都可包含可选的 <<field_TSTAMP,TSTAMP>> **[Var,Cfg]** 字段，作为消息的最后一个字段。该字段应由 <<trTsEnable,trTsEnable>> 控制位使能。时间戳字段始终从字节边界开始（因为其前面始终是可变长度字段）。更多详细信息见 <<_timestamp_reporting,时间戳报告>> 一章。
+
+[[msg_other]]
+NOTE: 建议仅关注程序流程的解码器忽略标记为 **Reserved** 或 **Vendor Defined** 的消息。
+不过，建议解码器提供选项，以显示/转储这些消息、生成警告或同时执行这两项操作，因为跟踪捕获数据损坏时可能会出现此类消息。
+**Vendor Defined** 消息能用于原型设计、调试、验证和维护。
+
+参考代码头文件 https://github.com/riscv-non-isa/tg-nexus-trace/blob/main/refcode/c/NexRvMsg.h[NexRvMsg.h] 以机器可读格式定义了所有 N-Trace 消息。以下是该文件的一个小片段，作为示例：
+
+[source,c]
+----
+  // Naming:
+  //    NEXM=Nexus Message, BEG/END=Beginning/End of definition.
+  //    SRC=Message source (system-field). Name of an option given.
+  //    FLD/VAR=Fixed/variable size field.
+  //    ADR=Special case of variable field (without least significant bit).
+  //    CFG=Configurable, Name of an option given.
+  NEXM_BEG(IndirectBranchSync, 12)
+    NEXM_SRC(SrcBits)                         // Configurable
+    NEXM_FLD(SYNC, 4)
+    NEXM_FLD(BTYPE, 2)
+    NEXM_VAR(ICNT)
+    NEXM_ADR(FADDR)
+    NEXM_VAR(TSTAMP)
+  NEXM_END()
+
+  NEXM_BEG(ResourceFull, 27)
+    NEXM_SRC(SrcBits)                         // Configurable
+    NEXM_FLD(RCODE, 4)
+    NEXM_VAR(RDATA)
+    NEXM_VAR_CFG(HREPEAT, EnaRepeatedHistory) // Configurable
+    NEXM_VAR(TSTAMP)
+  NEXM_END()
+
+  NEXM_BEG(IndirectBranchHist, 28)
+    NEXM_SRC(SrcBits)                         // Configurable
+    NEXM_FLD(BTYPE, 2)
+    NEXM_VAR(ICNT)
+    NEXM_ADR(UADDR)
+    NEXM_VAR(HIST)
+    NEXM_VAR(TSTAMP)
+  NEXM_END()
+----
+
+NOTE: 参考代码使用普通 C 语言风格的标识符，因此 **B-TYPE** 等字段名将变为 **BTYPE**。
+
+[[_common_fields]]
+=== 通用字段
+
+下表详细说明了用于多种消息类型的字段。仅出现在一种消息中的字段随各消息进行说明。
+
+.通用字段详细信息
+[cols="9%,5%,15%,~",options="header"]
+|======================================================================================================
+| 名称 | 位数 | 说明 | 值/注释
+4+|**用于多种消息的字段**
+|[[field_TCODE]] TCODE      | 6             | 传输码 | 消息头，用于标识待传输字段的数量、大小或二者，并指明如何解释其后的每个字段。
+|[[field_SRC]] SRC        | *Cfg* | 消息传输源 | SRC 字段的宽度由 <<trTeSrcBits,trTeSrcBits>> 控制字段定义，可通过 <<trTeInhibitSrc,trTeInhibitSrc>> 控制位使能或禁用。此可选字段用于标识消息传输源。在仅包含单个硬件线程的配置中，无须传输此字段。对于包含多个硬件线程的设备，若已使能此字段，则应将其作为消息的一部分进行传输，以标识消息传输源。共享跟踪流的所有已使能跟踪编码器，所传输的 SRC 字段大小宜相同。
+|[[field_SYNC]] SYNC       | 4             |同步原因| 编码及详细信息见 <<_synchronizing_messages,同步消息>> 一章。 +
+*NOTE:* SYNC 字段始终与 <<field_F-ADDR,F-ADDR>> 字段一起发送，因此可从包含 SYNC 字段的消息开始解码。
+|[[field_B-TYPE]] B-TYPE      | 2             | 分支类型 | 间接控制流改变的原因： +
+                                **0：** 间接控制流改变（跳转、调用或返回），或用于与代码执行无关的 <<_synchronizing_messages,同步消息>>。 +
+                                **1：** 异常或中断（若编码器不能报告 2 和 3）。 +
+                                **2：** **扩展：** 异常 +
+                                **3：** **扩展：** 中断 +
+*NOTE:* 建议仅实现 1，或同时实现 2 和 3，并采用一致的报告方式。扩展值 2 和 3 使跟踪工具能够轻松区分异常和中断。
+|[[field_I-CNT]] I-CNT       | *Var* | 指令计数 | 由于 RISC-V 支持可变长度指令，此值表示自上次传输或复位 I-CNT 计数器以来已执行/退休的 16 位（INST_LEN/2）指令单元数。更多详细信息见 <<_i_cnt_details,I-CNT 详细信息>> 一章。
+|[[field_F-ADDR]] F-ADDR      | *Var* | 完整目标地址 | 完整 PC，但不含最低有效位。
+最低有效位始终为 0，因此不予报告。
+更多详细信息见 <<_address_compression,地址压缩>> 一章。 +
+*NOTE:* F-ADDR 字段始终与 <<field_SYNC,SYNC>> 字段一起发送。
+|[[field_U-ADDR]] U-ADDR      | *Var* | 目标地址的唯一部分 | PC 地址的唯一部分（与最近报告的地址进行异或运算所得）。
+更多详细信息见 <<_address_compression,地址压缩>> 一章。 +
+U-ADDR 字段始终与 <<field_B-TYPE,B-TYPE>> 字段一起发送。
+|[[field_HIST]] HIST       | *Var* | 直接分支历史映射 | 最高有效位（始终为 1）用作“停止位”，最低有效位表示最后一次直接条件分支。更多详细信息见 <<_hist_field_generation,HIST 字段生成>> 一章。
+|[[field_TSTAMP]] TSTAMP     | *Var* | 时间戳（可选） | 该字段应由 <<trTsEnable,trTsEnable>> 控制位使能。更多详细信息见 <<_timestamp_reporting,时间戳报告>> 一章。
+|======================================================================================================
+
+IEEE-5001 Nexus 标准未定义可变长度字段的上限，但 N-Trace 规定了一些上限。这有助于编写高效的解码软件，且不会以任何方式限制硬件。
+
+[#Max_Field_Sizes]
+.字段大小上限
+[cols="10%,25%,5%,~",options="header"]
+|======================================================================================================
+|字段|符号|位数|说明
+|[[NTRACE_MAX_SRC]] SRC|NTRACE_MAX_SRC|12|由跟踪控制寄存器字段的大小确定。足以支持 4096（4K）个跟踪源。
+|[[NTRACE_MAX_ICNT]] I-CNT|NTRACE_MAX_ICNT|22|通常较小的值便已足够。可使用溢出位高效检测 I-CNT 是否达到最大值。
+|[[NTRACE_MAX_ADDR]] F-ADDR、U-ADDR|NTRACE_MAX_ADDR|63|63 位便已足够，因为指令地址的最低有效位始终为 0，无须报告。
+|[[NTRACE_MAX_HIST]] HIST|NTRACE_MAX_HIST|32|包含停止位。对于使用非常频繁的 <<msg_ResourceFull,ResourceFull>> 消息，此大小不会浪费任何位，因而最优。
+|[[NTRACE_MAX_TSTAMP]] TSTAMP|NTRACE_MAX_TSTAMP|64|这显然足够大。它与架构定义的定时器和周期计数寄存器相对应。
+|[[NTRACE_MAX_HREPEAT]] HREPEAT|NTRACE_MAX_HREPEAT|18|确保针对很长的循环定期生成一定量的跟踪信息。
+|[[NTRACE_MAX_BCNT]] B-CNT|NTRACE_MAX_BCNT|18|确保针对很长的循环定期生成一定量的跟踪信息。
+|======================================================================================================
+
+[[_n_trace_messages_details]]
+== N-Trace 消息（详细信息）
+
+本章详细描述所有 N-Trace 消息。所有消息中所有字段的概述见 <<_fields_in_messages,消息中的字段>> 表。
+
+通用字段在 <<_common_fields,通用字段>> 一章中介绍，特定于消息 **TCODE** 值的字段则在此说明。
+
+**位数** 列中的字段大小可采用以下 1 个或多个值：
+
+* **n (1..6)** - 宽度为 **n** 位的固定长度字段；
+* **Var** - 宽度至少为 1 位的可变长度字段；
+* **Cfg** - 此字段的大小取决于配置设置（**Cfg** 字段始终是可选字段）。
+
+每条消息都有独立的表格，列出该消息中的所有字段。
+
+IMPORTANT: IEEE-5001 Nexus 标准所示表格将首先发送的 **TCODE** 放在最后一行。相比之下，本规范按发送顺序展示 <<_fields_in_messages,消息中的字段>> 表中列出的字段（首先说明最先发送的字段），与存储、处理和文本转储的顺序一致。
+
+[[msg2_Ownership]]
+=== Ownership 消息
+
+此消息提供必要的上下文信息（特权模式，以及由操作系统或虚拟机监控器分配的上下文 ID），使解码器能够将程序流与各种程序对应的不同代码段关联起来。只有显式使能 <<trTeContext,trTeContext>> 控制位，才能启用此功能。
+
+满足以下 3 种条件之一时，会报告此信息：
+
+* 写入 **scontext/hcontext** CSR 的指令退休时（通过入口端口上的 `priv` 和 `context` 字段报告）；
+* 发生陷阱或陷阱返回并导致特权模式改变时（包括 **ECALL** 和 **EBREAK** 指令）；
+* 在任何跟踪 <<_synchronizing_messages,同步消息>> 之后。
+
+IMPORTANT: 若实现了 **hcontext**，协议规定应连续发送 2 条消息：第 1 条提供 **hcontext** 信息，第 2 条提供 **scontext** 信息。此顺序对于使解码器能够识别与特定进程关联的代码非常重要。
+
+NOTE: 若跟踪多个 OS，主解码器在检测到 **hcontext** 后，可将消息路由到 OS 专用解码器，随后的 **scontext** 将由 **hcontext** 确定的解码器解码。
+
+[#Fields_Ownership]
+.Ownership 消息字段
+[cols="8%,10%,~",options="header"]
+|======================================================================================================
+|位数|名称|说明
+|6   |TCODE            |值=2（0x2）。标准传输码（<<field_TCODE,TCODE>>）字段。
+|Cfg |SRC              |标准消息源（<<field_SRC,SRC>>）字段。
+|[[field_PROCESS]] Var |PROCESS          |这是可变长度字段，对 **V** 和 **PRV** 特权模式位以及 **scontext/hcontext** CSR 值进行编码。详细信息如下。
+|Var,Cfg |TSTAMP       |标准时间戳（<<field_TSTAMP,TSTAMP>>）字段。
+|======================================================================================================
+
+**说明与注释**
+
+PROCESS 字段编码为 4 个子字段（FORMAT、PRV、V、CONTEXT）。位布局采用类 RTL 语法定义如下：
+
+ PROCESS[x+5:0] = {CONTEXT[x:0], V[0], PRV[1:0], FORMAT[1:0]}
+
+.PROCESS 字段编码（按 LSB 到 MSB 顺序）
+[cols="35%,20%,12%,8%,25%",options="header",align=center,width=80%]
+|======================================================================================================
+|原因|FORMAT[1:0]|PRV[1:0]|V[0]|CONTEXT[x:0]
+| V、PRV 或二者改变 |00   |是|是|--
+| 保留  |01|--|--|--
+| 同步或 **scontext** 改变 |10|是|是|**scontext** 值
+| 同步或 **hcontext** 改变 |11|是|是|**hcontext** 值
+|======================================================================================================
+
+**V/PRV** 的编码遵循 ISA 特权模式编码，具体如下：
+
+ U-mode:     V=0, PRV[1:0]=00
+ S-mode:     V=0, PRV[1:0]=01
+ M-mode:     V=0, PRV[1:0]=11
+ VU-mode:    V=1, PRV[1:0]=00
+ VS-mode:    V=1, PRV[1:0]=01
+
+所有未使用的编码均保留。
+
+示例：
+
+ PROCESS=0x3B2 = 0b11101_1_00_10   => scontext=0x1D,V=1,PRV[1:0]=00  (VU-mode)
+ PROCESS=0xC           0b0_11_00   => V=0,PRV[1:0]=11                (M-mode)
+
+<<<
+[[msg2_DirectBranch]]
+=== DirectBranch 消息
+
+此消息仅适用于 <<mode_BTM,BTM>> 模式。
+
+当发生跳转的直接条件分支指令退休时，生成此消息。
+
+[#Fields_DirectBranch]
+.DirectBranch 消息字段
+[cols="8%,10%,~",options="header"]
+|======================================================================================================
+|位数|名称|描述
+|6   |TCODE            |值=3(0x3)，标准传输码（<<field_TCODE,TCODE>>）字段
+|Cfg |SRC              |标准消息源（<<field_SRC,SRC>>）字段
+|Var |I-CNT            |标准指令计数（<<field_I-CNT,I-CNT>>）字段
+|Var,Cfg |TSTAMP       |标准时间戳（<<field_TSTAMP,TSTAMP>>）字段
+|======================================================================================================
+
+**说明与注释**
+
+在由 I-CNT 描述的代码块（或多个代码块）中，所有指令均可推断，最后一条指令是发生跳转的直接条件分支指令。
+下一 PC 通过以下方式确定：对条件分支指令的操作码进行译码，确定其编码的有符号偏移量，再将该偏移量与条件分支指令的地址相加。
+
+NOTE: 未发生跳转的直接条件分支和直接无条件跳转会使 I-CNT 递增，但不会生成任何跟踪信息。
+直接无条件跳转会将 PC 更改为该跳转的目标地址。通过 I-CNT 可确定代码块（或多个代码块）中最后一条指令的 PC。
+
+<<<
+[[msg2_IndirectBranch]]
+=== IndirectBranch 消息
+
+此消息仅适用于 <<mode_BTM,BTM>> 模式。
+
+在以下两种情况下生成此消息：
+
+* 导致间接无条件控制流改变的指令已退休。
+* 因中断或异常而触发陷阱。
+
+[#Fields_IndirectBranch]
+.IndirectBranch 消息字段
+[cols="8%,10%,~",options="header"]
+|======================================================================================================
+|位数|名称|描述
+|6   |TCODE            |值=4(0x4)，标准传输码（<<field_TCODE,TCODE>>）字段
+|Cfg |SRC              |标准消息源（<<field_SRC,SRC>>）字段
+|2   |B-TYPE           |标准分支类型（<<field_B-TYPE,B-TYPE>>）字段
+|Var |I-CNT            |标准指令计数（<<field_I-CNT,I-CNT>>）字段
+|Var |U-ADDR           |标准唯一地址（<<field_U-ADDR,U-ADDR>>）字段
+|Var,Cfg |TSTAMP       |标准时间戳（<<field_TSTAMP,TSTAMP>>）字段
+|======================================================================================================
+
+**说明与注释**
+
+I-CNT 字段所指定的代码块（或多个代码块）中的最后一条指令表示间接无条件控制流改变（即跳转、调用或返回）；或者，此数据包因入口端口报告的异常或中断而生成。
+下一 PC 通过对此消息中的 U-ADDR 字段应用 <<_address_compression,地址压缩>> 规则来确定。
+
+NOTE: 未发生跳转的条件分支和直接无条件跳转不会生成任何跟踪信息，但会使 I-CNT 递增。
+此外，直接无条件跳转会将 PC 修改为指令中指定的目标地址。
+因此，可确定代码块（或多个代码块）中最后一条指令的 PC。
+
+<<<
+[[msg2_Error]]
+=== 错误消息
+
+发生内部消息 FIFO 溢出并导致跟踪消息丢失时，应生成错误消息。
+
+[#Fields_Error]
+.错误消息字段
+[cols="8%,10%,~",options="header"]
+|======================================================================================================
+|位数|名称|描述
+|6   |TCODE            |值=8(0x8)，标准传输码（<<field_TCODE,TCODE>>）字段
+|Cfg |SRC              |标准消息源（<<field_SRC,SRC>>）字段
+|[[field_ETYPE]] 4   |ETYPE            |标准错误类型（IEEE-5001 Nexus 标准编码的子集）： +
+*0:* FIFO 溢出导致一条或多条消息丢失。 +
+*1..7:* 保留。 +
+*8..15:* 指定用于供应商定义的错误。
+|[[field_ECODE]] Var     |ECODE        |标准错误码（IEEE-5001 Nexus 标准编码的子集）。该位掩码不为 0 时，可将其中的一个或多个位置位，以指示以下错误：  +
+ *0:* 确切原因未知或未提供。 +
+ *xxxxxxx1:*   保留。 +
+ *xxxxxx1x:*   保留（供未来的数据跟踪使用）。 +
+ *xxxxx1xx:*   程序跟踪消息丢失。 +
+ *xxxx1xxx:*   所有权跟踪消息丢失。 +
+ *xxx1xxxx:*   保留。 +
+ *xx1xxxxx:*   保留（供未来的数据跟踪使用）。 +
+ *x1xxxxxx:*   保留。 +
+ *1xxxxxxx:*    供应商定义的消息丢失。 +
+*IMPORTANT:* 即使报告的值始终为 0，也应生成该字段，以确保 TSTAMP 字段在字节边界上对齐。
+|Var,Cfg |TSTAMP       |标准时间戳（<<field_TSTAMP,TSTAMP>>）字段
+|======================================================================================================
+
+**说明与注释**
+
+一旦跟踪编码器输出队列有可用空间，就应在 <<_synchronizing_messages,同步消息>> 之前立即发送错误消息。消息中报告的时间戳宜对应首条跟踪消息被丢弃的时刻，但这不是强制要求。
+
+[NOTE]
+====
+此消息**必不可少**，否则，即使已发出 FIFO 溢出后重新启动的信号，解码器也不会知道在以下事件序列中跟踪信息已丢失：
+
+* 触发器关闭跟踪（或由任何其他原因关闭）。
+* 报告“跟踪关闭”事件的消息丢失（因为没有空间容纳该消息）。
+** 此时需要生成错误消息（一有空间就生成）
+* 跟踪始终未重新启动。
+* 跟踪停止（由于跟踪已关闭，这不会生成任何跟踪信息）。
+
+在上述情况下，错误消息将是跟踪流中的最后一条消息。
+====
+
+<<<
+[[msg2_ProgTraceSync]]
+=== ProgTraceSync 消息
+
+[#Fields_ProgTraceSync]
+.程序跟踪同步消息字段
+[cols="8%,10%,~",options="header"]
+|======================================================================================================
+|位数|名称|描述
+|6   |TCODE            |值=9(0x9)，标准传输码（<<field_TCODE,TCODE>>）字段
+|Cfg |SRC              |标准消息源（<<field_SRC,SRC>>）字段
+|4   |SYNC             |标准同步原因（<<field_SYNC,SYNC>>）字段
+|Var |I-CNT            |标准指令计数（<<field_I-CNT,I-CNT>>）字段
+|Var |F-ADDR           |标准完整地址（<<field_F-ADDR,F-ADDR>>）字段
+|Var,Cfg |TSTAMP       |标准时间戳（<<field_TSTAMP,TSTAMP>>）字段
+|======================================================================================================
+
+**说明与注释**
+
+在开始或重新开始跟踪时生成此消息。此时，I-CNT 字段应设为 0。但在与 SYNC 参数相关的某些条件下（例如 `External Trace Trigger`），I-CNT 字段可能不为 0。
+此时，该字段用于精确定位指定触发或事件发生时的程序计数器（PC）位置。
+此外，F-ADDR 字段提供触发器激活时的完整 PC 地址。
+
+对于 <<_synchronizing_messages,同步消息>> 一章所述的某些同步事件，此消息也可能在线性代码中生成。
+
+<<<
+[[msg2_DirectBranchSync]]
+=== DirectBranchSync 消息
+
+[#Fields_DirectBranchSync]
+.带同步的直接分支消息字段
+[cols="8%,10%,~",options="header"]
+|======================================================================================================
+|位数|名称|描述
+|6   |TCODE            |值=11(0xB)，标准传输码（<<field_TCODE,TCODE>>）字段
+|Cfg |SRC              |标准消息源（<<field_SRC,SRC>>）字段
+|4   |SYNC             |标准同步原因（<<field_SYNC,SYNC>>）字段
+|Var |I-CNT            |标准指令计数（<<field_I-CNT,I-CNT>>）字段
+|Var |F-ADDR           |标准完整地址（<<field_F-ADDR,F-ADDR>>）字段
+|Var,Cfg |TSTAMP       |标准时间戳（<<field_TSTAMP,TSTAMP>>）字段
+|======================================================================================================
+
+**说明与注释**
+
+此消息在与 <<msg2_DirectBranch,DirectBranch>> 消息相同的条件下生成。
+不过，它还通过 SYNC 字段提供同步原因，并通过 F-ADDR 字段提供完整的程序计数器（PC）地址。
+
+对于 <<_synchronizing_messages,同步消息>> 一章所述的某些同步事件，此消息也可能在线性代码中生成。
+
+<<<
+[[msg2_IndirectBranchSync]]
+=== IndirectBranchSync 消息
+
+[#Fields_IndirectBranchSync]
+.带同步的间接分支消息字段
+[cols="8%,10%,~",options="header"]
+|======================================================================================================
+|位数|名称|描述
+|6   |TCODE            |值=12(0xC)，标准传输码（<<field_TCODE,TCODE>>）字段
+|Cfg |SRC              |标准消息源（<<field_SRC,SRC>>）字段
+|4   |SYNC             |标准同步原因（<<field_SYNC,SYNC>>）字段
+|2   |B-TYPE           |标准分支类型（<<field_B-TYPE,B-TYPE>>）字段
+|Var |I-CNT            |标准指令计数（<<field_I-CNT,I-CNT>>）字段
+|Var |F-ADDR           |标准完整地址（<<field_F-ADDR,F-ADDR>>）字段
+|Var,Cfg |TSTAMP       |标准时间戳（<<field_TSTAMP,TSTAMP>>）字段
+|======================================================================================================
+
+**说明与注释**
+
+此消息在与 <<msg2_IndirectBranch,IndirectBranch>> 消息相同的条件下生成，但 additionally 提供同步原因（SYNC 字段）和完整 PC（F-ADDR 字段）。
+
+对于 <<_synchronizing_messages,同步消息>> 一章所述的某些同步事件，此消息也可能在线性代码中生成（<<field_B-TYPE,B-TYPE>>=0）。
+
+<<<
+[[msg2_ResourceFull]]
+=== ResourceFull 消息
+
+当 HIST 寄存器已满，或对于给定编码器实现，I-CNT 计数器已满时，发出此消息。
+该机制使解码器能通过拼接或累加所发出的值来重建更大的 I-CNT 和 HIST 字段，从而确保不丢失信息。
+
+[#Fields_ResourceFull]
+.ResourceFull 消息字段
+[cols="8%,10%,~",options="header"]
+|======================================================================================================
+|位数|名称|描述
+|6   |TCODE            |值=27(0x1B)，标准传输码（<<field_TCODE,TCODE>>）字段
+|Cfg |SRC              |标准消息源（<<field_SRC,SRC>>）字段
+|[[field_RCODE]] 4   |RCODE            |标准资源码字段（定义 RDATA 字段的含义）。 +
+*0:* I-CNT 计数器已达到最大值，并在 RDATA[0] 字段中报告。见 <<_i_cnt_details,I-CNT 详解>> 一章。 +
+*1:* HIST 字段已满，并在 RDATA[0] 字段中报告。更多详细信息见 <<_hist_field_full,HIST 字段已满>> 一章。 +
+*2*: **扩展：**HIST 字段已满且重复。RDATA[0] 字段保存 HIST 值，RDATA[1] 字段保存 HREPEAT（历史重复）值。此可选扩展可通过 <<trTeInstEnRepeatedHistory,trTeInstEnRepeatedHistory>> 控制位使能。 +
+*3..7:* 保留供未来编码使用。 +
+*8..15:* 指定用于供应商特定编码。
+|[[field_RDATA]] Var|RDATA [0]         |对于 RCODE=0，此字段为 I-CNT 字段。对于 RCODE=1，此字段为 HIST 字段（最高有效位=1，作为停止位）。 +
+**扩展：**对于 RCODE=2，此字段为 HIST 字段（最高有效位=1，作为停止位）。
+|Var,Cfg |RDATA [1]     |**扩展：**当报告 RCODE=2 时，此字段包含 HREPEAT（历史重复）计数值。
+|Var,Cfg |TSTAMP       |标准时间戳（<<field_TSTAMP,TSTAMP>>）字段
+|======================================================================================================
+
+**说明与注释**
+
+RCODE 设为 1 表示 HIST 寄存器已满，并且该值不会重复。在此情况下，HIST 字段通常包含 HIST 寄存器中实现的最大历史位数。
+
+不过，实现可选择在此字段中包含任意数量的历史位，最少为 2 位，最多为 <<NTRACE_MAX_HIST,NTRACE_MAX_HIST>> 位。
+
+若 I-CNT 计数器和 HIST 寄存器同时达到各自的容量上限，应连续发出两条 ResourceFull 消息。
+
+<<<
+[[msg2_IndirectBranchHist]]
+=== IndirectBranchHist 消息
+
+[#Fields_IndirectBranchHist]
+.间接分支历史消息字段
+[cols="8%,10%,~",options="header"]
+|======================================================================================================
+|位数|名称|描述
+|6   |TCODE            |值=28(0x1C)，标准传输码（<<field_TCODE,TCODE>>）字段
+|Cfg |SRC              |标准消息源（<<field_SRC,SRC>>）字段
+|2   |B-TYPE           |标准分支类型（<<field_B-TYPE,B-TYPE>>）字段
+|Var |I-CNT            |标准指令计数（<<field_I-CNT,I-CNT>>）字段
+|Var |U-ADDR           |标准唯一地址（<<field_U-ADDR,U-ADDR>>）字段
+|Var |HIST             |标准分支历史（<<field_HIST,HIST>>）字段
+|Var,Cfg |TSTAMP       |标准时间戳（<<field_TSTAMP,TSTAMP>>）字段
+|======================================================================================================
+
+**说明与注释**
+
+代码块（或多个代码块）中的最后一条指令（由 HIST 和 I-CNT 字段描述）是间接无条件控制流改变（跳转、调用或返回）指令；或者，入口端口报告异常或中断时生成此消息。有关说明，见 <<_hist_field_generation,HIST 字段生成>> 和 <<_i_cnt_details,I-CNT 详解>> 两章。
+
+下一 PC 通过对此消息中的 U-ADDR 字段应用 <<_address_compression,地址压缩>> 规则来确定。
+
+<<<
+[[msg2_IndirectBranchHistSync]]
+=== IndirectBranchHistSync 消息
+
+[#Fields_IndirectBranchHistSync]
+.带同步的间接分支历史消息字段
+[cols="8%,10%,~",options="header"]
+|======================================================================================================
+|位数|名称|描述
+|6   |TCODE            |值=29(0x1D)，标准传输码（<<field_TCODE,TCODE>>）字段
+|Cfg |SRC              |标准消息源（<<field_SRC,SRC>>）字段
+|4   |SYNC             |标准同步原因（<<field_SYNC,SYNC>>）字段
+|2   |B-TYPE           |标准分支类型（<<field_B-TYPE,B-TYPE>>）字段
+|Var |I-CNT            |标准指令计数（<<field_I-CNT,I-CNT>>）字段
+|Var |F-ADDR           |标准完整地址（<<field_F-ADDR,F-ADDR>>）字段
+|Var |HIST             |标准分支历史（<<field_HIST,HIST>>）字段
+|Var,Cfg |TSTAMP       |标准时间戳（<<field_TSTAMP,TSTAMP>>）字段
+|======================================================================================================
+
+**说明与注释**
+
+此消息在与 <<msg2_IndirectBranchHist,IndirectBranchHist>> 消息相同的条件下生成。
+不过，它还通过 SYNC 字段提供同步原因，并通过 F-ADDR 字段提供完整的程序计数器（PC）地址。
+
+对于 <<_synchronizing_messages,同步消息>> 一章所述的某些同步事件，此消息也可能在线性代码中生成（<<field_B-TYPE,B-TYPE>>=0）。
+
+<<<
+[[msg2_RepeatBranch]]
+=== RepeatBranch 消息
+
+[#Fields_RepeatBranch]
+.重复分支消息字段
+[cols="8%,10%,~",options="header"]
+|======================================================================================================
+|位数|名称|描述
+|6   |TCODE            |值=30(0x1E)，标准传输码（<<field_TCODE,TCODE>>）字段
+|Cfg |SRC              |标准消息源（<<field_SRC,SRC>>）字段
+|[[field_B-CNT]] Var |B-CNT            |标准分支计数字段。
+上一条分支消息（不含 <<field_SYNC,SYNC>> 字段）的重复次数。若 I-CNT、HIST 和目标地址均与上一条分支消息相同，则生成此消息。
+|Var,Cfg |TSTAMP       |标准时间戳（<<field_TSTAMP,TSTAMP>>）字段
+|======================================================================================================
+
+**说明与注释**
+
+遇到相同的（直接或间接）分支消息时，报告此消息（只是为了节省跟踪带宽）。跟踪解码器只需将上一条分支消息的处理重复 B-CNT 次。
+
+<<<
+[[msg2_ProgTraceCorrelation]]
+=== ProgTraceCorrelation 消息
+
+禁用或停止跟踪时，发出此消息。
+
+[#Fields_ProgTraceCorrelation]
+.程序跟踪关联消息字段
+[cols="8%,10%,~",options="header"]
+|======================================================================================================
+|位数|名称|描述
+|6   |TCODE            |值=33(0x21)，标准传输码（<<field_TCODE,TCODE>>）字段
+|Cfg |SRC              |标准消息源（<<field_SRC,SRC>>）字段
+|[[field_EVCODE]] 4   |EVCODE           |生成程序关联的标准原因： +
+                            *0:* 进入调试模式。必需（不要改发 4！）。 +
+                            *1:* 进入低功耗模式。可选。 +
+                            *2..3:* 保留供数据跟踪使用。 +
+                            *4:* 程序跟踪已禁用（硬件线程可能仍在运行）。可选。 +
+                            *5..7:* 保留供 N-Trace 规范的未来扩展使用。 +
+                            *8..15:* 指定用于供应商特定编码。
+|[[field_CDF]] 2   |CDF              |其后 CDATA 字段的标准数量： +
+                            *0:* 后仅跟 I-CNT 字段，没有 HIST 字段。 +
+                            *1:* I-CNT 字段和单个 CDATA（HIST）字段（用于 HTM 跟踪）。 +
+                            *2..3:* 保留供 N-Trace 规范的未来扩展使用。 +
+在 BTM 跟踪模式下，CDF 应为 0。在 HTM 跟踪模式下，CDF 应为 1（即使 HIST 字段为空，编码为 0x1 也是如此）。
+|Var |I-CNT            |标准指令计数（<<field_I-CNT,I-CNT>>）字段
+|Var,Cfg |HIST         |标准分支历史（<<field_HIST,HIST>>）字段。**此字段在 HTM 模式下应存在**，这样解码器无须读取 CDF 即可确定该字段是否存在。
+|Var,Cfg |TSTAMP       |标准时间戳（<<field_TSTAMP,TSTAMP>>）字段
+|======================================================================================================
+
+**说明与注释**
+
+该消息通过 EVCODE 字段提供原因，并提供 I-CNT 和 HIST 字段，使解码器能够确定执行或跟踪停止处的 PC。
+
+此消息包含 EVCODE 字段（指明生成此消息的原因）以及 I-CNT 和 HIST 字段。
+这些字段共同使解码器能够准确识别执行或跟踪停止时的 PC 位置。
+
+[[_field_encoding_and_calculation_techniques]]
+== 字段编码与计算方法
+
+本章详细说明关键字段（I-CNT、HIST、U-ADDR/F-ADDR 和 TSTAMP）的计算与编码方法。
+
+[[_address_compression]]
+=== 地址压缩
+
+地址传输符合 IEEE-5001 Nexus 标准（省略最高有效位端的 0），另有可选扩展，允许省略相同的最高有效位。有关说明，见下文 <<_virtual_addresses_optimization,虚拟地址优化>> 一章。
+
+生成地址时的规则：
+
+* 仅报告执行地址（硬件线程所见的地址）。启用虚拟内存系统时，这些地址为虚拟地址。
+* <<field_F-ADDR,F-ADDR>> 字段是与跟踪事件关联的完整地址，为重建相对地址提供起点。
+* <<field_U-ADDR,U-ADDR>> 字段是压缩地址，相对于上一条含地址字段的跟踪消息。它通过将该地址与上一条消息中的地址进行异或运算生成。
+** 解码时，可将相对地址（U-ADDR）与先前解码出的完整地址进行异或运算，以得到完整地址。
+* 地址字段从位 1 开始发送，因为所有执行地址均按 2 字节边界对齐（最低有效位恒为 0，从不发送）。
+
+**地址异或计算示例**
+
+ ==============================================================================================
+ | Address   | U-ADDR XOR calculations       | F-ADDR/U-ADDR field sent             | New REF |
+ |           |                               |                                      | Address |
+ ==============================================================================================
+ |0x3FC04    |                               | F-ADDR=1_1111_1110_0000_0010=0x1FE02 | 0x3FC04 |
+ ----------------------------------------------------------------------------------------------
+ |0x3F368    | REF =0011_1111_1100_0000_0100 |                                      |         |
+ |           | addr=0011_1111_0011_0110_1000 |                                      |         |
+ |           | XOR =0000_0000_1111_0110_1100 | U-ADDR=111_1011_0110=0x7B6           | 0x3F368 |
+ ----------------------------------------------------------------------------------------------
+ |0x3E100    | REF =0011_1111_0011_0110_1000 |                                      |         |
+ |           | addr=0011_1110_0001_0000_0000 |                                      |         |
+ |           | XOR =0000_0001_0010_0110_1000 | U-ADDR=1001_0011_0100=0x934          | 0x3E100 |
+ ==============================================================================================
+
+<<<
+[[_hist_field_generation]]
+=== HIST 字段生成
+
+在 HTM 模式下运行时，编码器不为条件分支生成消息，而是维护 HIST 寄存器或累加器，以记录这些分支的跳转结果（跳转或未跳转）。
+每个条件分支都会向 HIST 寄存器添加 1 位，具体如下：
+
+* 对于发生跳转的条件分支，在最低有效位位置追加一个值为 1 的位。
+* 对于未发生跳转的条件分支，在最低有效位位置追加一个值为 0 的位。
+
+HIST 寄存器可实现为左移寄存器。初始时，HIST 寄存器为空，寄存器的位 0 置为 1，其余所有位置为 0。后续每出现一个条件分支，寄存器就左移，并将每次跳转或未跳转的结果记录在位 0 中。
+
+示例：
+
+ Binary(MSB-LSB):   101=0x5  (two direct conditional branches, not-taken and taken)
+ Binary(MSB-LSB):  1111=0xF  (three direct conditional branches, all three taken)
+ Binary(MSB-LSB): 10000=0x10 (four direct conditional branches, all four not-taken)
+ Binary(MSB-LSB):     1=0x1  (no direct conditional branches at all)
+
+传输 HIST 字段后，HIST 寄存器复位为初始的空状态。
+
+解码器应从次高有效位开始解读 HIST 字段。最高有效位指定为停止位，恒为 1。紧接停止位之后的次高有效位编码 HIST 寄存器所捕获的第一个条件分支的结果，而最低有效位表示传输 HIST 寄存器内容之前最后一个条件分支的结果。
+
+[[_hist_field_full]]
+==== HIST 字段已满
+
+HIST 寄存器的最高有效位从 0 变为 1，表示该寄存器已满。此时，通过 <<msg2_ResourceFull,ResourceFull>> 消息发送整个寄存器的值，其中包括用作停止位的最高有效位，且 <<field_RCODE,RCODE>> 字段设为 1 或 2。
+
+若启用了重复历史优化，当 HIST 寄存器已满，且其值与上一条 <<msg2_ResourceFull,ResourceFull>> 消息中发送的 HIST 字段值相同时，编码器可递增内部 *HREPEAT* 计数器（历史重复计数器），而不生成 ResourceFull 消息。更多详细信息见 <<_repeated_history_optimization,重复历史优化>> 一章。
+
+NOTE: 跟踪解码器无须了解编码器所实现 HIST 字段的实际大小。不过，为了支持跟踪编码器的高效实现（并允许检测 HIST 位型），本 N-Trace 规范将 HIST 字段大小限制为最大 32 位。更长的 HIST 字段不会带来太多收益，还会使重复 HIST 字段检测在硬件资源方面代价更高。
+
+<<<
+[[_i_cnt_details]]
+=== I-CNT 详解
+
+大多数消息中的 I-CNT 字段传输 I-CNT 计数器的值，该计数器用于统计已退休指令编码所占用的半字数量。
+
+按 IEEE-5001 Nexus 标准的规定，满足以下两个条件之一时，跟踪编码器中的 I-CNT 计数器复位为 0：
+
+* 跟踪因任何原因开始或重新开始时。
+* I-CNT 计数器的值已在消息中传输之后。
+
+每条退休指令都应使 I-CNT 计数器递增 1（对于 16 位指令）或 2（对于 32 位指令）。具体而言：
+
+* 若指令显式更改 PC（如跳转或返回），该指令本身应更新 I-CNT。
+* 引发异常或在退休前遭中断的指令不会使 I-CNT 计数器递增。
+
+NOTE: 对于更长的指令（48 位、64 位、...）（未来的 ISA 标准或自定义指令），I-CNT 可递增 3 或更大的值。
+
+I-CNT 计数器已满（达到最大值或溢出位为 1）时，可通过以下两种方式之一报告：
+
+* 使用 <<msg_ResourceFull,ResourceFull>> 消息，且 <<field_RCODE,RCODE>>=0。此方法同时适用于 BTM 和 HTM。
+* 另一种可选方式是使用 **SYNC=4（顺序指令计数器）** 的 <<_synchronizing_messages,同步消息>>。此方式仅可用于 <<mode_BTM,BTM>> 模式。
+
+NOTE: 单个入口端口周期报告较大的 I-CNT 时（有多条指令退休），溢出位可实现高效处理。无须精确报告最大值，可改为报告较小或较大的值。
+
+[[_example_of_i_cnt_handling_in_btm_mode]]
+==== BTM 模式下 I-CNT 处理示例
+
+为便于说明，考虑下面这段伪代码（具体操作以“...”抽象表示，因为它们不影响本示例）：
+
+[[ICNT_code]]
+    0x100:  c.add ...       ; 16-bit instruction
+    0x102:  b... 0x200      ; 32-bit instruction (direct conditional branch)
+    0x106:  add ...         ; 32-bit instruction
+    0x10A:  b... 0x300      ; 32-bit instruction (direct conditional branch)
+    0x10E:  c.add ...       ; 16-bit instruction
+    0x110:  add ...         ; 32-bit instruction
+    0x114:  c.ebreak        ; 16-bit breakpoint (to stop the code)
+    ...
+    0x200:  c.add ...       ; 16-bit instruction
+    0x202:  c.ebreak        ; 16-bit breakpoint (to stop the code)
+    ...
+    0x300:  add ...         ; 32-bit instruction
+    0x304:  c.ebreak        ; 16-bit breakpoint (to stop the code)
+
+NOTE: 在下文的描述中，<0x100..0x105> 表示的地址范围同时包含地址 0x100 和 0x105。
+
+假设从地址 0x100 开始跟踪。应生成 **I-CNT=0** 且 F-ADDR=0x80（编码地址 0x100）的 <<msg_ProgTraceSync,ProgTraceSync>> 消息。
+
+下面分析上述程序（在 <<mode_BTM,BTM>> 模式下）执行 3 次所收集的跟踪数据，每次执行的流程均不同。
+
+. 地址 0x102 处的首个直接条件分支发生跳转。
+* 应生成带有 **I-CNT=3** 的 <<msg_DirectBranch,DirectBranch>> 消息。这表示 <0x100..0x105>（因为 6=2*3）的代码块已执行，并且该代码块末尾的直接条件分支发生跳转。解码器将根据地址 0x102 处直接条件分支的操作码得知 PC=0x200。
+* 下一条消息应为带有 **I-CNT=1** 的 <<msg_ProgTraceCorrelation,ProgTraceCorrelation>>，描述直至 **C.EBREAK** 指令的范围 <0x200..0x201>。
+. 地址 0x102 处的首个直接条件分支未发生跳转，而地址 0x10A 处的第 2 个直接条件分支发生跳转。
+* 应生成带有 **I-CNT=7** 的 <<msg_DirectBranch,DirectBranch>> 消息。这表示 <0x100..0x10D>（因为 0xE=2*7）的代码块已执行，并且该代码块末尾的直接条件分支发生跳转。解码器将根据地址 0x10A 处直接条件分支的操作码得知 PC=0x300。
+* 下一条消息应为带有 **I-CNT=2** 的 <<msg_ProgTraceCorrelation,ProgTraceCorrelation>>，描述直至 **C.EBREAK** 指令的范围 <0x300..0x303>。
+. 两个直接条件分支（位于 0x102 和 0x10A）均未发生跳转。
+* 在这种情况下，只应生成带有 **I-CNT=10** 的 <<msg_ProgTraceCorrelation,ProgTraceCorrelation>>，描述直至 **C.EBREAK** 指令的范围 <0x100..0x113>（因为 0x14=10*2）。
+
+IMPORTANT: 解码器应分析正在处理的每个代码块中的每条指令，以确定其大小。不能通过计算 **PC+I-CNT*2** 跳到代码块末尾，因为该块中最后一条退休指令的大小未知。它可能是（压缩的）16 位直接条件分支，也可能是 32 位（未压缩的）直接条件分支。如果不知道指令大小，就无法确定该直接条件分支中编码的偏移量，也就无法计算（分支后的）下一个 PC。
+
+上文分析了一些 I-CNT 值。下面考虑其他 I-CNT 值。
+
+* **I-CNT=1** 是正确值。
+** 生成 I-CNT=1 消息的唯一合理原因是地址 0x102 处的指令发生异常（或中断）。
+** 在这种情况下，编码器应生成 <<msg_IndirectBranch,IndirectBranch>> 或 <<msg_IndirectBranchSync,IndirectBranchSync>> 消息，其中 I-CNT=1、B-TYPE=1（异常），且 U-ADDR/F-ADDR 字段编码异常/中断处理程序的地址。
+
+* **I-CNT=5** 也是正确的。
+** 这表示在地址 0x10A 处的指令之前（0x106 处的指令之后）发生了异常/中断。
+
+* **I-CNT=0** 也是可能的。
+** 若在开始执行代码（和跟踪）之前已有中断挂起，且地址 0x100 处的指令未执行/退休，则应生成该值。
+** I-CNT=0 的另一个原因可能是，地址 0x100 处的指令会引发页错误或是非法指令。
+
+[IMPORTANT]
+====
+* **I-CNT=4、6 或 9** 是**错误**的，因为这意味着相应的 32 位指令仅执行/退休了一半。
+* 解码器应报告这类错误的 I-CNT 值并立即放弃解码，因为这意味着编码器不符合本规范，或者跟踪数据的捕获不正确。
+* 解码可在下一条 <<_synchronizing_messages,同步消息>> 处恢复，但并非所有解码器都必须这样做。
+====
+
+[[_example_of_i_cnt_handling_in_htm_mode]]
+==== HTM 模式下 I-CNT 处理示例
+
+编码器在 <<mode_HTM,HTM>> 模式下运行时，I-CNT 应在每条指令退休时递增，方式与 BTM 模式相同。但是，直接条件分支（来自上面的代码段 ...）不会生成任何跟踪消息，而是每个分支都会向 HIST 字段添加 1 位。
+
+用于说明 BTM 跟踪的示例 <<ICNT_code,代码>> 可生成带有以下字段的消息（对于全部 3 次运行）：
+
+. 地址 0x102 处的首个直接条件分支发生跳转。
+* **I-CNT=4, HIST=0x3**（0b1_1）。最高有效位=1 是停止位，位模式‘1’表示首个直接条件分支发生跳转。由于遇到的首个直接条件分支被报告为发生跳转，且 I-CNT=3 描述 <0x100..0x105> 范围，编码器应继续至地址 0x200。剩余的 I-CNT=1 描述 <0x200..0x201> 范围。
+. 地址 0x102 处的首个直接条件分支未发生跳转，而地址 0x10A 处的第 2 个直接条件分支发生跳转。
+* **I-CNT=9, HIST=0x5**（0b1_01）。最高有效位=1 是停止位，位模式‘01’表示首个直接条件分支未发生跳转，而第 2 个直接条件分支发生跳转。由于遇到的第 2 个直接条件分支被报告为发生跳转，且 I-CNT=7 描述 <0x100..0x10D> 范围，编码器应继续至地址 0x300。剩余的 I-CNT=2 描述 <0x300..0x303> 范围。
+. 两个直接条件分支（位于 0x102 和 0x10A）均未发生跳转。
+* **I-CNT=10, HIST-0x4**（0b1_00）。最高有效位=1 是停止位，位模式‘00’表示两个直接条件分支均未发生跳转。由于 I-CNT=10 描述 <0x100..0x113> 范围内的代码，编码器应继续至地址 0x114。
+
+[[_examples_of_i_cnt_field_full_generation]]
+==== I-CNT 字段计数已满时的生成示例
+
+考虑以下示例代码：
+
+    0x100:  c.add ...       ; 16-bit instruction
+    0x102:  b... 0x200      ; 32-bit instruction (direct conditional branch)
+    0x106:  add ...         ; 32-bit instruction
+    0x10A:  add ...         ; 32-bit instruction
+    0x10E:  add ...         ; 32-bit instruction
+    0x112:  add ...         ; 32-bit instruction
+    0x116:  add ...         ; 32-bit instruction
+    0x11A:  c.add ...       ; 16-bit instruction
+    0x11C:  c.ebreak        ; 16-bit breakpoint (to stop the code)
+
+并为简单起见，假设 I-CNT 计数器宽为 4 位（最高有效位为溢出标志），且地址 0x102 处的直接条件分支未发生跳转（因此代码将从地址 0x100 执行到地址 0x11C 处的断点）。
+
+包含 **Resource Full** 消息的跟踪（所示为 HTM 模式）：
+
+* <<msg2_ProgTraceSync,ProgTraceSync>>（跟踪开始）
+** SYNC=3（退出调试模式），I-CNT=0（尚未执行任何指令，因为刚开始）
+** F-ADDR=0x80（编码起始地址 0x100）
+* <<msg2_ResourceFull,ResourceFull>>（I-CNT 在地址 0x112 处溢出为 9）
+** RCODE=0（I-CNT 计数器已满），**RDATA[0]=9**（I-CNT 的溢出值）
+* <<msg2_ProgTraceCorrelation,ProgTraceCorrelation>>（描述整个 <0x100..0x11C> 范围）
+** EVCODE=0（进入调试模式），CDF=1（后跟 I-CNT 和 HIST 字段）
+** **I-CNT=5**（见下文注释），HIST=0x2（1 个未发生跳转的直接条件分支）
+
+使用 **SYNC=顺序指令计数器**的跟踪（仅 BTM 模式）：
+
+* <<msg2_ProgTraceSync,ProgTraceSync>>（跟踪开始）
+** SYNC=3（退出调试模式），I-CNT=0（尚未执行任何指令，因为刚开始）
+** F-ADDR=0x80（编码起始地址 0x100）
+* <<msg2_ProgTraceSync,ProgramTraceSync>>（I-CNT 在地址 0x112 处溢出为 9）
+** SYNC=4（顺序指令计数器），**I-CNT=9**（见下文注释）
+** F-ADDR=0x89（编码地址 0x112）
+* <<msg2_ProgTraceCorrelation,ProgTraceCorrelation>>（描述 <0x112..0x11C> 范围）
+** EVCODE=0（进入调试模式），CDF=0（仅后跟 I-CNT 字段）
+** **I-CNT=5**（见下文注释）
+
+**注释（适用于两种跟踪方案）**
+
+====
+* 溢出的 **I-CNT=9**（或 **RDATA[0]=9**）字段描述 <0x100..0x112> 范围（18 字节）。
+* **I-CNT=5** 字段描述 <0x112..0x11C> 范围（12 字节）。
+* 两种情况下，总 I-CNT 均为 9+5=14，描述整个 <0x100..0x11C> 范围。
+** 在 C.EBREAK 指令之前进入调试模式（因为该指令从不退休），所以 I-CNT 中不包含 C.EBREAK。
+* 使用 **ResourceFull** 会生成更小、压缩程度更高的跟踪数据。
+** 在实际示例中，这将允许生成重复的历史模式，从而实现更好的跟踪压缩。
+* 使用 **SYNC=顺序指令计数器**会生成更大的跟踪数据（因为会报告可能很长的 F-ADDR 字段）。
+====
+
+<<<
+[[_synchronizing_messages]]
+=== 同步消息
+
+同步消息是带有 <<field_SYNC,SYNC>> 字段的消息。
+该字段标识同步原因，此类消息包含 <<field_F-ADDR,F-ADDR>>（完整地址）字段，用于将 PC 与编码器观察到的 PC 同步。
+
+所有同步消息均应完全复位编码器状态，以便能从任意同步消息开始解码。
+
+[IMPORTANT]
+====
+跟踪在不同抽象层级需要不同类型的同步。同步主要分为以下两类：
+
+* **指令跟踪同步**：使跟踪解码器能同步到正在进行的指令跟踪流。这通过同步消息实现，本章将对此作更详细的说明。
+* **消息对齐同步**：使跟踪解码器能检测跟踪流中的跟踪消息边界（即跟踪消息的起始和结束）。本章不介绍此类同步。它可通过空闲周期实现，<<_pib_idle_cycles_explained,PIB 空闲周期说明>>一章中有更详细的说明。
+====
+
+[#SYNC Field Values]
+.SYNC 字段值
+[cols="6%,15%,10%,~",options="header"]
+|====
+|值|名称 |必需|说明
+|0| 外部跟踪触发 | 否 | 此消息用作外部触发的标记。若跟踪由外部触发使能，则宜使用 SYNC=5。
+|1| 退出复位 | 否 | 内核在未停止的情况下发生复位（例如由看门狗触发）。地址宜为复位向量。HIST 和 I-CNT 可用于确定复位前最后一条退休指令的 PC。
+|2| 周期同步 | 是 | 这只是周期性的指令跟踪同步，以便从跟踪数据中间开始解码，或在环形 RAM 缓冲区回卷并覆盖部分较早的跟踪数据后进行解码。周期性指令跟踪同步的间隔通过 <<trTeInstSyncMode,trTeInstSyncMode>> 和 <<trTeInstSyncMax,trTeInstSyncMax>> 配置。
+|3| 退出调试模式 | 是 | 退出调试模式后的首条同步消息。若（退出调试模式时）跟踪已禁用，则不应生成任何消息。
+|4| 顺序指令计数器 | 否 | I-CNT 计数器已满时生成。见 <<_i_cnt_details,I-CNT 详细信息>>一章。
+|5| 跟踪使能 | 否 | 在跟踪禁用（例如因跟踪过滤器）造成间断后，重新使能跟踪时生成。此值不得用于退出调试模式（在这种情况下应使用 SYNC=3）。
+|6| 跟踪事件 | 否 | 当 action=4 的调试观察点触发时，用作标记。观察点设置的详细信息见 __《RISC-V 调试规范》__。
+|7| FIFO 溢出后重启 | 是 | 内部 FIFO 溢出造成间断后的第一次同步。在此同步消息之前的一些跟踪消息已丢失。
+|8| 保留 |-| 供未来标准使用。
+|9| 退出掉电状态 | 否 | 硬件线程在掉电后重新启动时生成。类似于上述 SYNC=1（退出复位）。
+|10..13| 保留 |-| 供未来标准使用。
+|14..15| 保留 |-| 供厂商自定义代码使用。
+|====
+
+解码器宜报告同步消息的 SYNC 字段值（包括保留代码），因为这些值说明了程序流改变的原因。
+
+* 所有同步消息都会完全复位编码器状态，因此可从该消息开始解码。
+** 在复位编码器状态之前，应发出截至当前位置的跟踪数据（包括 HIST、I-CNT、HREPEAT 和 B-CNT 计数器）。
+* 所有同步消息都会发出绝对 <<field_TSTAMP,TSTAMP>> 字段（若使能），因此解码器可从该消息起计算完整/绝对时间戳。
+* 所有同步消息之后都应立即发出 <<msg_Ownership,Ownership>> 消息（若使能）。
+* 一些与正在执行的代码无关的同步消息（周期性消息、通知等）可在间接跳转之间发出。在这种情况下，会发出 <<field_B-TYPE,B-TYPE>>=0 字段，但它并不表示间接控制流变化。
+
+生成周期同步消息是为了便于解码（不一定从收集的跟踪数据开头开始），并且只有在用户需要时（用于调试）才可报告。
+
+NOTE: 周期同步（SYNC=2）消息可能不精确，若发送任何其他 SYNC 消息（例如顺序指令计数器，SYNC=4），该消息可能会延迟。在这种情况下，甚至可能跳过周期同步，因为解码可从任意同步消息开始。
+
+[[_examples_of_synchronizing_messages]]
+==== 同步消息示例
+
+以下情形用于帮助说明不同场景下生成的 N-trace <<_synchronizing_messages,同步消息>>类型。硬件线程运行或暂停时可能发生的事件包括：
+
+image:example_key.PNG[image]
+
+**情况 1：跟踪时使能/禁用调试：**
+
+image:case1_enable_disable_debug_while_tracing.PNG[image]
+
+**情况 2：在调试模式下使能跟踪：**
+
+image:case2_enable_trace_while_in_debug.PNG[image]
+
+<<<
+**情况 3：在调试模式下禁用跟踪：**
+
+image:case3_disable_trace_while_in_debug.PNG[image]
+
+**情况 4：同步触发事件（内部或外部）：**
+
+image:case4_sync_trigger_event.PNG[image]
+
+**情况 5：在调试模式下使能和禁用跟踪：**
+
+image:case5_enable_disable_while_in_debug.PNG[image]
+
+**情况 6：周期同步：**
+
+* 第一种方案可选择在周期同步事件 `P` 恰好发生时生成的消息。
+* 第二种方案可选择在周期事件 `P` 之后延迟生成的消息。
+
+image:case6_periodic.PNG[image]
+
+**上标注释：**
+
+. ProgramTraceSync 消息可替换为 DirectBranchSync、IndirectBranchHistSync、IndirectBranchHistSync。
+. 可为 SYNC 事件生成 ProgramTraceSync 消息，但不会报告 HIST 信息。对于 HTM 模式，应使用 SYNC=6（跟踪事件）的 IndirectBranchHistSync 或 IndirectBranchSync 消息，以确保不丢失跟踪数据。
+. 将下一条可用的 **...Branch...** 消息升级为对应的 **...Branch...Sync** 消息，从而报告 SYNC 代码。
+
+<<<
+[[_timestamp_reporting]]
+=== 时间戳报告
+
+时间戳报告应通过 <<trTsEnable,trTsEnable>> 跟踪控制位使能。
+
+若使能时间戳，所有 <<_synchronizing_messages,同步消息>>都包含一个省略高位零的绝对时间戳值。其他带时间戳的消息类型发出的时间戳，是相对于上一次报告的（绝对或相对）时间戳的偏移量。
+
+NOTE: TSTAMP 字段是可变长度字段，不会传输取值为 0 的高位。这种方法能很好地压缩相对时间戳和绝对时间戳。
+
+为重建完整时间戳，软件从一条 <<_synchronizing_messages,同步消息>>开始，保存其中的 TSTAMP 值，并将其零扩展至完整时间戳宽度。跟踪会话开始后不久，即使是 64 位时间戳，通常也只需远少于 64 位即可传输。此后，软件从每条消息中提取压缩的 TSTAMP，并将其与之前解压的时间戳相加，得到与此消息关联的完整时间戳值。
+
+应遵守以下规则：
+
+* 若使能时间戳，所有 <<_synchronizing_messages,同步消息>>均应包含绝对 TSTAMP 值。
+* 不要求所有非同步消息始终报告时间戳。为节省跟踪带宽或在连续发送消息时，可选择不报告时间戳。
+* 绝对时间戳不能超过 64 位（即使分辨率为 1ps，64 位计数器也会在约 584 年后溢出）。
+** 实现可选择较小的计数器。跟踪工具可假定时间戳在单个会话中不会溢出，不过增加溢出支持也并不十分困难。
+* 建议在多硬件线程系统中，所有跟踪编码器使用共享时间戳（以便更好地关联跟踪数据），但这并非强制要求。
+* 在所有情况下，提供地址时，时间戳宜反映产生该地址的事件发生时刻。
+
+[NOTE]
+====
+若上述做法不可行，至少应以一致的方式报告时间戳，确保能可靠计算相隔较远的事件（例如周期性定时器中断）之间的时间间隔。
+
+需要确保在异常/中断处理程序处报告的时间反映观察到异常或中断的时刻。
+====
+
+<<<
+[[_corner_cases_and_sequences]]
+=== 特殊情况与序列
+
+正常程序流会生成一系列 I-CNT>0 的消息（报告至少 1 条指令退休）、一些 HIST 字段（报告直接条件分支）以及 F-ADDR/U-ADDR 字段（报告不可推断的无条件控制流变化）。
+
+但是，异常或中断有时会打断正常流程，或者发生其他额外事件（触发/使能/禁用），此时消息序列或某些字段的值可能稍显异常。下表尝试说明一些特殊情况。
+
+[#Corner Cases]
+.特殊情况
+[cols="20%,~",options="header"]
+|====
+|事件序列|生成的消息
+|连续返回|第 2 条消息应设置 <<field_I-CNT,I-CNT>>=1 或 2（取决于第 2 条返回指令的大小）。
+|其他连续跳转或分支|同上（取决于第 2 条指令的大小）。
+|连续异常|第 2 条消息的 <<field_B-TYPE,B-TYPE>>=2 或 1（异常），且 <<field_I-CNT,I-CNT>>=0（其间未执行任何指令）。
+|中断目标处发生异常|同上。
+|退出调试模式时有中断挂起|<<msg2_ProgTraceSync,ProgTraceSync>>（<<field_SYNC,SYNC>>=3），后接 <<field_B-TYPE,B-TYPE>>=3 或 1（中断）的消息。
+|首条被跟踪指令处发生异常|<<msg2_ProgTraceSync,ProgTraceSync>>（<<field_SYNC,SYNC>>=3），后接 <<field_B-TYPE,B-TYPE>>=2 或 1（异常）的消息。
+|跟踪初始为禁用状态|<<msg2_ProgTraceCorrelation,ProgTraceCorrelation>>（<<field_EVCODE,EVCODE>>=4，跟踪禁用）。跟踪使能后，生成 <<field_SYNC,SYNC>>=5（跟踪使能）的消息。
+|硬件线程在跟踪禁用状态下暂停|<<msg2_ProgTraceCorrelation,ProgTraceCorrelation>>（<<field_EVCODE,EVCODE>>=0，进入调试模式），且 <<field_I-CNT,I-CNT>>=0（未执行任何指令）。
+|陷阱返回后立即发生异常/中断|
+描述截至陷阱返回（MRET/SRET）指令的常规消息。 +
+带有陷阱返回地址的同步消息，<<field_I-CNT,I-CNT>>=0（因为陷阱返回后未执行任何指令）。 +
+可选发出一条 <<msg_Ownership,Ownership>> 消息，描述陷阱返回后的特权级。 +
+带有中断/异常处理程序地址和相应 SYNC 代码的同步消息。 +
+可选发出一条 <<msg_Ownership,Ownership>> 消息，描述新异常/中断处理程序的特权级。
+|====
+
+
+[[_optimization_extensions]]
+== 优化扩展
+
+N-Trace 消息定义为 IEEE-5001 Nexus 标准消息的严格子集。不过，为提供更好的压缩，定义了一些可选扩展。每项扩展默认均宜禁用，并需专门使能，以便较简单的解码器能够解码未完全优化的跟踪数据。表 <<#Details_Control_Parameters,Details_Control_Parameters>> 描述了用于使能这些优化的所有控制位。
+
+[[_sequential_jump_optimization]]
+=== 顺序跳转优化
+
+此优化应通过 <<trTeInstEnSequentialJump,trTeInstEnSequentialJump>> 控制位使能。
+
+默认情况下，间接无条件跳转的目标始终被视为不可推断的 PC 不连续点。
+但是，若指定跳转目标的寄存器已加载常数，则在某些情况下可将该目标视为可推断。硬件线程应识别目标可顺序推断的间接无条件跳转，并将此信息单独提供给编码器。最终是否将该间接无条件跳转视为可推断，应由编码器决定。常量加载指令和该间接无条件跳转应作为连续指令在同一条消息中跟踪，解码器才能推断该间接无条件跳转的目标。
+
+某些跳转目标通过以下指令提供：
+
+* **LUI** 或 **C.LUI**（寄存器包含常数），或
+* **AUIPC**（寄存器包含相对于 PC 的常数偏移量）。
+
+若这对指令连续退休（即 **AUIPC**、**LUI** 或 **C.LUI** 紧邻在间接无条件跳转之前），则此类间接无条件跳转目标会归类为顺序可推断。解码器处理指令时（始终向前），应在 **JR** 之前紧接着遇到 **AUIPC**、**LUI** 或 **C.LUI**，然后计算跳转目标地址。该消息中的 I-CNT 应覆盖这两条（连续的）指令。
+
+NOTE: 要求这些指令连续退休的限制，是为了尽量减少硬件线程与编码器之间所需的额外信号；由于预计连续执行是常态，这对跟踪效率的影响应当很小。
+
+<<<
+[[_implicit_return_optimization]]
+=== 隐式返回优化
+
+此优化应通过将 <<trTeInstImplicitReturnMode,trTeInstImplicitReturnMode>> 控制字段设置为非 0 值来使能。
+
+虽然函数返回通常是间接无条件跳转，但大多数程序都使用标准调用约定返回到程序中调用该函数的位置。对于这些程序，无需显式通知返回的目标地址，即可确定执行路径。隐式返回模式能显著提高跟踪编码器的效率。
+
+只有相关调用已在之前的消息中报告，返回才能视为可推断。编码器应确保满足此条件。
+
+处理返回地址栈有 3 种可能方式（<<trTeInstImplicitReturnMode,trTeInstImplicitReturnMode>> 控制字段的值）：
+
+**简单计数（<<trTeInstImplicitReturnMode,trTeInstImplicitReturnMode>>=1）**
+
+这可通过使用计数器记录所跟踪的嵌套调用数量来实现。计数器在调用时递增，在返回时递减。该计数器不会发生上溢或下溢，并在每次发送同步消息时复位为 0。若计数非 0（即相关调用已在之前的消息中报告），返回将被视为可推断，且不会生成跟踪消息。这种方案成本低，只要程序“行为良好”就能工作。编码器无法检查返回地址是否为相关调用之后那条指令的地址。因此，采用这种最小实现时，无法在此模式下跟踪任何修改返回地址的程序。由于这些限制，**不建议采用这种实现**。
+
+**完整地址栈（<<trTeInstImplicitReturnMode,trTeInstImplicitReturnMode>>=3）**
+
+编码器维护一个预期返回地址栈（在遇到调用时建立），只有实际返回地址与栈中的值匹配时，才将返回视为可推断。这种方法对所有程序都完全可靠，但实现成本更高。在这种情况下，如果返回地址与预测值不匹配，则应通过消息显式报告。这样可确保解码器确定正在报告哪一次返回。若内核实现了影子栈，此方法可使用该影子栈。
+
+**部分地址栈（<<trTeInstImplicitReturnMode,trTeInstImplicitReturnMode>>=2）**
+
+编码器维护的调用栈可能不包含完整地址，而只保留地址的若干最低有效位，并用这些位比较返回是否与调用匹配。程序在进行错误返回时，恰好返回到最低有效位部分相同地址的可能性极小。
+
+IMPORTANT: 解码器不必知道编码器实际实现的调用栈深度，但出于效率考虑，应假定编码器采用最大深度。N-Trace 实现中的调用栈深度不应超过 32 级。其他事件/消息（如周期性 SYNC）很可能会中断此类深层调用。
+
+<<<
+[[_repeated_history_optimization]]
+=== 重复历史优化
+
+应通过 <<trTeInstEnRepeatedHistory,trTeInstEnRepeatedHistory>> 控制位使能此优化。
+
+典型循环要么在循环开头有一条直接条件分支（通常需发生跳转才能终止循环），要么在循环末尾有一条直接条件分支（通常需发生跳转才能重复循环）。第一种情况下，直接条件分支在大多数时候不发生跳转，仅在最后跳转一次。第二种情况下，直接条件分支在大多数时候发生跳转，但在循环结束时不发生跳转。
+
+memcpy/strcpy 等函数中迭代次数很多的循环，在每次迭代中的执行流都相同。无需多次发送相同的历史位，可以检测并统计重复模式。这能大幅节省开销！例如，使用 32 位传输复制 4MB 缓冲区时，至少会执行 1M 条直接条件分支指令，跟踪中需要包含 1M 个历史位（这会产生大量跟踪数据）。
+
+IEEE-5001 Nexus 标准定义了 <<msg_RepeatBranch,Repeat Branch>> 消息。该消息提供单个 <<field_B-CNT,B-CNT>>（分支计数）字段，而无需生成许多相同的 <<msg_DirectBranch,Direct Branch>> 消息。但该消息不能用于 <<mode_HTM,HTM>> 模式，因为重复消息（Direct Branch）不包含 HIST 字段。
+
+为支持在 HTM 模式下生成直接条件分支的重复历史，在 <<msg_ResourceFull,Resource Full>> 消息中增加了 <<field_RCODE,RCODE>>=2 的额外编码。
+
+IMPORTANT: 只要将各消息中的 HIST 位（无论是否重复……）按逻辑顺序拼接后得到的序列相同（不含最高有效停止位），就可生成任意序列的 <<msg_ResourceFull,Resource Full>> 消息。
+
+若能生成特殊消息/字段，提供直接条件分支跳转/未跳转次数的计数（类似于 <<msg_RepeatBranch,Repeat Branch>> 消息），则可改善对此类简单长循环的跟踪。
+
+但这种方法不适用于循环内含条件语句（或多个条件语句）的更复杂代码。
+
+在这种情况下，期望能检测重复出现的直接条件分支跳转/未跳转序列，并生成一条由 HIST 模式和重复计数组成的消息，而不是生成许多带有 HIST 字段的消息。
+
+假设有一个循环，它会生成一长串重复的直接条件分支跳转/未跳转序列。此时可生成带有以下 HIST 记录的 <<msg_ResourceFull,Resource Full>> 消息：
+
+    Msg#1:
+        TCODE=27 (ResourceFull)
+        RCODE=1 (full HIST record is provided as RDATA)
+        RDATA=0b1_01_0101_0101_0101_0101_0101_0101_0101 = 0x55555555
+                (stop-bit + pattern 01 repeated 15 times)
+    Msg#2:
+        TCODE=27 (ResourceFull)
+        RCODE=1 (full HIST record is provided as RDATA)
+        RDATA=0b1_01_0101_0101_0101_0101_0101_0101_0101 = 0x55555555
+                (stop-bit + pattern 01 repeated 15 times)
+    ...
+    Msg#10:
+        TCODE=27 (ResourceFull)
+        RCODE=1 (full HIST record is provided as RDATA)
+        RDATA=0b1_01_0101_0101_0101_0101_0101_0101_0101 = 0x55555555
+                (stop-bit + pattern 01 repeated 15 times)
+
+编码器无需生成许多 HIST 记录相同的消息，而可检测重复模式并生成如下的单条消息：
+
+    Msg#1:
+        TCODE=27 (ResourceFull)
+        RCODE=2 (full HIST record is provided as RDATA and
+                repeat count is provided as HREPEAT field)
+        RDATA=0b1_01_0101_0101_0101_0101_0101_0101_0101 = 0x55555555
+                (stop-bit + pattern 01 repeated 15 times)
+        HREPEAT=10  (Repeat Count=10 instead 10 messages)
+
+上例展示的是 2 位模式，但采用同样的技术可扩展到任意大小的模式。由于模式的具体检测方式不会改变消息编码，因此不作规定。所以，可以生成以下稍短一些的消息：
+
+    Msg#1:
+        TCODE=27 (ResourceFull)
+        RCODE=2 (full HIST record is provided as RDATA and
+                repeat count is provided as HREPEAT field)
+        RDATA=0b1_01 = 0x5 (stop-bit + single pattern 01)
+        HREPEAT=150 (Repeat Count is bigger, but pattern is smaller)
+
+NOTE: 这类压缩（报告更短的模式和更大的计数）可能并不实用，因为节省的空间可能很少。跟踪数据本身已经过大幅压缩，无论用 6 字节还是 7 字节报告循环的 150 次迭代，实际上都无关紧要。给出上例是为了明确，跟踪编码器应能处理这类跟踪压缩。
+
+NOTE: 当重复分支数大于 HREPEAT 计数器的最大值时，应连续生成若干条 HREPEAT 均为最大值的消息。所有这些消息表示的总计数（所有 HREPEAT 字段之和）即为重复分支历史消息的数量。
+
+NOTE: HREPEAT 计数器的位数需保持较少，因为不希望长时间不生成任何跟踪消息。更大的 HREPEAT 不会改善压缩效果，反而会使时间戳很少生成。
+
+<<<
+[[_virtual_addresses_optimization]]
+=== 虚拟地址优化
+
+应通过 <<trTeInstExtendAddrMSB,trTeInstExtendAddrMSB>> 控制位使能此优化。
+
+NOTE: 通常情况下（未使能或未实现上述位），许多最高有效位为 1 的地址会以长消息形式发送（因为可变长度字段只跳过最高有效端的 0）。例如，*0xFFFF_FFFF_8000_31F4* 是 Linux 内核中的一个实际地址，它将编码为 F-ADDR = *0x7FFF_FFFF_C000_18FA*（跳过最低有效的 0 位）。这个 63 位可变字段值需要 11 字节才能发送（因为每字节有 6 个 MDO 位）。
+
+实现并置位 <<trTeInstExtendAddrMSB,trTeInstExtendAddrMSB>> 控制位时，采用以下附加规则：
+
+* 编码器可跳过 U-ADDR/F-ADDR 字段中最高有效端任意数量的连续相同位。但若跳过了任何位，编码器应确保所传输的位数是 MDO 位宽的整数倍。此外，所传输的最高有效位应与被跳过的位具有相同值。
+
+* 解码器接收到 F-ADDR/U-ADDR 字段时，应将最后一个 MDO 记录的最后一位（最高有效位）扩展至第 63 位或第 31 位（取决于处理器核的 XLEN）。这类似于符号扩展，但该位并非符号位。
+
+* 此方法不要求跟踪解码器了解虚拟内存系统采用何种模式，也不要求其判断地址是物理地址还是虚拟地址。解码器应查看 F-ADDR/U-ADDR 字段最后一个 MDO 的最高有效位，并据此确定是否扩展。
+
+* 简单实现可以不设置使能位，并始终发送完整地址。在 32 位处理器核上使用此方法收益很小，因此可以不实现此功能。
+
+这种编码方式使编码器能高效发送：
+
+* 任意物理地址；
+* 任意虚拟地址（在任何模式下）；
+* 任意非法地址。
+
+跟踪编码器在发送 F-ADDR/U-ADDR 字段时，应实现最高有效位检测（除像其他可变长度字段一样跳过相同的 0 外，还可跳过相同的 1 或 0）。跟踪解码器应按相反顺序处理，也就是说，在收集到 F-ADDR/U-ADDR 字段的最后一个 MDO 位之后，再按需进行符号扩展。完整地址的计算（定义见上文 <<_address_compression,Address Compression>> 一章）应在 U-ADDR 字段完成符号扩展后进行。
+
+**编码示例**
+
+**非扩展地址（最高有效 MDO 位 = 0）**
+
+            MDO_MSEO
+ #byte:  543210        <- MDO bit index (bit#5 is most significant bit)
+  -------------------
+    #0:  111111_00
+    #1:  111111_00
+    #2:  111111_00
+    #3:  111111_00
+    #4:  111111_00
+    #5:  011111_01     <- Last MDO+MSO byte. Most significant bit #5 is 0, so NO extension.
+                       F-ADDR field=0x7_FFFF_FFFF, Encoded address=0xF_FFFF_FFFE
+
+**扩展地址（最高有效 MDO 位 = 1）**
+
+            MDO_MSEO
+ #byte:  543210        <- MDO bit index (bit#5 is most significant bit)
+  -------------------
+    #0:  111111_00
+    #1:  111111_00
+    #2:  111111_00
+    #3:  111111_00
+    #4:  011111_00
+    #5:  111100_01     <- Last MDO+MSEO byte. Most significant bit #5 is 1, so WITH extension.
+                       F-ADDR field=0xF_1FFF_FFFF, Encoded address=0xFFFF_FFFE_3FFF_FFFE
+
+**非扩展地址（额外的全 0 MDO 可阻止扩展）**
+
+            MDO_MSEO
+ #byte:  543210        <- MDO bit index (bit#5 is most significant bit)
+  -------------------
+    #0:  111111_00
+    #1:  111111_00
+    #2:  111111_00
+    #3:  111111_00
+    #4:  111111_00
+    #5:  111111_00
+    #6:  000000_01     <- Last MDO+MSEO byte. Most significant bit #5 is 0, so NO extension.
+                       F-ADDR field=0xF_FFFF_FFFF, Encoded address=0x1F_FFFF_FFFE
+
+**非扩展的完整 64 位地址（无效地址）**
+
+            MDO_MSEO
+ #byte:  543210        <- MDO bit index (bit#5 is most significant bit)
+  -------------------
+    #0:  111111_00
+    #1:  111111_00
+    #2:  111111_00
+    #3:  111111_00
+    #4:  111111_00
+    #5:  111111_00
+    #6:  111111_00
+    #7:  111111_00
+    #8:  111111_00
+    #9:  111111_00
+   #10:  000101_01     <- Last MDO+MSEO byte. Most significant bit #5 is 0, so NO extension.
+                       F-ADDR field=0x5FFF_FFFF_FFFF_FFFF, Encoded address=0xBFFF_FFFF_FFFF_FFFE
+
+NOTE: 地址 *0xBFFF_FFFF_FFFF_FFFF* 在任何 RISC-V 虚拟内存模式下都不是合法地址，因为其最高有效位并不全部相同。但程序缺陷可能导致出现此类地址，因此需要报告此类地址。
+
+[[_rules_of_generating_messages]]
+== 消息生成规则
+
+本章明确针对当前已批准的 RISC-V 指令集所定义的 16 位和 32 位指令。尽管如此，如果未来定义了其他位宽为 16 位整数倍的指令，本章给出的指导原则同样适用。
+
+**主要规则**
+
+. **可推断指令**：此类指令包括不执行控制转移的指令以及直接跳转指令。通过静态分析二进制代码，可确定这些指令执行后的程序计数器（PC）值。由于这些指令的执行流可预测，因此称为“可推断”指令，不为其生成跟踪信息。
+
+. **不可推断指令**：此类指令包括条件分支和间接跳转，其中包括返回和间接调用。仅凭静态分析无法预测下一条 PC，因此不可推断指令需要进行跟踪。
+
+. **中断和异常**：中断和异常引起的控制流变化需要生成跟踪信息。与不可推断指令类似，这些事件会以不可预测的方式改变执行流，因此需要跟踪这些事件的发生。
+
+**详细规则**
+
+. 若启动跟踪（或在禁用后重新启动），则生成 <<msg_ProgTraceSync,ProgTraceSync>> 消息。
+** 该消息在 <<field_SYNC,SYNC>> 字段中说明启动原因，并在 <<field_F-ADDR,F-ADDR>> 字段中包含完整地址。
+. 每退休一条 16 位指令，<<field_I-CNT,I-CNT>> 计数器加 1；每退休一条 32 位指令，该计数器加 2。
+. 对于以下类型的指令，跟踪解码器可确定下一条 PC，编码器不应为其生成任何跟踪信息。
+** 非控制转移指令应将 PC 推进到下一条指令（增加 2 或 4）。
+** 直接（可推断）无条件跳转应将下一条 PC 设置为跳转目标地址（PC 加上从操作码中获得的偏移量）。
+** 未发生跳转的直接条件分支（在 BTM 模式下）应将 PC 推进到下一条指令（增加 2 或 4）。
+. 间接无条件跳转指令按如下方式处理：
+** 在 BTM 模式下，生成 <<msg2_IndirectBranch,IndirectBranch>> 消息。
+** 在 HTM 模式下，生成 <<msg2_IndirectBranchHist,IndirectBranchHist>> 消息。若 <<field_HIST,HIST>> 字段为空，则可选择改为生成 <<msg2_IndirectBranch,IndirectBranch>> 消息。
+. 直接条件分支指令按如下方式处理：
+** 在 BTM 模式下，生成 <<msg_DirectBranch,DirectBranch>> 消息，但仅在分支发生跳转时生成。
+** 在 HTM 模式下，将分支结果（跳转时为 1，未跳转时为 0）作为单个位附加到分支历史缓冲器（<<field_HIST,HIST>> 寄存器）中。
+. 停止或禁用跟踪时，生成 <<msg_ProgTraceCorrelation,ProgTraceCorrelation>> 消息。
+** 该消息包含停止或禁用的原因（在 <<field_EVCODE,EVCODE>> 字段中指定）、<<field_I-CNT,I-CNT>> 以及可选的 <<field_HIST,HIST>> 字段。利用这些信息可计算最后的 PC。
+. 当生成的消息包含 <<field_I-CNT,I-CNT>> 计数器值或 <<field_HIST,HIST>> 寄存器值时，复位相应的计数器、寄存器或这二者。
+** 若 I-CNT 计数器已满，则生成一条 <<msg_ResourceFull,ResourceFull>> 消息，指示 I-CNT 计数器已满。随后复位 I-CNT。
+** 同样，若 HIST 寄存器达到容量上限，则生成一条 <<msg_ResourceFull,ResourceFull>> 消息，指明 HIST 寄存器已满。随后复位 HIST 寄存器。
+
+**扩展规则**
+
+在设置相应配置项时，以下规则是对上述规则的补充。
+
+. 调用和返回指令可选择按 <<_implicit_return_optimization,Implicit Return Optimization>> 一章所述处理，并可不生成跟踪信息。
+. 默认情况下，间接无条件跳转的目标始终视为不可推断的 PC 不连续点。但若指定跳转目标的寄存器已加载常量，则在某些情况下可将该目标视为可推断。
+** 可检测此类指令序列；在这种情况下不生成跟踪信息。
+** <<_sequential_jump_optimization,Sequential Jump Optimization>> 一章详细描述了此可选特性。
+
+[[_custom_instructions]]
+=== 自定义指令
+
+不改变 PC 流向的自定义指令（或未来批准的任何指令）无需任何特殊处理。跟踪解码器只需检查可能改变 PC 流向的指令；对于所有其他指令，仅推进 PC（+2 或 +4）。
+
+自定义指令若可能改变 PC（而不是仅顺序推进到下一条指令），则应采用以下方式之一进行跟踪：
+
+* 若 PC 仅推进到下一条指令，则只应递增 I-CNT。解码器将只推进 PC。
+* 若程序流因自定义指令而改变，则应将该自定义指令作为间接无条件跳转进行跟踪（即使它并非间接无条件跳转）。这样，目标地址将通过 F-ADDR 或 U-ADDR 字段报告。解码器会将 PC 更改为该消息中指定的地址。
+
+这种方法无需更改或调整跟踪解码器。为说明这一点，考虑下面这段包含自定义指令 *XYZ* 的代码：
+
+    0x100:  add ...         ; 32-bit instruction
+    0x104:  XYZ             ; 32-bit instruction (custom conditional branch to 0x200 - it does not matter if direct or indirect ...)
+    0x108:  c.add ...       ; 16-bit instruction
+    0x10A:  c.ebreak        ; 16-bit breakpoint (to stop the code)
+    ...
+    0x200:  c.add ...       ; 16-bit instruction
+    0x202:  c.ebreak        ; 16-bit breakpoint (to stop the code)
+
+可按如下方式进行跟踪（消息的具体类型无关紧要）：
+
+* 单条消息（若分支未发生跳转）
+** *I-CNT=5*     => 指令 XYZ 未改变执行流，并执行了 <0x100..0x10A) 范围内的代码
+* 两条消息（若分支发生跳转）
+** *I-CNT=4*，*F-ADDR=0x100*（表示地址 0x200）  => 执行了 <0x100..0x108) 范围内的代码，且执行 XYZ 指令后的下一条 PC 为 0x200
+** *I-CNT=1*                                         => 随后执行了 <0x200..0x202) 范围内的代码
+
+NOTE: 如果自定义指令会生成其他某种跟踪信息（例如，某种可能添加 HIST 位的新型直接条件分支），则需要扩展解码器，使其能够识别这种自定义指令的类型。
+
+NOTE: 如果自定义指令无法映射到现有 *itype* 编码之一，则可采用自定义编码。在这种情况下，需要增强编码器（以及解码器……）。
+
+[[_pseudo_code_of_simple_n_trace_encoder]]
+=== 简单 N-Trace 编码器的伪代码
+
+以下代码是参考编码器实际使用的 C 代码的一部分，经过了简化。其中定义了 2 个函数：
+
+* NTraceEncoderInit(void) - 初始化编码器状态
+* NTraceEncoderHandleRetired(uint64_t `addr`, uint32_t `flags`) - 处理单条已退休指令
+** `addr` - 已退休指令的地址
+** `info` - 指令信息（类型、大小、跳转/未跳转）
+
+[source,c]
+----
+
+// Use N-Trace TCODE messages
+#define NEXUS_TCODE_Ownership                     2
+#define NEXUS_TCODE_DirectBranch                  3
+#define NEXUS_TCODE_IndirectBranch                4
+#define NEXUS_TCODE_Error                         8
+#define NEXUS_TCODE_ProgTraceSync                 9
+#define NEXUS_TCODE_DirectBranchSync              11
+#define NEXUS_TCODE_IndirectBranchSync            12
+#define NEXUS_TCODE_ResourceFull                  27
+#define NEXUS_TCODE_IndirectBranchHist            28
+#define NEXUS_TCODE_IndirectBranchHistSync        29
+#define NEXUS_TCODE_RepeatBranch                  30
+#define NEXUS_TCODE_ProgTraceCorrelation          33
+
+// Functions/macros which encode bits in 'info' (example...)
+#define INFO_LINEAR   0x1   // Linear (plain instruction or not-taken BRANCH)
+#define INFO_4        0x2   // If not 4, it must be 2 on RISC-V
+#define INFO_INDIRECT 0x8   // Possible for most types above
+#define INFO_BRANCH   0x10  // Always direct on RISC-V (may have LINEAR too)
+
+#define InfoIsBranchTaken(info) (!((info) & INFO_LINEAR))
+#define InfoIsSize32(info)      ((info) & INFO_4)
+#define InfoIsBranch(info)      ((info) & INFO_BRANCH)
+#define InfoIsIndirect(info)    ((info) & INFO_INDIRECT)
+
+// Function which emit N-Trace messages (all are empty here)
+void EmitFix(int nbits, uint32_t value);    // Emit fixed-size field
+void EmitVar(uint64_t value);               // Emit variable size field
+void EmitEnd();                             // Terminate message
+
+// Encoder configuration options
+const bool      enco_opt_branch_history = true;     // Configuration option
+const uint32_t  enco_opt_limICNT    = 0x10000;      // Limit of ICNT (max is 6+6+4 bits)
+const uint32_t  enco_opt_limHIST    = 0x40000000;   // Limit of HIST (max is 5*6 bits)
+
+// Encoder state variables
+static uint32_t encoNextEmit = 0;   // TCODE to be emitted next time
+static uint32_t encoICNT = 0;       // ICNT accumulated
+static uint32_t encoHIST = 1;       // HIST accumulated (most significant bit is guardian bit)
+static uint64_t encoADDR = 0;       // Last emitted address
+
+void NTraceEncoderInit()
+{
+    encoADDR = 0;
+    encoICNT = 0;   // Empty ICNT and HIST
+    encoHIST = 1;
+
+    encoNextEmit = NEXUS_TCODE_ProgTraceSync;
+}
+
+void NTraceEncoderHandleRetired(uint64_t addr, uint32_t info)
+{
+    // Optionally emit what was determined previously
+    if (encoNextEmit != 0)
+    {
+        EmitFix(6, encoNextEmit);   // Emit TCODE (as determined)
+
+        // Emit message fields (accordingly ...)
+        if (encoNextEmit == NEXUS_TCODE_ProgTraceSync)
+        {
+            EmitFix(4, 1);          // Emit SYNC=1  (4-bit)
+            EmitVar(encoICNT);      // Emit ICNT    (variable)
+            EmitVar(addr >> 1);     // Emit FADDR   (variable)
+        }
+        else if (encoNextEmit == NEXUS_TCODE_IndirectBranchHist ||
+                 encoNextEmit == NEXUS_TCODE_IndirectBranch)
+        {
+            EmitFix(2, 0);                      // Emit BTYPE=0 (2-bit)
+            EmitVar(encoICNT);                  // Emit ICNT    (variable)
+            EmitVar((encoADDR ^ addr) >> 1);    // Emit UADDR   (variable)
+
+            if (encoNextEmit == NEXUS_TCODE_IndirectBranchHist)
+            {
+                EmitVar(encoHIST);              // Emit HIST    (variable)
+            }
+        }
+        else if (encoNextEmit == NEXUS_TCODE_DirectBranch)
+        {
+            EmitVar(encoICNT);                  // Emit ICNT    (variable)
+        }
+
+        EmitEnd();  // It will mark last entry with MSEO=11 and flush it
+
+        if (encoNextEmit != NEXUS_TCODE_DirectBranch)
+        {
+            encoADDR = addr;  // This is new address
+        }
+        encoNextEmit = 0;   // Only one time
+
+        encoICNT = 0;       // Start from 'empty' ICNT and HIST
+        encoHIST = 1;
+    }
+
+    // Update ICNT
+    uint32_t prevICNT = encoICNT;   // In case ICNT will overflow now, we need to emit previous value ...
+    if (InfoIsSize32(info)) encoICNT += 2; else encoICNT += 1;
+
+    // Determine type of message (only if this is branch or indirect ...)
+    if (InfoIsBranch(info))
+    {
+        if (enco_opt_branch_history)
+        {
+            // Update branch history buffer (add least significant bit)
+            if (InfoIsBranchTaken(info))
+                encoHIST = (encoHIST << 1) | 1; // Mark branch as taken
+            else
+                encoHIST = (encoHIST << 1) | 0; // Mark branch as not-taken
+        }
+        else
+        {
+            if (InfoIsBranchTaken(info))
+                encoNextEmit = NEXUS_TCODE_DirectBranch;    // Emit destination address (next retired)
+            else
+                ;   // Not-taken branch is considered as linear instruction
+        }
+    }
+    else
+    if (InfoIsIndirect(info))
+    {
+        if (enco_opt_branch_history)
+            encoNextEmit = NEXUS_TCODE_IndirectBranchHist;  // Emit destination address (next retired)
+        else
+            encoNextEmit = NEXUS_TCODE_IndirectBranch;      // Emit destination address (next retired)
+    }
+
+    // Optionally emit ICNT full
+    if (encoICNT > enco_opt_limICNT) // Instruction count overflown?
+    {
+        // Emit ResourceFull with ICNT before this instruction
+        EmitFix(6, NEXUS_TCODE_ResourceFull);
+        EmitFix(4, 0);                          // RCODE=0 (ICNT full)
+        EmitVar(prevICNT);                      // RDATA=ICNT (before overflown)
+        EmitEnd();  // It will mark last entry with MSEO=11 and flush it
+
+        // Set ICNT for this instruction
+        if (InfoIsSize32(info)) encoICNT = 2; else encoICNT = 1;
+    }
+
+    // Optionally emit HIST full
+    if (encoHIST & enco_opt_limHIST) // Is HIST buffer overflown?
+    {
+        // Emit history BEFORE this instruction (remove least significant bit)
+        EmitFix(6, NEXUS_TCODE_ResourceFull);
+        EmitFix(4, 1);                          // RCODE=1 (HIST full)
+        EmitVar(encoHIST >> 1);                 // RDATA=HIST (before overflown)
+        EmitEnd();  // It will mark last entry with MSEO=11 and flush it
+
+        // Keep single HIST for this branch (guardian | single least significant bit from encoHIST)
+        encoHIST = (0x1 << 1) | (encoHIST & 0x1);
+    }
+}
+----
+
+[[_n_trace_decoding_guidelines]]
+== N-Trace 解码指南
+
+要使用 N-Trace 编码的消息流重建程序控制流（与任何其他压缩跟踪一样），需要访问已执行指令的操作码。通常通过提供正在执行程序的 ELF 文件来实现，但也可从目标端读取这些操作码。需要以下 3 类信息：
+
+. 每条指令的大小（16 位或 32 位）。
+. 所有指令的类型（对应于跟踪入口端口上的“itype”信号，根据操作码分析得出）。
+. 对于直接无条件跳转和直接条件分支，需要其操作码中编码的偏移量（用于确定跳转/分支目标地址）。
+
+解码必须从 <<_synchronizing_messages,synchronizing message>> 开始。同步消息在 <<field_F-ADDR,F-ADDR>> 字段中提供完整的 PC。随后可利用后续消息推断相对于此 PC 的转移，直至后续同步消息中传输新的 PC。
+
+NOTE: 为支持对大型跟踪数据进行局部解码，会周期性传输带有 <<field_F-ADDR,F-ADDR>> 字段的消息。若要从较小的环形缓冲区解码跟踪数据，也需要周期性传输 <<field_F-ADDR,F-ADDR>> 字段。
+
+[[_decoding_algorithm_principles]]
+=== 解码算法原理
+
+要从 N-Trace 消息重建程序控制流，请执行以下操作：
+
+* 将 *HIST* 和 *I-CNT* 字段（若有）复制到相应的寄存器。
+* 处理 <<field_HIST,HIST>> 寄存器（直至其为空）：
+** 从当前 PC 开始分析代码，沿途处理直接（可推断）无条件跳转（所有类型）和直接条件分支；每条直接条件分支都会“消耗”*HIST* 寄存器中的 1 位。
+** 每遇到一条指令，都应根据该指令的大小从 I-CNT 中减去 1 或 2（INST_LEN/16）。
+** 最后（处理完 *HIST* 的最低有效位后），PC 将指向最后一条条件分支（无论跳转与否）之后执行的那条指令。
+* 处理 <<field_I-CNT,I-CNT>> 寄存器（当其大于 0x0 时）：
+** 从当前 PC 开始分析代码，沿途处理直接（可推断）无条件跳转（所有类型）；遇到的每条直接条件分支均应视为未发生跳转。
+** 每遇到一条指令，都应根据该指令的大小从 I-CNT 中减去 1 或 2（INST_LEN/16）。
+* 最终会到达一条间接无条件跳转指令，或者 I-CNT 变为 0，表示发生了其他某个“事件”（如异常、中断、关闭跟踪、触发等）。
+** 在 BTM 模式下，也可能最后到达一条直接条件分支指令。此时，下一条 PC 应为该发生跳转的分支的目标地址。
+* 最后一步应应用 <<field_F-ADDR,F-ADDR>> 或 <<field_U-ADDR,U-ADDR>> 字段（若有）。
+** 该字段是间接无条件跳转的目标地址，或是异常/中断处理程序的地址。
+** 该地址将作为下一条 PC，下一条跟踪消息的分析应从此处开始。
+* 通过重复处理上一条跟踪消息中的字段，来处理 <<field_B-CNT,B-CNT>> 或 <<field_RCODE,RCODE>> 字段。
+
+[NOTE]
+=====
+* 短语 **可推断无条件跳转（所有类型）** 包括间接无条件跳转，后者也可能是可推断的。
+* 诸如 <<field_SYNC,SYNC>>/<<field_B-TYPE,B-TYPE>> 之类的附加字段仅提供额外细节，并非解码器重建 PC 流向所必需。
+* 有关简单但功能完整的实现，见 https://github.com/riscv-non-isa/tg-nexus-trace/tree/main/refcode/c[N-Trace 参考代码]。
+=====
+
+[[_decoding_trace_from_multiple_harts]]
+=== 多个硬件线程的跟踪解码
+
+特定硬件线程对应的解码器应仅处理 <<field_SRC,SRC>> 值与该硬件线程对应的消息。为实现这一点，在同一跟踪流中工作的所有编码器应以相同方式配置 `trTeSrcBits` 字段，以确保源标识符位宽一致，并且应为每个编码器分配唯一的 `trTeSrcID` 字段值。这种安排可确保消息能准确归因于其来源硬件线程，从而能对每个硬件线程进行精确、独立的跟踪分析。
+
+[[_decoding_trace_of_operating_systems]]
+=== 操作系统跟踪的解码
+
+对于复杂操作系统（Linux 等），其代码由若干独立构建的程序和库组成，解码器应能识别不同位置上的不同程序映像（例如 ELF 文件）。<<msg_Ownership,Ownership>> 消息应提供足够的上下文信息。解码器还应了解被跟踪程序和进程的 *scontext/hcontext* 值分配关系。
+
+操作系统可决定将单个进程迁移到不同的处理器核/硬件线程。还可能出现以下情况：同一进程的不同线程（共享代码……）同时在多个处理器核/硬件线程上运行。
+
+[[_decoding_self_modifying_or_jit_just_in_time_compiled_code]]
+=== 解码自修改代码或 JIT（即时编译）代码
+
+跟踪编码器只是对入口端口从执行这些指令的硬件线程传入的指令流进行编码，但解码器应了解正在执行的所有指令的类型。对于自修改代码（或 JIT 代码），解码器应能获得执行时刻的二进制映像。具体实现方式不在本规范范围内。
+
+[[_ieee_5001_nexus_standard_compliance]]
+== IEEE-5001 Nexus 标准符合性
+
+IEEE-5001 Nexus 标准提供了很大的灵活性，总体而言，N-Trace 可视为完全兼容。只有一处不兼容的小改动：
+
+* 字段 <<field_ECODE,ECODE>> 为可变长度字段（以确保 TSTAMP 字段位于字节边界）。
+
+前几章介绍了若干兼容扩展，并以 **扩展：** 标记。这些扩展默认均处于禁用状态，且应分别显式使能。
+
+[[_additional_material]]
+== 补充材料
+
+**跟踪带宽考虑因素**
+
+若使能 SRC 字段，该字段可能会改变 <<_fields_in_messages,Fields in Messages>> 原本最优的布局。
+
+**验证考虑因素**
+
+表示 I-CNT 已满的 ResourceFull 消息很少出现，在正常代码中可能无法观察到。生成该消息最简单的方法是使用一个无限循环和一个极少触发的中断处理程序。可让该循环递增某个寄存器或内存位置，并使该值与 I-CNT 的累计总值相对应。
+
+**潜在的未来增强**
+
+下表提出了 N-Trace 消息的一些未来增强方向。这些内容在 N-Trace 规范制定过程中进行过讨论。
+
+[#Future Enhancements]
+.未来增强
+[cols="17%,17%,~",options="header"]
+|====
+|增强|符合性|说明
+|插桩数据跟踪|Nexus 兼容|很有可能（Nexus 定义了相应的消息）。这需要对软件进行插桩，加入通过跟踪基础设施发送数据的代码（Arm CoreSight ITM 已支持许多用例）。
+|选择性数据跟踪|Nexus 兼容|很有可能（Nexus 定义了相应的消息）。它可响应触发（来自调试模块或外部）而发送某些数据。
+|完整数据跟踪|Nexus 兼容|有可能（E-Trace 支持此功能），但所需带宽可能是个问题。
+|更小的字段宽度|Nexus 扩展|不太可能（改动太大）。某些字段可以缩短（因为并非所有情况都需要），但这样做未必合理。
+|系统总线跟踪|Nexus 兼容|有可能（Nexus 定义了相应的消息，而且除硬件线程跟踪外还存在更多跟踪需求）。
+|附加 TCODE|Nexus 扩展|有可能，但需要更多实际应用示例来证明其合理性。
+|单个 MSEO 位|Nexus 兼容|不太可能被考虑。它可将 MSEO 开销从 25% 降至 12.5%，但编码器和解码器的处理都会更加复杂。
+|更多 MDO 位|Nexus 兼容|极不可能被考虑。为保持字节对齐，可考虑 14 位、22 位或 30 位的 MDO。即使采用 14 位 MDO，也会浪费许多位。
+|====
+
+NOTE: 上述各项增强都需要先使用参考 C 编码器/解码器进行原型设计和验证。

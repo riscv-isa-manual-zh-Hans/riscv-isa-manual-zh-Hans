@@ -1,0 +1,30 @@
+[[ext:ztso]]
+=== ext:ztso[] 全存储排序扩展
+
+本节定义用于 RISC-V 全存储排序（RVTSO）内存一致性模型的 ext:ztso[] 扩展。RVTSO 以对 <<rvwmo,RVWMO>> 的增量修改来定义。
+
+[NOTE]
+====
+ext:ztso[] 扩展旨在方便移植最初为 x86 或 SPARC 体系结构编写的代码，这两种体系结构默认均采用 TSO。它还支持本身提供 RVTSO 行为并希望向软件表明这一事实的实现。
+====
+
+[[norm:rvtso_adj_rvwmo]]
+RVTSO 对 RVWMO 作出以下调整：
+
+* [#norm:Ztso_ld]##所有加载操作的行为均如同带有 acquire-RCpc 标注。##
+* [#norm:Ztso_sd]##所有存储操作的行为均如同带有 release-RCpc 标注。##
+* [#norm:Ztso_amo]##所有 AMO 的行为均如同同时带有 acquire-RCsc 和 release-RCsc 标注。##
+
+[NOTE]
+====
+这些规则使除 <<overlapping-ordering, 4-7>> 外的所有 PPO 规则都成为冗余。它们还使未同时置位 PW 和 SR 的非 I/O 屏障都成为冗余。最后，它们还意味着，任何内存操作都不会沿任一方向越过 AMO 进行重排序。
+
+与 RVWMO 一样，在 RVTSO 中，存储排序标注由 PPO 规则 <<overlapping-ordering, 5-7>> 简洁且完整地定义。在这两种内存模型中，正是 <<ax-load>> 允许硬件线程将其存储缓冲区中的值前递给程序顺序上后续的加载操作；也就是说，存储可以在对其他硬件线程可见之前在本地前递。
+====
+
+[#norm:Ztso_vect_mem]##此外，若实现了 ext:ztso[] 扩展，则 ext:v[] 扩展和 ext:zve*[] 扩展系列中的向量访存指令在指令级遵循 RVTSO。##
+ext:ztso[] 扩展不会加强指令内部元素访问的排序。
+
+尽管 ext:ztso[] 未向 ISA 添加任何新指令，但假定采用 RVTSO 而编写的代码在不支持 ext:ztso[] 的实现上将无法正确运行。编译为仅在 ext:ztso[] 下运行的二进制文件宜通过其中的标志表明这一点，使未实现 ext:ztso[] 的平台能直接拒绝运行这些二进制文件。
+
+//

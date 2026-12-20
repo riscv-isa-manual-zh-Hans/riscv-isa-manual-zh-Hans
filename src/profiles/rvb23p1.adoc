@@ -1,0 +1,51 @@
+[[_rvb23_1_profile_family]]
+== RVB23.1 配置集系列
+
+RVB23.1 配置集系列旨在扩展 RVB23 系列的 RISC-V 应用处理器配置集。
+
+这是 RVB23 配置集系列的次版本。因此，其中仅包含可选扩展。次版本号是配置集名称的一部分，其中的句点替换为小写字母“p”，例如 `rvb23p1s64`。
+
+本系列仅规定了一个监管模式配置集（`rvb23p1s64`）。
+
+[[_the_rvb23p1s64_profile]]
+=== `rvb23p1s64` 配置集
+
+`rvb23p1s64` 配置集规定了 64 位应用处理器中可供监管模式执行环境使用的 ISA 特性。`rvb23p1s64` 以 `rvb23s64` 实现为基础，并要求具备 `rvb23s64` 实现。
+
+[[_optional_extensions_2]]
+==== 可选扩展
+
+`rvb23p1s64` 的非特权选项与 `rvb23u64` 相同。
+
+以下各节列出了 `rvb23p1s64` 中的特权选项，这些选项是 `rvb23s64` 配置集之外的附加选项。
+
+[[_localized_options_6]]
+===== 局部化选项
+
+`rvb23p1s64` 中没有特权局部化选项。
+
+[[_development_options_6]]
+===== 开发选项
+
+`rvb23p1s64` 中新增的特权开发选项如下：
+
+- extlink:svrsw60t59b[] 保留给软件使用的 PTE 位。
+
+NOTE: *Svrsw60t59b* 用于避免 Linux 内核页表存在可选用法
+
+- extlink:ssdbltrp[] 双重陷阱，包含该扩展是为了使陷阱处理更稳健
+
+[[_expansion_options_6]]
+===== 扩展选项
+
+`rvb23p1s64` 中新增的特权扩展选项如下：
+
+- extlink:ssccfg[] 监管计数器委托。
+
+- extlink:ssctr[] 控制转移记录（CTR）。
+
+NOTE: ext:ssctr[] 还意味着包含 extlink:sscsrind[]（间接 CSR 访问）
+
+- extlink:ssqosid[] QoS 标识符。
+
+//

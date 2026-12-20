@@ -1,0 +1,131 @@
+[[ext:d]]
+=== 用于双精度浮点的 ext:d[] 扩展
+
+(((双精度, 浮点)))
+(((浮点, 双精度)))
+本章介绍用于__双精度__浮点的 ext:d[] 标准扩展，该扩展新增了符合 IEEE 754-2008 算术标准中 binary64 格式及运算规定的运算指令。ext:d[] 扩展依赖于 ext:f[] 扩展。
+
+[[norm:D_canonical_nan]]
+(((NaN, 规范, 双精度)))
+对于双精度浮点，规范 NaN 对应的位模式为 `0x7ff8000000000000`。
+
+[[_extd_register_state]]
+==== ext:d[] 寄存器状态
+
+[#norm:D_flen_64]##ext:d[] 扩展将 32 个浮点寄存器 `f0`{endash}``f31`` 加宽至 64 位，即 FLEN=64##。`f` 寄存器现在可保存 32 位或 64 位浮点值，如下文 <<nanboxing>> 所述。
+
+[[nanboxing]]
+==== 较窄值的 NaN 装箱
+[[norm:fp_nan_boxing]]
+当支持多种浮点精度时，较窄的 __n__ 位类型（__n__<FLEN）的有效值以 FLEN 位 NaN 值的形式表示，并位于其低 __n__ 位，此过程称为 NaN 装箱。有效 NaN 装箱值的高位应全为 1。因此，将有效的 NaN 装箱 __n__ 位值视为任意更宽的 __m__ 位值（__n__ < __m__ {le} FLEN）时，它表现为负静默 NaN（qNaN）。任何将较窄结果写入 `f` 寄存器的操作，都应将高 FLEN-__n__ 位写为全 1，以形成合法的 NaN 装箱值。
+[NOTE]
+====
+软件可能不知道浮点寄存器中当前所存数据的类型，但必须能够保存和恢复寄存器值，因此必须定义使用较宽操作传送较窄值时的结果。被调用者保存寄存器是一种常见情形；对于可变参数函数、用户级线程库、虚拟机迁移和调试等特性，采用标准约定同样大有裨益。
+====
+
+浮点 __n__ 位传送操作用于将以 IEEE 754-2008 格式保存的外部值传入或传出 `f` 寄存器，包括浮点加载与存储（FL__n__/FS__n__）以及浮点传送指令（FMV._n_.X/FMV.X._n_）。[#norm:fp_transfer_instrs_narrow_transfer_in]##较窄的 __n__ 位传送（__n__<FLEN）在传入 `f` 寄存器时，会生成有效的 NaN 装箱值##。[#norm:fp_transfer_instrs_narrow_transfer_out]##较窄的 __n__ 位传送在传出浮点寄存器时，将传送寄存器的低 __n__ 位，并忽略高 FLEN-__n__ 位##。
+
+[[norm:fp_nontransfer_instrs_improper_nan_boxed_input]]
+除上一段所述的传送操作外，其他所有处理较窄 __n__ 位操作数（__n__<FLEN）的浮点操作，都会检查输入操作数是否正确进行了 NaN 装箱，即高 FLEN-__n__ 位是否全为 1。若装箱正确，则将输入的低 __n__ 位作为输入值；否则，将输入值视为 __n__ 位规范 NaN。
+
+[NOTE]
+====
+本扩展的早期版本没有定义将较窄或较宽操作数的结果送入某项操作时的行为，只要求较宽的保存和恢复操作保留较窄操作数的值。新定义消除了这种实现相关行为，同时仍兼容非重编码和重编码的浮点单元实现。新定义还能在值使用不当时传播 NaN，从而帮助发现软件错误。
+
+非重编码实现在每次浮点操作的输入端将操作数从 IEEE 754-2008 格式解包，并在输出端将其打包为该格式。非重编码实现的 NaN 装箱开销主要在于检查较窄操作数的高位是否表示合法的 NaN 装箱值，以及将结果的高位写为全 1。
+
+重编码实现使用更便捷的内部格式表示浮点值，并增加 1 个阶码位，使所有值都能以规格化形式保存。重编码实现的开销主要在于需要额外标记来跟踪内部类型和符号位，但通过在阶码字段中对 NaN 进行内部重编码，无需添加新的状态位即可实现这些标记。用于按重编码格式传入和传出值的流水线只需少量修改，且数据通路和延迟开销很小。无论如何，重编码过程都必须处理宽操作数中输入非规格化值的移位；提取 NaN 装箱值的过程也与规格化相似，只是跳过前导 1 而非前导 0，因而可共享数据通路的多路复用逻辑。
+====
+
+[[fld_fsd]]
+==== 双精度加载与存储指令
+
+(((浮点, 加载和存储)))
+[#norm:fld_op]##insn:fld[] 指令将双精度浮点值从内存加载到浮点寄存器 __rd__##。[#norm:fsd_op]##insn:fsd[] 将浮点寄存器中的双精度值存储到内存##。
+[NOTE]
+====
+该双精度值可为经过 NaN 装箱的单精度值。
+====
+
+include::images/wavedrom/double-ls.edn[]
+[[double-ls]]
+//.Double-precision load and store
+
+[[norm:fld_fsd_atomic_align]]
+仅当有效地址自然对齐且 XLEN{ge}64 时，才能保证 insn:fld[] 和 insn:fsd[] 以原子方式执行。
+
+[[norm:fld_fsd_bits_maintained]]
+insn:fld[] 和 insn:fsd[] 不会修改所传送的位；尤其是，会保留非规范 NaN 的有效载荷。
+
+[[_double_precision_floating_point_computational_instructions]]
+==== 双精度浮点运算指令
+
+ext:d[] 扩展中指令的 __fmt__ 字段按 <<norm:fp_fmt_enc>> 中的定义设为 __D__（01）。
+
+[[norm:D_computational_instrs]]
+双精度浮点运算指令的定义与其单精度对应指令类似，但使用双精度操作数并产生双精度结果。
+
+include::images/wavedrom/double-fl-compute.edn[]
+[[fl-compute]]
+//.Double-precision float computational
+
+[[fl-compute]]
+==== 双精度浮点转换与传送指令
+
+(((浮点, 转换和传送)))
+浮点转整数和整数转浮点的转换指令编码在 OP-FP 主操作码空间中。[#norm:fcvt-w-d_fcvt-l-d_op]##insn:fcvt.w.d[] 或 insn:fcvt.l.d[] 分别将浮点寄存器 __rs1__ 中的双精度浮点数转换为有符号 32 位或 64 位整数，并写入整数寄存器 __rd__##。[#norm:fcvt-d-w_fcvt-d-l_op]##insn:fcvt.d.w[] 或 insn:fcvt.d.l[] 分别将整数寄存器 __rs1__ 中的 32 位或 64 位有符号整数转换为双精度浮点数，并写入浮点寄存器 __rd__##。[#norm:fcvt-wu-d_fcvt-lu-d_fcvt-d-wu_fcvt-d-lu_op]##insn:fcvt.wu.d[]、insn:fcvt.lu.d[]、insn:fcvt.d.wu[] 和 insn:fcvt.d.lu[] 变体用于转换为无符号整数值或从无符号整数值进行转换##。[#norm:fcvt-w-d_fcvt-wu-d_sign_ext]##对于 RV64，insn:fcvt.w.d[] 和 insn:fcvt.wu.d[] 对 32 位结果进行符号扩展##。[#norm:fcvt_long_double_rv64_only]##insn:fcvt.l.d[]、fcvt.lu.d[]、fcvt.d.l[] 和 fcvt.d.lu[] 是 RV64 专用指令##。[#norm:fcvt_int_double_valid_input]##insn:fcvt.w.d[]、insn:fcvt.wu.d[]、insn:fcvt.l.d[] 和 insn:fcvt.lu.d[] 的有效输入范围及这些指令对无效输入的行为，分别与 insn:fcvt.w.s[]、insn:fcvt.wu.s[]、insn:fcvt.l.s[] 和 insn:fcvt.lu.s[] 相同##。
+所有浮点转整数和整数转浮点的转换指令均根据 __rm__ 字段进行舍入。注意，insn:fcvt.d.w[] 和 insn:fcvt.d.wu[] 始终产生精确结果，不受舍入模式影响。
+
+include::images/wavedrom/double-fl-convert-mv.edn[]
+[[fl-convert-mv]]
+//.Double-precision float convert and move
+
+(((双精度, 转换为单精度)))
+(((单精度, 转换为双精度)))
+[#norm:fcvt-s-d_fcvt-d-s_op]##双精度转单精度和单精度转双精度的转换指令 insn:fcvt.s.d[] 和 insn:fcvt.d.s[] 编码在 OP-FP 主操作码空间中，源寄存器和目标寄存器均为浮点寄存器。__rs2__ 字段编码源的数据类型，__fmt__ 字段编码目标的数据类型##。[#norm:fcvt_float_rounding]##insn:fcvt.s.d[] 根据 __rm__ 字段进行舍入；insn:fcvt.d.s[] 永远不会发生舍入##。
+include::images/wavedrom/fcvt-sd-ds.edn[]
+[[fcvt-sd-ds]]
+//.Double-precision FCVT.S.D and FCVT.D.S
+
+[[norm:fsgnj-d_fsgnjn-d_fsgnjx-d_op]]
+浮点到浮点的符号注入指令 insn:fsgnj.d[]、insn:fsgnjn.d[] 和 insn:fsgnjx.d[] 的定义与单精度符号注入指令类似。
+//FSGNJ.D, FSGNJN.D, and FSGNJX.D
+
+include::images/wavedrom/fsjgnjnx-d.edn[]
+//.Double-precision sign-injection
+
+仅当 XLEN{ge}64 时，才提供在浮点寄存器和整数寄存器之间传送位模式的指令。[#norm:fmv-x-d_op]##insn:fmv.x.d[] 将浮点寄存器 __rs1__ 中的双精度值传送到整数寄存器 __rd__，并以 IEEE 754-2008 编码表示##。[#norm:fmv-d-x_op]##insn:fmv.d.x[] 将整数寄存器 __rs1__ 中以 IEEE 754-2008 编码的双精度值传送到浮点寄存器 __rd__##。
+
+[[norm:fmv_bits_preserved]]
+insn:fmv.x.d[] 和 insn:fmv.d.x[] 不会修改所传送的位；尤其是，会保留非规范 NaN 的有效载荷。
+
+include::images/wavedrom/d-xwwx.edn[]
+[[fmvxddx]]
+//.Double-precision float move to _rd_
+
+[NOTE]
+====
+RISC-V ISA 的早期版本提供了额外指令，使 RV32 系统能在 64 位浮点寄存器的高、低两部分与整数寄存器之间传送数据。然而，它们将是唯一进行寄存器部分写入的指令，并会增加采用浮点重编码或寄存器重命名的实现复杂度，因为需要在流水线中执行读-改-写序列。若沿用这种模式，扩展到让 RV32 和 RV64 处理四倍精度时也需要额外指令。该 ISA 在定义时让转换和比较指令将结果写入相应的寄存器堆，以减少整数与浮点寄存器之间的显式传送次数，因此，我们预计这些指令在 RISC-V 中的收益不如在其他 ISA 中大。
+
+我们注意到，对于实现 64 位浮点单元（包括融合乘加支持以及 64 位浮点加载和存储）的系统，从 32 位整数数据通路升级到 64 位整数数据通路的边际硬件成本较低；还可使用支持 32 位宽地址空间和指针的软件 ABI，避免静态数据规模和动态内存流量增长。
+====
+
+[[_double_precision_floating_point_compare_instructions]]
+==== 双精度浮点比较指令
+
+[[norm:D_compare_instrs]]
+(((浮点, 比较)))
+双精度浮点比较指令的定义与其单精度对应指令类似，但使用双精度操作数。
+include::images/wavedrom/double-fl-compare.edn[]
+[[fl-compare]]
+//.Double-precision float compare
+
+[[fl-compare]]
+==== 双精度浮点分类指令
+
+[[norm:fclass-d_op]]
+(((浮点, 分类)))
+双精度浮点分类指令 insn:fclass.d[] 的定义与其单精度对应指令类似，但使用双精度操作数。
+include::images/wavedrom/double-fl-class.edn[]
+[[fl-class]]
+//.Double-precision float classify

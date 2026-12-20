@@ -1,0 +1,8 @@
+[[sstvecd]]
+=== Sstvecd 直接陷阱向量化扩展，版本 1.0
+
+[[norm:Sstvecd_stvec_mode_direct]]
+若实现 Sstvecd 扩展，则 `stvec.MODE` 应能保存值 0（Direct）。
+
+[[norm:Sstvecd_stvec_base_aligned_address]]
+此外，当 `stvec.MODE=Direct` 时，`stvec.BASE` 应能保存任何有效的 4 字节对齐地址。

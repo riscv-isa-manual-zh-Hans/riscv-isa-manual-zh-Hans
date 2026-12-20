@@ -1,0 +1,5 @@
+[[ext:ziccrse]]
+=== ext:ziccrse[] 主存可预留性扩展
+
+[[norm:Ziccrse_rsrv_eventual]]
+若实现 ext:ziccrse[] 扩展，则同时具有一致性和可缓存性 PMA 的主存区域应支持 RsrvEventual PMA。

@@ -1,0 +1,18 @@
+[[connectors-preface]]
+== 前言
+
+本章介绍 RISC-V 调试与跟踪连接器，其中包含以下已获批准的 RISC-V 跟踪连接器模块版本：
+
+[%autowidth,float="center",align="center",cols="^,<",options="header",]
+|===
+|模块 |版本
+|跟踪连接器 |1.0
+|===
+
+RISC-V 跟踪连接器规范的主要贡献者如下，按字母顺序排列： +
+
+Bruce Ableidinger（SiFive）=> 与 MIPI 联盟合作、审阅 +
+Robert Chyla（IAR、SiFive）=> 大部分主题、编辑、发布 +
+Markus Goehrle（Lauterbach）=> 双电压、审阅
+
+//

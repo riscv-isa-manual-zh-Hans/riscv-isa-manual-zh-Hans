@@ -1,0 +1,361 @@
+[[_parameters_and_discovery]]
+== 参数与发现
+
+本节定义了若干参数，用于描述编码器的各方面特性，例如总线宽度、是否具备可选特性以及资源大小，详见 <<tab:iparameters>> 和 <<tab:dparameters>>。
+
+根据实现的不同，某些参数可能本身固定，而另一些参数可通过某种方式传入设计。
+
+[[tab:iparameters]]
+.编码器参数 - 指令跟踪
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *参数名* | *范围* | *描述*
+|_arch_p_ |  | 编码器符合的架构规范版本（0 表示初始版本）。
+|_blocks_p_ |  | *iretire*、*itype* 等的复制次数
+|_bpred_size_p_ |  | 分支预测器的表项数为 2^*bpred_size_p*^。最小表项数为 2，因此值为 0 表示未实现分支预测器。
+|_cache_size_p_ |  | 跳转目标缓存的表项数为 2^*cache_size_p*^。最小表项数为 2，因此值为 0 表示未实现跳转目标缓存。
+|_call_counter_size_p_ |  | 嵌套调用计数器的位数为 2^*call_counter_size_p*^。最小表项数为 2，因此值为 0 表示未实现隐式返回调用计数器。
+|_ctype_width_p_ |  | *ctype* 总线的宽度
+|_context_width_p_ |  | *context* 总线的宽度
+|_time_width_p_ |  | *time* 总线的宽度
+|_ecause_width_p_ |  | *exception cause* 总线的宽度
+|_ecause_choice_p_ |  | 采用多选匹配时要匹配的异常原因位数
+|_f0s_width_p_ |  | 格式 0 _te_inst_ 数据包中 *subformat* 字段的宽度（见 <<sec:f0s>>）。
+|_filter_context_p_ | 0 或 1 | 为 1 时支持按上下文过滤
+|_filter_time_p_ | 0 或 1 | 为 1 时支持按时间过滤
+|_filter_excint_p_ |  | 非零时支持按异常原因或中断过滤。支持的嵌套异常数量为 2^filter_excint_p^
+|_filter_privilege_p_ | 0 或 1 | 为 1 时支持按特权级过滤
+|_filter_tval_p_ | 0 或 1 | 为 1 时支持按陷阱值过滤（前提为 _filter_excint_p_ 非零）
+|_iaddress_lsb_p_ |  | 指令 *address* 总线中参与跟踪的最低有效位。若支持压缩指令，则为 1；否则为 2
+|_iaddress_width_p_ |  | 指令 *address* 总线的宽度。与 _DXLEN_ 相同
+|_iretire_width_p_ |  | *iretire* 总线的宽度
+|_ilastsize_width_p_ |  | *ilastsize* 总线的宽度
+|_itype_width_p_ |  | *itype* 总线的宽度
+|_nocontext_p_ | 0 或 1 | 为 1 时从 _te_inst_ 数据包中排除上下文
+|_notime_p_ | 0 或 1 | 为 1 时从 _te_inst_ 数据包中排除时间
+|_privilege_width_p_ |  | *privilege* 总线的宽度
+|_retires_p_ |  | 每个块中可退休的最大指令数
+|_return_stack_size_p_ |  | 返回地址栈的表项数为 2^*return_stack_size_p*^。最小表项数为 2，因此值为 0 表示未实现隐式返回栈。
+|_sijump_p_ | 0 或 1 | *sijump* 用于标识顺序可推断的跳转
+|_impdef_width_p_ |  | *implementation-defined input* 总线的宽度
+|===
+
+[[tab:dparameters]]
+.编码器参数 - 数据跟踪
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *参数名* | *范围* | *描述*
+|_daddress_width_p_ |  | *daddress* 总线的宽度
+|_dblock_width_p_ |  | *dblock* 总线的宽度
+|_data_width_p_ |  | *data* 总线的宽度
+|_dsize_width_p_ |  | *dsize* 总线的宽度
+|_dtype_width_p_ |  | *dtype* 总线的宽度
+|_iaddr_lsbs_width_p_ |  | *iaddr_lsbs* 总线的宽度
+|_lrid_width_p_ |  | *lrid* 总线的宽度
+|_lresp_width_p_ |  | *lresp* 总线的宽度
+|_ldata_width_p_ |  | *ldata* 总线的宽度
+|_sdata_width_p_ |  | *sdata* 总线的宽度
+|===
+
+[[sec:disco]]
+=== 编码器参数的发现
+
+为正确运行，解码器应能在运行时以可发现属性的形式确定编码器的某些参数。解码器应能发现这些参数，或者这些参数应固定为默认值（换言之，若编码器未使某个参数可发现，则该编码器应仅实现该参数的默认值，解码器也将使用此默认值）。<<tab:requiredAttributes>> 列出了指令跟踪所需的可发现属性。
+
+要访问可发现属性，某个外部实体（例如调试器或监管硬件线程）应向编码器发起请求。编码器将以一种或多种不同格式提供发现信息。首选格式是通过跟踪基础设施发送的数据包。另一种格式是允许外部实体从编码器维护的某个寄存器或内存映射空间读取这些值。<<sec:ipxact>> 给出了如何实现的示例。
+
+[[tab:requiredAttributes]]
+.必需的指令跟踪属性
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *名称* | *默认值* | *参数映射*
+|_arch_ | 0 | _arch_p_
+|_bpred_size_ | 0 | _bpred_size_p_
+|_cache_size_ | 0 | _cache_size_p_
+|_call_counter_size_ | 0 | _call_counter_size_p_
+|_context_width_ | 0 | _context_width_p_ - 1
+|_time_width_ | 0 | _time_width_p_ - 1
+|_ecause_width_ | 3 | _ecause_width_p_ - 1
+|_f0s_width_ | 0 | _f0s_width_p_
+|_iaddress_lsb_ | 0 | _iaddress_lsb_p_ - 1
+|_iaddress_width_ | 31 | _iaddress_width_p_ - 1
+|_nocontext_ | 1 | _nocontext_
+|_notime_ | 1 | _notime_
+|_privilege_width_ | 1 | _privilege_width_p_ - 1
+|_return_stack_size_ | 0 | _return_stack_size_p_
+|_sijump_ | 0 | _sijump_p_
+|===
+
+为便于使用，还宜将编码器的所有参数都映射为可发现属性，即使解码器并不直接需要这些参数，与过滤能力相关的属性尤其如此。<<tab:optionalAttributes>> 列出了与 <<ch:filtering>> 中讨论的过滤建议相关的属性，<<tab:otherAttributes>> 列出了与本章其他地方提到的其他指令跟踪参数相关的属性，<<tab:dataAttributes>> 列出了与数据跟踪相关的属性。
+
+[[tab:optionalAttributes]]
+.可选过滤属性
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *名称* | *默认值* | *参数映射*
+|_comparators_ | 0 | _comparators_p_ - 1
+|_filters_ | 0 | _filters_p_ - 1
+|_ecause_choice_ | 5 | _ecause_choice_p_
+|_filter_context_ | 1 | _filter_context_p_
+|_filter_time_ | 1 | _filter_time_p_
+|_filter_excint_ | 1 | _filter_excint_p_
+|_filter_privilege_ | 1 | _filter_privilegep_
+|_filter_tval_ | 1 | _filter_tval_p_
+|===
+
+[[tab:otherAttributes]]
+.其他建议属性
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *名称* | *默认值* | *描述*
+|_ctype_width_ | 0 | _ctype_width_p_ - 1
+|_ilastsize_width_ | 0 | _ilastsize_width_p_ - 1
+|_itype_width_ | 3 | _itype_width_p_ - 1
+|_iretire_width_ | 1 | _iretire_width_p_ - 1
+|_retires_ | 0 | _retires_p_ - 1
+|_impdef_width_ | 0 | _impdef_width_p_ - 1
+|===
+
+[[tab:dataAttributes]]
+.数据跟踪属性
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *名称* | *默认值* | *描述*
+|_daddress_width_ | 31 | _daddress_width_p_ - 1
+|_dblock_width_ | 0 | _dblock_width_p_ - 1
+|_data_width_ | 31 | _data_width_p_ - 1
+|_dsize_width_ | 2 | _dsize_width_p_ - 1
+|_dtype_width_ | 0 | _dtype_width_p_ - 1
+|_iaddr_lsbs_width_ | 0 | _iaddr_lsbs_width_p_ - 1
+|_lrid_width_ | 0 | _lrid_width_p_ - 1
+|_lresp_width_ | 0 | _lresp_width_p_ - 1
+|_ldata_width_ | 31 | _ldata_width_p_ - 1
+|_sdata_width_ | 31 | _sdata_width_p_ - 1
+|===
+
+[[sec:ipxact]]
+=== ipxact 描述示例
+
+本节给出一个以 ipxact 形式表示发现信息的示例。
+
+[source,xml]
+----
+<?xmlversion="1.0" encoding="UTF-8"?>
+<ipxact:component
+xmlns:ipxact="http://www.accellera.org/XMLSchema/IPXACT/1685-2014"
+xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+xsi:schemaLocation="http://www.accellera.org/XMLSchema/IPXACT/1685-2014
+http://www.accellera.org/XMLSchema/IPXACT/1685-2014/index.xsd">
+<ipxact:vendor>Siemens</ipxact:vendor>
+<ipxact:library>TraceEncoder</ipxact:library>
+<ipxact:name>TraceEncoder</ipxact:name>
+<ipxact:version>0.8</ipxact:version>
+<ipxact:memoryMaps>
+<ipxact:memoryMap>
+<ipxact:name>TraceEncoderRegisterMap</ipxact:name>
+<ipxact:addressBlock>
+<ipxact:name>>TraceEncoderRegisterAddressBlock</ipxact:name>
+<ipxact:baseAddress>0</ipxact:baseAddress>
+<ipxact:range>128</ipxact:range>
+<ipxact:width>64</ipxact:width>
+
+<ipxact:register>
+<ipxact:name>discovery_info_0</ipxact:name>
+<ipxact:addressOffset>'h0</ipxact:addressOffset>
+<ipxact:size>64</ipxact:size>
+<ipxact:access>read-only</ipxact:access>
+<ipxact:field>
+<ipxact:name>version</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>0</ipxact:bitOffset>
+<ipxact:bitWidth>4</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>minor_revision</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>4</ipxact:bitOffset>
+<ipxact:bitWidth>4</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>arch</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>8</ipxact:bitOffset>
+<ipxact:bitWidth>4</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>bpred_size</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>12</ipxact:bitOffset>
+<ipxact:bitWidth>4</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>cache_size</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>16</ipxact:bitOffset>
+<ipxact:bitWidth>4</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>call_counter_size</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>20</ipxact:bitOffset>
+<ipxact:bitWidth>3</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>comparators</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>23</ipxact:bitOffset>
+<ipxact:bitWidth>3</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>context_type_width</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>26</ipxact:bitOffset>
+<ipxact:bitWidth>5</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>context_width</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>31</ipxact:bitOffset>
+<ipxact:bitWidth>5</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>ecause_choice</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>36</ipxact:bitOffset>
+<ipxact:bitWidth>3</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>ecause_width</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>39</ipxact:bitOffset>
+<ipxact:bitWidth>4</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>filters</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>43</ipxact:bitOffset>
+<ipxact:bitWidth>4</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>filter_context</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>47</ipxact:bitOffset>
+<ipxact:bitWidth>1</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>filter_excint</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>48</ipxact:bitOffset>
+<ipxact:bitWidth>4</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>filter_privilege</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>52</ipxact:bitOffset>
+<ipxact:bitWidth>1</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>filter_tval</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>53</ipxact:bitOffset>
+<ipxact:bitWidth>1</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>filter_impdef</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>54</ipxact:bitOffset>
+<ipxact:bitWidth>1</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>f0s_width</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>55</ipxact:bitOffset>
+<ipxact:bitWidth>2</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>iaddress_lsb</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>57</ipxact:bitOffset>
+<ipxact:bitWidth>2</ipxact:bitWidth>
+</ipxact:field>
+</ipxact:register>
+
+<ipxact:register>
+<ipxact:name>discovery_info_1</ipxact:name>
+<ipxact:addressOffset>'h4</ipxact:addressOffset>
+<ipxact:size>64</ipxact:size>
+<ipxact:access>read-only</ipxact:access>
+<ipxact:field>
+<ipxact:name>iaddress_width</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>0</ipxact:bitOffset>
+<ipxact:bitWidth>7</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>ilastsize_width</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>7</ipxact:bitOffset>
+<ipxact:bitWidth>7</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>itype_width</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>14</ipxact:bitOffset>
+<ipxact:bitWidth>7</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>iretire_width</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>21</ipxact:bitOffset>
+<ipxact:bitWidth>7</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>nocontext</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>28</ipxact:bitOffset>
+<ipxact:bitWidth>1</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>privilege_width</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>29</ipxact:bitOffset>
+<ipxact:bitWidth>2</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>retires</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>31</ipxact:bitOffset>
+<ipxact:bitWidth>3</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>return_stack_size</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>34</ipxact:bitOffset>
+<ipxact:bitWidth>4</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>sijump</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>38</ipxact:bitOffset>
+<ipxact:bitWidth>1</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>taken_branches</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>39</ipxact:bitOffset>
+<ipxact:bitWidth>4</ipxact:bitWidth>
+</ipxact:field>
+<ipxact:field>
+<ipxact:name>impdef_width</ipxact:name>
+<ipxact:description>text</ipxact:description>
+<ipxact:bitOffset>43</ipxact:bitOffset>
+<ipxact:bitWidth>5</ipxact:bitWidth>
+</ipxact:field>
+</ipxact:register>
+
+</ipxact:addressBlock>
+<ipxact:addressUnitBits>8</ipxact:addressUnitBits>
+</ipxact:memoryMap>
+</ipxact:memoryMaps>
+</ipxact:component>
+----

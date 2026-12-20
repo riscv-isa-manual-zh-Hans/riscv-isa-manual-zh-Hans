@@ -1,0 +1,13 @@
+[[crypto]]
+== 密码学扩展
+
+NOTE: 本章目前正在重构。
+其内容具有规范性，但编排可能显得不连贯。
+
+本章介绍 RISC-V 的标量密码学扩展和向量密码学扩展。
+
+include::zk.adoc[]
+include::zkt.adoc[]
+include::zvk.adoc[]
+
+//

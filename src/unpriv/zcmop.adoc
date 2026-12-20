@@ -1,0 +1,33 @@
+[[ext:zcmop]]
+=== 用于压缩可能操作的 ext:zcmop[] 扩展
+
+[#norm:Zcmop_op]##本节定义 ext:zcmop[] 扩展，该扩展定义了 8 条名为 insn:c.mop.n[] 的 16 位 MOP 指令，其中 N 为 1 至 15（含 1 和 15）的奇数。##[#norm:Zcmop_enc]##insn:c.mop.n[] 使用与 insn:c.lui[xN,0] 对应的保留编码空间进行编码，如 <<norm:c-mop_enc>> 所示。##[#norm:Zcmop_instr_write]##与 extlink:zimop[] 扩展定义的 MOP 不同，insn:c.mop.n[] 指令定义为__不__写入任何寄存器。##其编码允许未来的扩展将这些指令定义为读取寄存器 `xN`。
+
+ext:zcmop[] 扩展依赖于 ext:zca[] 扩展。
+
+include::images/wavedrom/c-mop.edn[]
+[[c-mop]]
+
+NOTE: 合适的 16 位编码空间很少。选择此空间是因为，对于 `rd`/`rs1` 字段，它已有特殊行为--该字段包含 `x2` 时，该空间会编码为 insn:c.addi16sp[]{emdash}因此对大多数用途而言，其利用价值较低。
+
+[[norm:c-mop_enc]]
+.C.MOP.N instruction encoding.
+
+|===
+|助记符 | 编码           | 可重定义为读取寄存器
+
+|C.MOP.1  | `0110000010000001` | `x1`
+|C.MOP.3  | `0110000110000001` | `x3`
+|C.MOP.5  | `0110001010000001` | `x5`
+|C.MOP.7  | `0110001110000001` | `x7`
+|C.MOP.9  | `0110010010000001` | `x9`
+|C.MOP.11 | `0110010110000001` | `x11`
+|C.MOP.13 | `0110011010000001` | `x13`
+|C.MOP.15 | `0110011110000001` | `x15`
+|===
+
+NOTE: insn:c.mop.n[] 建议采用的汇编语法就是无操作数形式的 insn:c.mop.n[]。可能访问的寄存器隐式为 `xN`。
+
+NOTE: 预期每条 ext:zcmop[] 指令都等效于某条 ext:zimop[] 指令，但具体展开方式（若有）由重新定义该 MOP 的扩展决定。注意，不写入值的 ext:zcmop[] 指令可展开为对 `x0` 的写入。
+
+//

@@ -1,0 +1,10 @@
+[[ext:zmmul]]
+=== 用于整数乘法的 ext:zmmul[] 扩展
+
+(((MUL, Zmmul)))
+[[norm:Zmmul_insns]]
+ext:zmmul[] 扩展实现 ext:m[] 扩展的乘法子集。它添加以下在 extlink:m[] 中定义的指令：insn:mul[]、insn:mulh[]、insn:mulhu[]、insn:mulhsu[]，以及（仅用于 RV64）insn:mulw[]。[#norm:Zmmul_enc_same]##其编码和语义与 ext:m[] 中对应指令完全相同。##[#norm:M_implies_Zmmul]##ext:m[] 蕴含 ext:zmmul[]。##
+[NOTE]
+====
+ext:zmmul[] 扩展支持需要乘法运算而不需要除法运算的低成本实现。对于许多微控制器应用，除法运算过于少见，不值得为其配备除法器硬件。相比之下，乘法运算更为频繁，因而更值得配备乘法器硬件。简单的 FPGA 软核尤其受益于省去除法而保留乘法，因为许多 FPGA 提供硬连线乘法器，但要求用软逻辑实现除法器。
+====

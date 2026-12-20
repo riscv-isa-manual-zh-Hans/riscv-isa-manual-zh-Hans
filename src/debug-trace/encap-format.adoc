@@ -1,0 +1,134 @@
+[[encap-format]]
+== 数据包封装
+
+定义了两种封装类型：_normal_（普通）和 _null_（空）。所传输的封装数据包流由 _normal_ 和 _null_ 数据包混合组成。每个数据包都是原子单位，应完整传输，然后才能发送另一个数据包。
+
+[[_normal_encapsulation_structure]]
+=== 普通封装结构
+
+普通封装结构由 4 个字段组组成，如 <<_table_Groups>> 所示。在本表及后续各表中，字段组和字段均按传输顺序列出：表中最上方的字段组或字段最先传输，多位字段则先传输最低有效位。
+
+.封装字段组
+[[_table_Groups]]
+[cols="<2, <1, <9", stripes=even, options="header"]
+|===
+|{set:cellbgcolor:lightblue}字段组名称 | 位数 | 说明
+|{set:cellbgcolor:!} *header* |8| 封装头。见 <<_section_Header>>。
+| *srcID* | 0 - 16 | 源 ID。见 <<_section_srcID>>。
+| *timestamp* | T*8 | 时间戳。见 <<_section_Timestamp>>。
+| *payload* | 1-248 | 数据包有效载荷。见 <<_section_Payload>>。
+|===
+
+各字段组在以下各节中定义：
+
+[[_section_Header]]
+==== 封装头
+
+封装头为单字节，由 <<_table_Header>> 中定义的字段组成。
+
+.封装头字段
+[[_table_Header]]
+[cols="<2, <1, <9", stripes=even, options="header"]
+|===
+|{set:cellbgcolor:lightblue}字段名称 | 位数 | 说明
+|{set:cellbgcolor:!} *length* |5| 封装后的有效载荷长度。值为 _L_ 时表示有效载荷长度为 _L_ 字节。应大于 0，见 <<_section_null_encapsulation>>。
+| *flow* | 2 | 流指示符。在存在多个接收端，且这些接收端能够根据流值接收或丢弃数据包的系统中，该字段可用于将数据包定向到特定接收端。
+| *extend* | 1 | 为 1 时表示存在时间戳。若时间戳宽度为 0，则该字段应为 0。
+|===
+
+<<<
+[[_section_srcID]]
+==== srcID
+
+*srcID* 字段标识数据包的来源。其长度可介于 0 位和 16 位之间。对于给定系统，该长度应固定且可发现。
+
+如果系统中只有一个源，或者传输方案包含用于源 ID 的边带总线（例如 ATB），则可省略 *srcID*（即长度为 0 位）。
+
+存在该字段时，8 位 *srcID* 足以满足大多数使用场景，并且最便于确定数据包长度，可使所有字段组均与字节边界对齐。不过，对于小型系统，可缩短该字段以提高效率；对于更大的系统，也可根据需要增加其长度。<<_section_packet_length>> 对此作了更详细的说明。
+
+[[_section_Timestamp]]
+==== 时间戳
+
+*timestamp* 字段用于在每个数据包中携带时间信息。若 *header.extend* 为 1，封装中包含该字段。包含时间戳时，其长度应为 T 字节。该长度应可发现，且对于给定系统应固定。
+
+如果用户不关心时间，或者封装后的有效载荷中已包含时间信息，则可省略时间戳。
+
+[[_section_Payload]]
+==== 有效载荷
+
+封装有效载荷的长度最大为 248 位（31 字节），由表 <<_table_payload>> 所示的字段组成。
+
+.有效载荷字段
+[[_table_payload]]
+[cols="<2, <1, <9", stripes=even, options="header"]
+|===
+|{set:cellbgcolor:lightblue}字段名称 | 位数 | 说明
+|{set:cellbgcolor:!} *type* |&#8805; 0| 数据包类型。对于只有一种数据包类型的源，可省略该字段（即将宽度设为 0）。对于给定 *srcID*，该字段的长度应固定；若大于 0，则应可发现。 +
+| *trace_payload* | &#8804; R | 数据包有效载荷，例如 E-Trace 所定义的有效载荷。 +
+R 的最大值定义为 248 - Y - *srcID*%8，其中 Y 为 *type* 字段的长度。*srcID* 与有效载荷长度之间的关系详见 <<_section_packet_length>>。
+|===
+
+<<<
+[[_section_packet_length]]
+==== 数据包长度
+封装数据包的长度为整数个字节，具体值取决于 *srcID* 和 *timestamp*（若存在）的大小以及 *header.length*：
+
+[.text-center]
+数据包长度 = 1 + S + (T * *header.extend*) + *header.length*
+
+S 和 T 为可发现的常数；S 是 *srcID* 的完整字节数：int(#bits(*srcID*)/8)。
+
+当 *srcID* 的长度为 8 位的整数倍时，*header.length* 就是将有效载荷的位数按 8 位向上舍入后所得的字节数：
+
+[.text-center]
+*header.length* = ceiling(#bits(*payload*)/8)
+
+但是，如果 *srcID* 的长度不是 8 位的整数倍，则在确定 *header.length* 的值时，还要计入 S 未涵盖的其余 *srcID* 位。因此，适用于任意 *srcID* 大小的更通用定义为：
+
+[.text-center]
+*header.length* = ceiling((#bits(*payload*) + #bits(*srcID*)%8)/8)
+
+这样，当 *srcID* 的长度不是 8 位的整数倍时，最大有效载荷长度最多会减少 7 位。
+
+如果 *payload* 与 *srcID* 的总位数不是 8 的整数倍，则需要一些填充位。这些填充位应放在数据包最后一个字节的最高有效位中。其值可任意，但不得泄露信息。例如，中间缓冲区中先前保存的内容可能与另一个跟踪会话有关，而当前跟踪接收方无权接收该会话的数据。
+
+[[_section_null_encapsulation]]
+=== 空封装
+
+对于 _normal_ 封装，*header.length* 字段至少为 1，封装数据包的总长度至少为 2 字节（*header* 加 1 字节的有效载荷）。
+
+_null_ 数据包规定为仅由 1 个 *header* 字节组成，其 *length* 字段设为 0，明确表示该数据包的总长度为 1 字节。*extend* 字段用于区分 2 种不同的 _null_ 数据包，其定义如下：
+
+* *extend* = 0: _null.idle_
+* *extend* = 1: _null.alignment_
+
+通常使用 _null.idle_。_null.alignment_ 用于同步，如下一节所述。
+
+如果跟踪接收端没有伴随数据流、用于标识有效数据的边带信号，通常会在该接收端插入 _null_ 数据包。跟踪源发出的数据包一般通过某种片上传输机制（例如 ATB）传输，该机制包含边带信号，用于指示数据何时有效。在这种情况下，没有数据可发送时，只需将 valid 置无效。不过，_null_ 数据包中的 *flow* 字段定义不变，因此，如有需要，仍可将 _null_ 数据包从跟踪源路由到特定接收端。由接收端生成时，*flow* 字段的值无关紧要，通常为 0。若接收端生成比特流（即接收方无法直接得知字节边界），则所生成比特流中所有 _null_ 数据包的 *flow* 字段均应为 0。
+
+[[_synchronization]]
+=== 同步
+
+在由数据包组成的数据流中，从任意位置开始解析时，即使不了解完整的数据包历史，也需要能够确定数据包的起始和结束位置。可通过在数据包流中插入同步序列来实现。该序列由足够长的一串 _null_ 数据包组成。
+
+“null”字节定义为 5 个最低有效位均为 0 的字节，它可以是 _null_ 数据包，也可以是 _normal_ 数据包的一部分。在 _normal_ 数据包中，可能出现的连续“null”字节的最大数量 N 为：
+
+[.text-center]
+N =  31 + T + S
+（T 和 S 的定义分别见 <<_section_Timestamp>> 和 <<_section_packet_length>>）
+
+因此，在由 N 个或更多“null”字节组成的序列中，前 N 个“null”字节实际上可能是某个数据包的一部分。不过，其后的任何“null”字节都应是 _null_ 数据包，因此，此后出现的第 1 个非 null 字节就是 _normal_ 数据包的第 1 个字节。
+
+对于 PIB 这类非成帧数据流，在 _normal_ 数据包之前，应传输一个 _null.alignment_ 数据包作为最后一个 _null_ 数据包。严格来说，只有数据流通过宽度小于 8 位的接口发送时才需要这样做，但为简单起见，无论接口宽度如何，均应满足此要求。该序列末尾的单个 1 可唯一标识字节边界，并表明其后是数据包的起始位置。例如，两个 _normal_ 数据包之间有 M 个 _null_ 数据包时，这 M 个数据包由 M-1 个 _null.idle_ 和 1 个 _null.alignment_ 组成（M > 0）。
+
+如果成帧数据流自身的帧格式已包含同步信息，例如 MIPI TWP（又称 ARM 跟踪格式化器协议）或 USB，则无须包含 _null.alignment_ 数据包。
+
+同步要求可概括为以下规则：
+
+* 同步序列的长度应为 N+1 字节（N 的定义见上文），其组成如下：
+- 对于非成帧数据流，连续 N 个 _null.idle_ 数据包，随后紧接 1 个 _null.alignment_ 数据包；
+- 对于成帧数据流，连续 N 个 _null.idle_ 数据包，随后紧接 1 个 _null.idle_ 或 _null.alignment_ 数据包。
+
+同步序列通常按周期插入。此外，足够长的连续 _null_ 数据包（因没有 _normal_ 数据包可发送而产生）也可充当“机会性”同步序列。对于非成帧数据流，这要求包含 _null.alignment_ 数据包，即每第 (N+1) 个 _null_ 数据包使用 _null.alignment_，或将最后一个 _null_ 数据包用作 _null.alignment_。
+
+将非成帧数据写入内存时，也可采用其他同步机制。例如，可将内存划分为大小已知的块，并要求数据包不得跨越块边界。这样，每个块的第 1 个字节就是数据包的起点。此类方案的详细信息不在本章范围内。

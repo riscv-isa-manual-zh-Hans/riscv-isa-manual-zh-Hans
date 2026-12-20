@@ -1,0 +1,30 @@
+[[ext:zbkx]]
+=== ext:zbkx[] 交叉开关置换扩展
+
+[#norm:Zbkx_lookup_table_model]##这些指令在通用寄存器内为 4 位和 8 位元素实现一个“查找表”。##
+将 __rs1__ 用作 N 位字的向量，将 __rs2__ 用作 N 位索引的向量，这些索引指向 __rs1__。
+[#norm:Zbkx_indexing_behavior]##结果的每个元素都使用 __rs2__ 中对应的索引元素从 __rs1__ 中选取一个元素来形成；若索引元素越界，则结果元素为零。##
+
+这些指令可用于表示 N 位到 N 位的布尔运算，以及实现具有依赖秘密数据的访存操作（尤其是 SBox）的密码代码，使执行延迟不依赖于所操作的（秘密）数据。
+
+[[norm:Zbkx_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+|{check}
+|{check}
+|insn:xperm4[rd,rs1,rs2]
+|<<#insns-xperm4>>
+
+|{check}
+|{check}
+|insn:xperm8[rd,rs1,rs2]
+|<<#insns-xperm8>>
+
+|===
+
+//

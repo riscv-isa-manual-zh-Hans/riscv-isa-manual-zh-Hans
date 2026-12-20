@@ -1,0 +1,325 @@
+[[ext:f]]
+=== ext:f[] 单精度浮点扩展
+
+本节介绍 ext:f[] 标准扩展，该扩展用于__单精度__浮点，并增加了[#norm:F_ieee_compliance]##符合 IEEE 754-2008 算术标准中 binary32 格式和运算规定的运算指令。##[#norm:F_depends_Zicsr]##ext:f[] 扩展依赖于 ext:zicsr[] 扩展。##
+
+[[_floating_point_register_state]]
+==== 浮点寄存器状态
+
+[#norm:flen]##ext:f[] 扩展增加了 32 个浮点寄存器 `f0`{endash}``f31``，每个宽 32 位，即 FLEN=32。##ext:f[] 扩展还增加了浮点 CSR csr:fcsr[]，其中包含浮点单元的操作模式和异常状态。浮点寄存器状态如 <<fprs>> 所示。
+
+[[fprs]]
+.RISC-V floating-point register state
+include::images/bytefield/fprs.edn[]
+
+大多数浮点指令对浮点寄存器堆中的值进行操作。浮点加载和存储指令在寄存器与内存之间传送浮点值。此外，还提供了在浮点寄存器与整数寄存器堆之间传送浮点值的指令。
+
+csr:fcsr[] 的详细信息见 <<sec:fcsr>>。
+
+[[sec:fcsr]]
+==== 浮点控制与状态寄存器
+
+[[norm:fcsr_op_sz_acc]]
+浮点 CSR csr:fcsr[] 是一个 32 位读/写寄存器，用于为浮点算术运算选择动态舍入模式，并保存累计异常标志，如 <<fcsr>> 所示。
+
+[[fcsr, Floating-Point Control and Status Register]]
+.Floating-point control and status register, csr:fcsr[]
+include::images/wavedrom/float-csr.edn[]
+
+[[frm-csr, Floating-Point Rounding Mode Register]]
+.Floating-point rounding mode register, csr:frm[]
+include::images/wavedrom/float-frm.edn[]
+
+[[fflags-csr, Floating-Point Accrued Exception Flags Register]]
+.Floating-point accrued exception flags register, csr:fflags[]
+include::images/wavedrom/float-fflags.edn[]
+
+可使用 insn:frcsr[] 和 insn:fscsr[] 指令读写 csr:fcsr[] 寄存器，这两条指令是以底层 CSR 访问指令为基础实现的汇编器伪指令。insn:frcsr[] 通过将 csr:fcsr[] 复制到整数寄存器 __rd__ 来读取该寄存器。insn:fscsr[] 交换 csr:fcsr[] 中的值：先将原值复制到整数寄存器 __rd__，再将从整数寄存器 __rs1__ 获得的新值写入 csr:fcsr[]。
+
+csr:fcsr[] 的舍入模式和累计异常标志字段也可分别作为 csr:frm[] 和 csr:fflags[] CSR 单独访问，如 <<frm-csr>> 和 <<fflags-csr>> 所示。[#norm:frm_op_sz_acc]##csr:frm[] CSR 包含经零扩展的舍入模式字段（csr:fcsr[] 的第 7{endash}5 位）。##[#norm:fflags_op_sz_acc]##csr:fflags[] CSR 包含经零扩展的累计异常标志字段（csr:fcsr[] 的第 4{endash}0 位）。##insn:frrm[] 伪指令对 csr:frm[] 执行 insn:csrr[]。insn:fsrm[] 同样对 csr:frm[] 执行 insn:csrrw[]。insn:frflags[] 和 insn:fsflags[] 针对 csr:fflags[] 的定义方式与此类似。
+
+[[norm:fcsr_rsv]]
+csr:fcsr[] 的第 31{endash}8 位保留供其他标准扩展使用。若不存在这些扩展，实现应忽略对这些位的写入，并在读取时返回零值。标准软件宜保留这些位的内容。
+
+
+[#norm:roundingmode_dynamic]##浮点运算使用指令中编码的静态舍入模式，或使用 `frm` 中保存的动态舍入模式。舍入模式的编码见 <<norm:dyn_round_enc>>。当指令的 __rm__ 字段为 111 时，选择 `frm` 中保存的动态舍入模式。##[#norm:roundingmode_rsv]##依赖舍入模式的浮点指令使用保留舍入模式执行时，其行为是__保留__的，包括静态保留舍入模式（101{endash}110）和动态保留舍入模式（101{endash}111）。##[#norm:roundingmode_unaffected_rm_decode]##某些指令（包括加宽转换）具有 __rm__ 字段，但其数学运算不受舍入模式影响；软件宜将其 __rm__ 字段设为 RNE（000），但实现仍应照常处理 __rm__ 字段（尤其是在对合法编码与保留编码进行译码时）。##
+
+[[norm:dyn_round_enc]]
+.舍入模式编码
+[%autowidth,float="center",align="center",cols="^,^,<",options="header"]
+|===
+|舍入模式 |助记符 |含义
+|000 |RNE |就近舍入，中点取偶
+|001 |RTZ |向零舍入
+|010 |RDN |向下舍入（向 −{inf}）
+|011 |RUP |向上舍入（向 +{inf}）
+|100 |RMM |就近舍入，中点向最大绝对值舍入
+|101 | |__保留供将来使用__
+|110 | |__保留供将来使用__
+|111 |DYN |在指令的 __rm__ 字段中，选择动态舍入模式；在舍入模式寄存器中，__保留__
+|===
+
+[NOTE]
+====
+C99 语言标准实际上强制要求提供动态舍入模式寄存器。在典型实现中，写入动态舍入模式 CSR 状态会使流水线串行化。静态舍入模式用于实现专用算术运算，这类运算往往需要在不同舍入模式之间频繁切换。
+
+本规范的早期版本要求，以保留的动态舍入模式执行指令时引发非法指令异常。这一要求现已放宽为保留行为，与静态舍入模式指令的行为一致。遇到保留编码时，引发非法指令异常属于有效行为，因此，与早期规范兼容的实现也与当前规范兼容。
+====
+
+(((floating-point, exception flag)))
+[#norm:fcsr_fflags_op]##累计异常标志指示自软件上次复位该字段以来，在任何浮点算术指令上出现的异常状况，如 <<norm:fflags_enc>> 所示。##基础 RISC-V ISA 不支持在浮点异常标志置位时触发陷阱。
+[[norm:fflags_enc]]
+.累计异常标志编码
+[%autowidth,float="center",align="center",cols="^,<",options="header",]
+|===
+|标志助记符 |标志含义
+|NV |无效操作
+|DZ |除以零
+|OF |上溢
+|UF |下溢
+|NX |不精确
+|===
+
+[NOTE]
+====
+按照 IEEE 754-2008 的许可，ext:f[] 扩展不支持浮点异常陷阱，而是要求由软件显式检查这些标志。我们曾考虑添加由浮点累计异常标志的内容直接控制的分支指令，但最终为保持 ISA 简洁而决定不加入这些指令。
+====
+
+[[_nan_generation_and_propagation]]
+==== NaN 生成与传播
+
+[[norm:canonical_nan]]
+(((NaN, canonical))) (((NaN, generation))) (((NaN, propagation)))
+除非另有说明，否则若浮点运算的结果为 NaN，则该结果为__规范 NaN__。
+
+[NOTE]
+====
+此处定义的规范 NaN 与 IEEE 754-2008 针对十进制交换格式定义的规范编码无关。
+====
+[NOTE]
+====
+引入与 IEEE 754 兼容的浮点格式的扩展应定义每种格式的规范 NaN。
+====
+[NOTE]
+====
+我们曾考虑按 IEEE 754-2008 的建议传播 NaN 有效载荷，但那样做会增加硬件成本。此外，由于此特性在 IEEE 754-2008 中是可选的，因此无法用于可移植代码。
+
+实现者可自由提供 NaN 有效载荷传播方案，将其作为通过非标准操作模式启用的非标准扩展。但是，实现应始终支持上述规范 NaN 方案，并建议将其用作默认模式。
+====
+[NOTE]
+====
+我们要求实现在异常状况下返回标准规定的默认值，无需用户级软件进一步干预（不同于 Alpha ISA 的浮点陷阱屏障）。我们认为，完全由硬件处理异常情况将变得更加普遍，因此希望避免为优化其他方案而增加用户级 ISA 的复杂性。实现始终能陷入机器模式软件处理程序，以提供异常情况下的默认值。
+====
+
+[[norm:F_canonical_nan]]
+(((NaN, canonical, single-precision)))
+对于单精度浮点数，规范 NaN 的符号为正，有效数中除最高有效位（即静默位）外的所有位均清零。换言之，对于单精度浮点数，规范 NaN 对应的位模式为 `0x7fc00000`。
+
+[[_subnormal_arithmetic]]
+==== 非规格化数运算
+
+[[norm:ieee_std_subnormal]]
+(((operations, subnormal)))
+对非规格化数执行的运算按 IEEE 754-2008 的规定处理。
+
+[[norm:ieee_std_tininess]]
+(((tininess, handling)))
+按 IEEE 754-2008 的术语，微小性在舍入后检测。
+
+[NOTE]
+====
+舍入后检测微小性可减少虚假的下溢信号。
+====
+
+[[_single_precision_load_and_store_instructions]]
+==== 单精度加载与存储指令
+
+[[norm:fsw_flw_op]]
+浮点加载和存储采用与整数基础 ISA 相同的基址+偏移寻址模式，基地址在寄存器 __rs1__ 中，并带有 12 位有符号字节偏移量。insn:flw[] 指令将内存中的单精度浮点值加载到浮点寄存器 __rd__ 中。insn:fsw[] 将浮点寄存器 __rs2__ 中的单精度值存储到内存中。
+
+include::images/wavedrom/sp-load-store-2.edn[]
+[[sp-ldst]]
+//.SP load and store
+
+[[norm:fsw_flw_atomic_align]]
+仅当有效地址自然对齐时，才能保证 insn:flw[] 和 insn:fsw[] 原子执行。
+
+[[norm:fsw_flw_bits_maintained]]
+insn:flw[] 和 insn:fsw[] 不修改所传送的位；尤其是，非规范 NaN 的有效载荷保持不变。
+
+[[norm:fp_misaligned]]
+如 <<ldst>> 所述，由执行环境规定非对齐浮点加载和存储是以不可见方式处理，还是引发受控陷阱或致命陷阱。
+
+[[single-float-compute]]
+==== 单精度浮点运算指令
+
+具有一个或两个源操作数的浮点算术指令采用 R 型格式和 OP-FP 主操作码。[#norm:fadd-s_fmul-s_op]##insn:fadd.s[] 和 insn:fmul.s[] 分别对 __rs1__ 和 __rs2__ 执行单精度浮点加法和乘法。##[#norm:fsub-s_op]##insn:fsub.s[] 执行单精度浮点减法，即从 __rs1__ 中减去 __rs2__。##[#norm:fdiv-s_op]##insn:fdiv.s[] 执行单精度浮点除法，即用 __rs1__ 除以 __rs2__。##[#norm:fsqrt-s_op]##insn:fsqrt.s[] 计算 __rs1__ 的平方根。##[#norm:fp_rd]##在每种情况下，结果均写入 __rd__。##
+
+[[norm:F_fmt_single]]
+2 位浮点格式字段 __fmt__ 的编码见 <<norm:fp_fmt_enc>>。在 ext:f[] 扩展的所有指令中，该字段均设为 __S__（00）。
+
+[[norm:fp_fmt_enc]]
+.格式字段编码
+[%autowidth,float="center",align="center",cols="^,^,<",options="header",]
+|===
+|__fmt__ 字段 |助记符 |含义
+|00 |S |32 位单精度
+|01 |D |64 位双精度
+|10 |H |16 位半精度
+|11 |Q |128 位四倍精度
+|===
+
+[[norm:F_rm_field]]
+所有执行舍入的浮点运算均使用 __rm__ 字段选择舍入模式，该字段的编码见 <<norm:dyn_round_enc>>。
+
+[#norm:fmin-s_fmax-s_op]##浮点最小值和最大值指令 insn:fmin.s[] 和 insn:fmax.s[] 分别将 __rs1__ 和 __rs2__ 中的较小值或较大值写入 __rd__。##[#norm:fmin-s_fmax-s_zero_compare]##仅对这些指令而言，−0.0 被视为小于 +0.0。##[#norm:fmin-s_fmax-s_both_nan_input]##若两个输入均为 NaN，则结果为规范 NaN。##[#norm:fmin-s_fmax-s_one_nan_input]##若只有一个操作数为 NaN，则结果为非 NaN 操作数。##[#norm:fmin-s_fmax-s_signaling_nan_nv]##信号 NaN 输入会将无效操作异常标志置位，即使结果不是 NaN 也不例外。##
+
+[NOTE]
+====
+请注意，在 ext:f[] 扩展的 2.2 版中，insn:fmin.s[] 和 insn:fmax.s[] 指令已修改为实现 IEEE 754-2019 cite:[ieee754-2019] 的 `minimumNumber` 和 `maximumNumber` 运算，而非 IEEE 754-2008 cite:[ieee754-2008] 的 `minNum` 和 `maxNum` 运算。这些运算在处理信号 NaN 的方式上有所不同。
+====
+
+include::images/wavedrom/spfloat.edn[]
+[[spfloat]]
+//.Single-Precision Floating-Point Computational Instructions
+(((floating point, fused multiply-add)))
+[[norm:fma_rs3]]
+浮点融合乘加（FMA）指令需要一种新的标准指令格式。R4 型指令指定三个源寄存器（__rs1__、__rs2__ 和 __rs3__）及一个目的寄存器（__rd__）。此格式仅由浮点融合乘加指令使用。
+
+[[norm:fmadd-s_op]]
+insn:fmadd.s[] 将 __rs1__ 和 __rs2__ 中的值相乘，加上 __rs3__ 中的值，并将最终结果写入 __rd__。insn:fmadd.s[] 计算 __(rs1×rs2)+rs3__。
+
+[[norm:fmsub-s_op]]
+insn:fmsub.s[] 将 __rs1__ 和 __rs2__ 中的值相乘，减去 __rs3__ 中的值，并将最终结果写入 __rd__。insn:fmsub.s[] 计算 __(rs1×rs2)−rs3__。
+
+[[norm:fnmsub-s_op]]
+insn:fnmsub.s[] 将 __rs1__ 和 __rs2__ 中的值相乘，将乘积取反，加上 __rs3__ 中的值，并将最终结果写入 __rd__。insn:fnmsub.s[] 计算 __−(rs1×rs2)+rs3__。
+
+[[norm:fnmadd-s_op]]
+insn:fnmadd.s[] 将 __rs1__ 和 __rs2__ 中的值相乘，将乘积取反，减去 __rs3__ 中的值，并将最终结果写入 __rd__。insn:fnmadd.s[] 计算 __−(rs1×rs2)−rs3__。
+
+[NOTE]
+====
+insn:fnmsub[] 和 insn:fnmadd[] 指令的命名有悖直觉，这源于 MIPS-IV 中相应指令的命名。MIPS 指令的定义是对和取反，而不是像 RISC-V 指令那样对乘积取反，因此当时的命名方案更为合理。这两种定义在有符号零结果方面有所不同。RISC-V 的定义与 x86 和 ARM 的融合乘加指令行为一致，但遗憾的是，与 x86 相比，RISC-V 的 insn:fnmsub[] 和 insn:fnmadd[] 指令名称恰好互换；与 ARM 相比，RISC-V 的 insn:fmsub[] 和 insn:fnmsub[] 指令名称恰好互换。
+====
+
+include::images/wavedrom/spfloat2.edn[]
+[[fnmaddsub]]
+//.F[N]MADD/F[N]MSUB instructions
+
+[NOTE]
+====
+FMA 指令占用了 32 位指令编码空间的很大一部分。曾考虑的一种替代方案是将 FMA 限制为只能使用动态舍入模式，但静态舍入模式对于利用乘积不进行舍入这一特性的代码很有用。另一种替代方案是使用 rd 提供 rs3，但这会要求在一些常见指令序列中增加传送指令。当前设计在避免 FMA 出现非正交性的同时，仍使很大一部分 32 位编码空间保持空闲。
+====
+
+[[norm:fma_nv_flag]]
+当乘法操作数为 {inf} 和零时，融合乘加指令应将无效操作异常标志置位，即使加数为静默 NaN 也不例外。
+
+[NOTE]
+====
+对于 {inf}×0 + qNaN 运算，IEEE 754-2008 允许引发无效操作异常，但不作要求。
+====
+
+[[_single_precision_floating_point_conversion_and_move_instructions]]
+==== 单精度浮点转换与传送指令
+
+(((floating-point, conversion)))
+浮点转整数和整数转浮点转换指令编码位于 OP-FP 主操作码空间中。[#norm:fcvt-l-s_fcvt-w-s_op]##insn:fcvt.w.s[] 或 insn:fcvt.l.s[] 将浮点寄存器 __rs1__ 中的浮点数分别转换为整数寄存器 __rd__ 中的 32 位或 64 位有符号整数。##[#norm:fcvt-s-w_fcvt-s-l_op]##insn:fcvt.s.w[] 或 insn:fcvt.s.l[] 将整数寄存器 __rs1__ 中的 32 位或 64 位有符号整数分别转换为浮点寄存器 __rd__ 中的浮点数。##[#norm:fcvt-wu-s_fcvt-lu-s_fcvt-s-wu_fcvt-s-lu_op]##insn:fcvt.wu.s[]、insn:fcvt.lu.s[]、insn:fcvt.s.wu[] 和 insn:fcvt.s.lu[] 变体在无符号整数与浮点数之间进行转换。对于 XLEN>32，insn:fcvt.w.s[] 和 insn:fcvt.wu.s[] 将 32 位结果符号扩展至目的寄存器宽度。##[#norm:fcvt_long_float_rv64_only]##insn:fcvt.l.s[]、insn:fcvt.lu.s[]、insn:fcvt.s.l[] 和 insn:fcvt.s.lu[] 是仅用于 RV64 的指令。##[#norm:fcvt_unrepresentable_nv]##若舍入后的结果无法用目的格式表示，则将其钳位为最接近的可表示值，并将无效标志置位。##[#norm:fcvt_int_float_valid_input]##<<norm:fcvt_int_domain_tbl>> 给出了 insn:fcvt.w.s[]、insn:fcvt.wu.s[]、insn:fcvt.l.s[] 和 insn:fcvt.lu.s[] 的有效输入范围，以及这些指令对无效输入的行为。##[#norm:fcvt_round]##所有浮点转整数和整数转浮点转换指令均按 __rm__ 字段进行舍入。##使用 insn:fcvt.s.w[rd,x0] 可将浮点寄存器初始化为浮点正零，该指令绝不会将任何异常标志置位。
+
+[[norm:fcvt_int_domain_tbl]]
+.浮点转整数转换的输入域及无效输入时的行为
+[%autowidth,float="center",align="center",cols="<,>,>,>,>",options="header",]
+|===
+| |insn:fcvt.w.s[] |insn:fcvt.wu.s[] |insn:fcvt.l.s[] |insn:fcvt.lu.s[]
+
+|最小有效输入（舍入后） |−2^31^ |0 |−2^63^ |0
+
+|最大有效输入（舍入后） |2^31^−1 |2^32^−1 |2^63^−1 |2^64^−1
+
+|负输入超出范围时的输出 |−2^31^ |0 |−2^63^ |0
+
+|-{inf} 时的输出 |−2^31^ |0 |−2^63^ |0
+
+|正输入超出范围时的输出 |2^31^−1 |2^32^−1 |2^63^−1 |2^64^−1
+
+|+{inf} 或 NaN 时的输出 |2^31^−1 |2^32^−1 |2^63^−1 |2^64^−1
+|===
+
+[[norm:fcvt_nx]]
+对于所有浮点转换指令，若舍入后的结果与操作数值不同，且无效异常标志未置位，则会将不精确异常标志置位。
+
+include::images/wavedrom/spfloat-cn-cmp.edn[]
+[[fcvt]]
+//.SP float convert and move
+
+[#norm:fsgnj-s_fsgnjn-s_fsgnjx-s_op]##insn:fsgnj.s[]、insn:fsgnjn.s[] 和 insn:fsgnjx.s[] 是浮点到浮点的符号注入指令，其结果除符号位外的所有位均取自 __rs1__。对于 insn:fsgnj[]，结果的符号位为 __rs2__ 的符号位；对于 insn:fsgnjn[]，结果的符号位与 __rs2__ 的符号位相反；对于 insn:fsgnjx[]，结果的符号位为 __rs1__ 与 __rs2__ 的符号位的异或值。符号注入指令不会将浮点异常标志置位，也不会对 NaN 进行规范化。##请注意，insn:fsgnj.s[rx,ry,ry] 将 __ry__ 传送到 __rx__（汇编器伪指令 insn:fmv.s[rx,ry]）；insn:fsgnjn.s[rx,ry,ry] 将 __ry__ 取反后传送到 __rx__（汇编器伪指令 insn:fneg.s[rx,ry]）；insn:fsgnjx.s[rx,ry,ry] 将 __ry__ 的绝对值传送到 __rx__（汇编器伪指令 insn:fabs.s[rx,ry]）。
+
+include::images/wavedrom/spfloat-sign-inj.edn[]
+[[inj]]
+
+[NOTE]
+====
+符号注入指令提供浮点 insn:mv[]、insn:abs[] 和 insn:neg[]，还支持其他几种操作，包括 IEEE 754-2008 的 `copySign` 操作，以及超越数学函数库中的符号处理。尽管 insn:mv[]、insn:abs[] 和 insn:neg[] 只需要一个寄存器操作数，而 insn:fsgnj[] 指令需要两个，但对于这些使用频率相对较低的指令，大多数微架构不太可能为了减少寄存器读取次数而增加优化。即便如此，微架构也可直接检测 insn:fsgnj[] 指令的两个源寄存器是否相同，并只读取一个副本。
+====
+
+提供了在浮点寄存器和整数寄存器之间传送位模式的指令。[#norm:fmv-x-w_op]##insn:fmv.x.w[] 将浮点寄存器 __rs1__ 中以 IEEE 754-2008 编码表示的单精度值传送到整数寄存器 __rd__ 的低 32 位。传送过程中不修改这些位，尤其不会改变非规范 NaN 的有效载荷。对于 RV64，目的寄存器的高 32 位均填入该浮点数符号位的副本。##
+
+[[norm:fmv-w-x_op]]
+insn:fmv.w.x[] 将整数寄存器 __rs1__ 低 32 位中以 IEEE 754-2008 编码表示的单精度值传送到浮点寄存器 __rd__。传送过程中不修改这些位，尤其不会改变非规范 NaN 的有效载荷。
+
+[NOTE]
+====
+insn:fmv.w.x[] 和 insn:fmv.x.w[] 指令此前分别称为 insn:fmv.s.x[] 和 insn:fmv.x.s[]。使用 W 更符合其语义：传送 32 位，而不解释这些位。在定义 NaN 装箱之后，这一点变得更加清楚。为避免影响现有代码，工具将同时支持 W 和 S 两个版本。
+====
+
+include::images/wavedrom/spfloat-mv.edn[]
+[[spfloat-mv]]
+//.SP floating point move
+
+[NOTE]
+====
+基础浮点 ISA 的设计允许实现对寄存器中的浮点格式采用内部重新编码，以简化对非规格化值的处理，并可能降低功能单元延迟。为此，ext:f[] 扩展通过定义直接读写整数寄存器堆的转换和比较运算，避免在浮点寄存器中表示整数值。这样还使许多常见情况不再需要在整数寄存器和浮点寄存器之间显式传送，从而减少了常见混合格式代码序列的指令数并缩短了关键路径。
+====
+
+[[_single_precision_floating_point_compare_instructions]]
+==== 单精度浮点比较指令
+[[norm:feq-s_flt-s_fle-s_op]]
+浮点比较指令（insn:feq.s[]、insn:flt.s[]、insn:fle.s[]）在浮点寄存器之间执行指定的比较（__rs1__ = __rs2__、__rs1__ < __rs2__、__rs1__ {le} __rs2__）；若条件成立，则向整数寄存器 __rd__ 写入 1，否则写入 0。
+
+[#norm:flt-s_fle-s_signaling]##insn:flt.s[] 和 insn:fle.s[] 执行 IEEE 754-2008 所称的__信号__比较：即只要任一输入为 NaN，就将无效操作异常标志置位。##[#norm:feq-s_quiet]##insn:feq.s[] 执行__静默__比较：仅当任一输入为信号 NaN 时，才将无效操作异常标志置位。##[#norm:feq-s_flt-s_fle-s_nan_input]##对于这三条指令，只要任一操作数为 NaN，结果就为 0。##
+
+include::images/wavedrom/spfloat-comp.edn[]
+[[spfloat-comp]]
+//.SP floating point compare
+
+[NOTE]
+====
+ext:f[] 扩展提供 {le} 比较，而基础 ISA 提供 {ge} 分支比较。由于 {le} 可由 {ge} 合成，反之亦然，因此这种不一致不会影响性能，但它仍是 ISA 中一处令人遗憾的不协调。
+====
+
+[[_single_precision_floating_point_classify_instruction]]
+==== 单精度浮点分类指令
+
+[[norm:fclass-s_op]]
+(((floating-point, classification)))
+insn:fclass.s[] 指令检查浮点寄存器 __rs1__ 中的值，并向整数寄存器 __rd__ 写入一个 10 位掩码，用于指示该浮点数的类别。掩码格式见 <<norm:fclass_result_enc>>。若属性成立，__rd__ 中的相应位将置位，否则清零。__rd__ 的所有其他位均清零。请注意，__rd__ 中恰好有一位置位。insn:fclass.s[] 不会将浮点异常标志置位。
+include::images/wavedrom/spfloat-classify.edn[]
+[[spfloat-classify]]
+//.SP floating point classify
+
+[[norm:fclass_result_enc]]
+.insn:fclass[] 指令结果的格式
+[%autowidth,float="center",align="center",cols="^,<",options="header",]
+|===
+|__rd__ 位 |含义
+|0 |__rs1__ 为 −{inf}。
+|1 |__rs1__ 为负规格化数。
+|2 |__rs1__ 为负非规格化数。
+|3 |__rs1__ 为 −0。
+|4 |__rs1__ 为 +0。
+|5 |__rs1__ 为正非规格化数。
+|6 |__rs1__ 为正规格化数。
+|7 |__rs1__ 为 +{inf}。
+|8 |__rs1__ 为信号 NaN。
+|9 |__rs1__ 为静默 NaN。
+|===

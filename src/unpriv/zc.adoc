@@ -1,0 +1,17 @@
+[[zc]]
+== 压缩指令
+
+本章介绍 RISC-V 压缩指令集扩展。这些扩展为常见操作增加简短的 16 位指令编码，从而减小静态和动态代码大小。通常，可将程序中 50%～60% 的 RISC-V 指令替换为压缩指令，使代码大小减少 25%～30%。
+
+extlink:zca[] 扩展是压缩扩展的核心，提供整数加载、存储、分支和计算指令的压缩形式。extlink:zcf[] 是 XLEN=32 专用扩展，增加单精度浮点加载和存储指令。extlink:zcd[] 扩展增加双精度浮点加载和存储指令。extlink:c[] 扩展组合了 ext:zca[] 扩展；若 XLEN=32 且存在 ext:f[] 扩展，还组合 ext:zcf[] 扩展；若存在 ext:d[] 扩展，还组合 ext:zcd[] 扩展。此外还定义了多种其他 ext:zc*[] 扩展。
+
+include::zca.adoc[]
+include::zcf.adoc[]
+include::zcd.adoc[]
+include::c-st-ext.adoc[]
+include::zcb.adoc[]
+include::zcmt.adoc[]
+include::zcmp.adoc[]
+include::zce.adoc[]
+include::zclsd.adoc[]
+include::zcmop.adoc[]

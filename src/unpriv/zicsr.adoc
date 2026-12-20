@@ -1,0 +1,121 @@
+[[ext:zicsr]]
+=== ext:zicsr[] 控制和状态寄存器（CSR）指令扩展
+
+RISC-V 为每个硬件线程定义了一个独立的地址空间，其中包含 4096 个控制和状态寄存器。本章定义操作这些 CSR 的完整 CSR 指令集。
+
+[NOTE]
+====
+虽然 CSR 主要由特权架构使用，但非特权代码也有若干用途，包括计数器和定时器以及浮点状态。
+
+计数器和定时器不再被视为标准基础 ISA 的必备组成部分，因此，访问它们所需的 CSR 指令已从 <<rv32>> 移至这个独立章节。
+====
+
+[[_csr_instructions]]
+==== CSR 指令
+
+所有 CSR 指令均以原子方式对单个 CSR 执行读-改-写，该 CSR 的指定符编码在指令的 12 位 _csr_ 字段中，该字段位于第 31-20 位。立即数形式使用一个 5 位零扩展立即数，该立即数编码在 _rs1_ 字段中。
+
+include::images/wavedrom/csr-instr.edn[]
+
+[[norm:csrrw_op]]
+insn:csrrw[]（CSR 原子读/写）指令以原子方式交换 CSR 和整数寄存器中的值。insn:csrrw[] 读取 CSR 的旧值，将该值零扩展至 XLEN 位，然后写入整数寄存器 _rd_，并将 _rs1_ 中的初始值写入 CSR。若 _rd_=`x0`，则该指令不应读取 CSR，也不应引发读取 CSR 时可能产生的任何副作用。
+
+[[norm:csrrs_op]]
+insn:csrrs[]（原子读取 CSR 并置位）指令读取 CSR 的值，将该值零扩展至 XLEN 位，然后写入整数寄存器 _rd_。整数寄存器 _rs1_ 中的初始值用作位掩码，指定 CSR 中需要置位的位位置。对于 _rs1_ 中值为 1 的每一位，若 CSR 中的对应位可写，则将该位置位。
+
+[[norm:csrrc_op]]
+insn:csrrc[]（原子读取 CSR 并清零位）指令读取 CSR 的值，将该值零扩展至 XLEN 位，然后写入整数寄存器 _rd_。整数寄存器 _rs1_ 中的初始值用作位掩码，指定 CSR 中需要清零的位位置。对于 _rs1_ 中值为 1 的每一位，若 CSR 中的对应位可写，则将该位清零。
+
+[NOTE]
+====
+由于 insn:csrrs[] 和 insn:csrrc[] 执行读-改-写操作，对于读出值与其底层值不同的任何位，即使对应位未在 _rs1_ 中置位，这些指令也可能修改该位。例如，pmpaddr__n__[G-1] 的底层值可能为 1，但读出值为 0。执行 insn:csrrc[] 或 insn:csrrs[] 修改其他位时，会从 pmpaddr__n__[G-1] 读取 0，随后将 0 写回，从而把底层值更新为 0。
+====
+
+[[norm:csrrs_csrrc_rs1_x0]]
+对于 insn:csrrs[] 和 insn:csrrc[]，若 _rs1_=`x0`，则指令完全不会写入 CSR，因此不应引发 CSR 写入本可能产生的任何副作用，也不应在访问只读 CSR 时引发非法指令异常。无论 _rs1_ 和 _rd_ 字段为何，insn:csrrs[] 和 insn:csrrc[] 都始终读取所寻址的 CSR，并引发任何读取副作用。注意，若 _rs1_ 指定的寄存器不是 `x0`，但该寄存器的值为 0，则指令不会引发任何相关的字段级副作用，却会引发写入整个 CSR 所导致的任何副作用。
+
+[[norm:csrrw_rs1_x0]]
+_rs1_=`x0` 的 insn:csrrw[] 指令会尝试向目标 CSR 写入 0。
+
+[[norm:csrrwi_csrrsi_csrrci_ops]]
+insn:csrrwi[]、insn:csrrsi[] 和 insn:csrrci[] 变体分别与 insn:csrrw[]、insn:csrrs[] 和 insn:csrrc[] 类似，区别在于它们使用 XLEN 位值更新 CSR，该值由编码在 _rs1_ 字段中的 5 位无符号立即数字段（uimm[4:0]）零扩展而来，而非取自整数寄存器。[#norm:csrrsi_csrrci_uimm_zero]##对于 insn:csrrsi[] 和 insn:csrrci[]，若 uimm[4:0] 字段为 0，这些指令不会写入 CSR，也不应引发 CSR 写入本可能产生的任何副作用，还不应在访问只读 CSR 时引发非法指令异常。##[#norm:csrrwi_rd_x0]##对于 insn:csrrwi[]，若 _rd_=`x0`，则该指令不应读取 CSR，也不应引发读取 CSR 时可能产生的任何副作用。##无论 _rd_ 和 _rs1_ 字段为何，insn:csrrsi[] 和 insn:csrrci[] 都始终读取 CSR，并引发任何读取副作用。
+
+[[csrsideeffects]]
+.判定 CSR 指令是否读取或写入指定 CSR 的条件
+[%autowidth,float="center",align="center",cols="<,^,^,^,^",options="header",]
+|===
+5+^|**寄存器操作数**
+|指令 |_rd_ 为 `x0` |_rs1_ 为 `x0` |读取 CSR |写入 CSR
+
+|insn:csrrw[] |是 |- |否 |是
+
+|insn:csrrw[] |否 |- |是 |是
+
+|insn:csrrs[]/insn:csrrc[] |- |是 |是 |否
+
+|insn:csrrs[]/insn:csrrc[] |- |否 |是 |是
+
+5+^|**立即数操作数**
+
+|指令 |_rd_ 为 `x0` |_uimm_=0 |读取 CSR |写入
+CSR
+
+|insn:csrrwi[] |是 |- |否 |是
+
+|insn:csrrwi[] |否 |- |是 |是
+
+|insn:csrrsi[]/insn:csrrci[] |- |是 |是 |否
+
+|insn:csrrsi[]/insn:csrrci[] |- |否 |是 |是
+|===
+
+[[norm:csr_side_effects]]
+<<csrsideeffects>> 汇总了 CSR 指令是否读取 CSR、写入 CSR 或执行这两种操作的行为。
+
+除读取或写入 CSR 所引发的副作用外，CSR 中的各个字段在写入时还可能产生副作用。insn:csrrw[] 和 insn:csrrwi[] 会引发所写入 CSR 中所有此类字段的副作用。[#norm:csr_rs1_uimm_side_effect]##仅当 _rs1_ 或 _uimm_ 参数中至少有一个与某字段对应的位被置位时，insn:csrrs[]、insn:csrrsi[]、insn:csrrc[] 和 insn:csrrci[] 才引发该字段的副作用。##
+[NOTE]
+====
+截至本文撰写时，还没有标准 CSR 在字段写入时产生副作用。对于这些 CSR，实现不必检查 _rs1_ 中的掩码值，以确定 insn:csrrs[] 或 insn:csrrc[] 是否存在字段写入副作用。
+
+不建议定义在字段写入时产生副作用的 CSR。
+====
+
+对于因 CSR 具有某个特定值而发生的任何事件或后果，若写入 CSR 使其获得该值，则由此产生的事件或后果称为此次写入的__间接效应__。RISC-V ISA 不将 CSR 写入的间接效应视为该写入的副作用。
+[NOTE]
+====
+CSR 访问副作用的一个例子是：读取某个特定 CSR 会使灯泡点亮，而向同一个 CSR 写入奇数值会使灯泡熄灭。假设写入偶数值没有影响。在这种情况下，读取和写入都具有控制灯泡是否点亮的副作用，因为这一状态并非仅由 CSR 值确定。（注意，先向 CSR 写入奇数值使灯熄灭，再读取使灯点亮，随后再次写入相同的奇数值，会使灯再次熄灭。因此，在最后一次写入时，使灯熄灭的并不是 CSR 值的变化。）
+
+另一方面，若将灯泡设置为只要某个特定 CSR 的值为奇数就点亮，那么灯的亮灭不视为写入 CSR 的副作用，而只是此类写入的间接效应。
+
+更具体地说，<<vol:priv,RISC-V 特权架构>>规定，某些 CSR 值组合会导致陷入。若显式写入 CSR 形成了触发陷入的条件，则该陷入不视为此次写入的副作用，而只是其间接效应。
+
+标准 CSR 的读取没有副作用，写入可能有副作用。自定义扩展可能添加这样的 CSR：其访问在读取或写入时具有副作用。
+====
+某些 CSR（例如已退休指令计数器 csr:instret[]）的值可能会在指令执行时因副作用而改变。在这些情况下，若 CSR 访问指令读取某个 CSR，则读取的是该指令执行前的值。若 CSR 访问指令写入此类 CSR，则执行显式写入，而不执行副作用导致的更新。尤其是，一条指令写入 csr:instret[] 的值，将是紧随其后的指令读取到的值。
+
+读取 CSR 的汇编器伪指令 insn:csrr[rd,csr] 编码为 insn:csrrs[rd,csr,x0]。写入 CSR 的汇编器伪指令 insn:csrw[csr,rs1] 编码为 insn:csrrw[x0,csr,rs1]，而 insn:csrwi[csr,uimm] 编码为 insn:csrrwi[x0,csr,uimm]。
+
+此外，还定义了在不需要旧值时置位或清零 CSR 位的汇编器伪指令：insn:csrs[csr,rs1]、insn:csrc[csr,rs1]、insn:csrsi[csr,uimm] 和 insn:csrci[csr,uimm]。
+
+[[_csr_access_ordering]]
+===== CSR 访问排序
+
+每个 RISC-V 硬件线程通常观察到自身的 CSR 访问（包括隐式 CSR 访问）按程序顺序执行。[#norm:csr_access_order]##具体而言，除非另有规定，对于程序顺序中位于此次访问之前、行为会修改 CSR 状态或受 CSR 状态影响的任何指令，CSR 访问应在其执行之后进行；对于程序顺序中位于此次访问之后、具有此类行为的任何指令，CSR 访问应在其执行之前进行。##此外，[#norm:csrr_order]##显式 CSR 读取返回该指令执行前的 CSR 状态##，而[#norm:csrw_order]##显式 CSR 写入会抑制并覆盖同一指令对同一 CSR 的任何隐式写入或修改##。
+
+[#norm:csr_side_effects_synchronous]##同样，显式 CSR 访问产生的任何副作用，通常都可观察到其按程序顺序同步发生。除非另有规定，紧随其后的下一条指令即可观察到此类副作用的全部后果，先前的指令不会乱序观察到任何后果。##（注意前文对 CSR 写入的副作用与间接效应所作的区分。）
+
+[#norm:csr_weakly_ordered]##对于 RVWMO 内存一致性模型（<<memorymodel>>），默认情况下 CSR 访问采用弱排序，因此其他硬件线程或设备观察到的 CSR 访问顺序可能不同于程序顺序。##[#norm:csr_memory_access_ordering]##此外，CSR 访问相对于显式内存访问没有排序保证，除非 CSR 访问会改变执行该显式内存访问的指令的执行行为，或者 CSR 访问与显式内存访问通过内存模型定义的语法依赖关系或 <<sec:memory-ordering-pmas>> 中定义的排序要求建立了排序。##若要在所有其他情况下强制实现排序，软件宜在相关访问之间执行 insn:fence[] 指令。[#norm:csr_fence_ordering]##就 insn:fence[] 指令而言，CSR 读访问归类为设备输入（I），CSR 写访问归类为设备输出（O）。##
+[NOTE]
+====
+简单来说，CSR 空间可视为 <<sec:memory-ordering-pmas>> 所定义的弱排序内存映射 I/O 区域。因此，CSR 访问相对于所有其他访问的顺序，与对此类区域的内存映射 I/O 访问顺序一样，受相同机制的约束。
+
+施加这些 CSR 排序约束，是为了能够对主内存访问和内存映射 I/O 访问与 CSR 访问进行排序；这里所指的 CSR 访问对设备或其他硬件线程可见，或者受其影响。示例包括 `time`、`cycle` 和 `mcycle` CSR，以及 `mip` 和 `sip` 等反映待处理中断的 CSR。注意，此类 CSR 的隐式读取（例如，因 `mip` 变化而触发中断）也按设备输入进行排序。
+
+大多数 CSR（例如 csr:fcsr[]）对其他硬件线程不可见；在全局内存顺序中，相对于 insn:fence[] 指令自由重排这些 CSR 的访问，并不违反本规范。
+====
+[#norm:csr_strongly_ordered]##硬件平台可规定对某些 CSR 的访问采用强排序，其定义见 <<sec:memory-ordering-pmas>>。对强排序 CSR 的访问，无论相对于弱排序 CSR 的访问，还是相对于内存映射 I/O 区域的访问，都具有更强的排序约束。##
+
+[NOTE]
+====
+有关在全局内存顺序中对 CSR 访问进行重排序的规则，可能更适合移至 <<memorymodel>>，该节介绍 RVWMO 内存一致性模型。
+====

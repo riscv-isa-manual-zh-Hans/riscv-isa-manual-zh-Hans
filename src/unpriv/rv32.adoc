@@ -1,0 +1,586 @@
+[[rv32]]
+=== RV32I 基础整数指令集
+
+本节描述 RV32I 基础整数指令集。
+
+[NOTE]
+====
+RV32I 的设计足以作为编译器目标并支持现代操作系统环境。该 ISA 的设计还旨在减少最小实现所需的硬件。RV32I 包含 40 条不同的指令，不过，简单实现可能用一条始终陷入的 insn:system[] 硬件指令来实现 insn:ecall[]/insn:ebreak[] 指令，并可能将 insn:fence[] 指令实现为一条 insn:nop[]，使基础指令总数减至 38 条。RV32I 能模拟几乎任何其他非特权 ISA 扩展（但 ext:a[] 和其他 ext:za*[] 扩展除外，它们需要额外的硬件支持才能实现原子性）。
+
+实际上，包含机器模式特权架构的硬件实现还需要 extlink:zicsr[] 扩展中的 6 条 CSR 指令。
+
+基础整数 ISA 的子集可能有助于教学，但基础 ISA 的定义使实际硬件实现除了省略非对齐访存支持并将所有 insn:system[] 指令视为同一个陷阱外，几乎没有理由再采用子集。
+====
+
+[NOTE]
+====
+标准的 RISC-V 汇编语言语法记载于《汇编程序员手册》cite:[riscv-asm-manual]。
+====
+
+[NOTE]
+====
+大部分关于 RV32I 的说明也适用于 RV64I 基础指令集。
+====
+
+[[_programmers_model_for_base_integer_isa]]
+==== 基础整数 ISA 的程序员模型
+
+<<gprs>> 展示了基础整数 ISA 的非特权状态。
+[#norm:rv32i_xreg_sz]##对于 RV32I，32 个 `x` 寄存器的宽度均为 32 位，即 XLEN=32。##
+[#norm:x0eq0]##寄存器 `x0` 的所有位均硬连线为 0。##
+[#norm:rv32i_rv64i_other_xregs]##通用寄存器 `x1`{endash}``x31`` 保存的值，可由不同指令解释为一组布尔值、补码有符号二进制整数或无符号二进制整数。##
+
+[[norm:pcreg_op]]
+另有一个非特权寄存器：程序计数器 `pc`，用于保存当前指令的地址。
+
+[[gprs]]
+.RISC-V base unprivileged integer register state
+include::images/bytefield/gprs.edn[]
+
+[NOTE]
+====
+基础整数 ISA 中没有专用的栈指针或子程序返回地址链接寄存器；指令编码允许将任何 `x` 寄存器用于这些用途。但是，标准软件调用约定使用寄存器 `x1` 保存调用的返回地址，寄存器 `x5` 可用作备用链接寄存器。标准调用约定使用寄存器 `x2` 作为栈指针。
+
+硬件可选择加速使用 `x1` 或 `x5` 的函数调用和返回。见 JAL 和 JALR 指令的描述。
+
+可选的压缩 16 位指令格式基于 `x1` 是返回地址寄存器、`x2` 是栈指针这一假设而设计。使用其他约定的软件仍能正确运行，但代码大小可能增加。
+
+可用架构寄存器的数量会显著影响代码大小、性能和能耗。尽管可以认为，对于运行编译后代码的整数 ISA，16 个寄存器已经足够，但使用 3 地址格式时，不可能在 16 位指令中编码支持 16 个寄存器的完整 ISA。2 地址格式虽然可行，但会增加指令数量并降低效率。我们希望避免采用中间指令长度（如 Xtensa 的 24 位指令），以简化基础硬件实现；一旦采用 32 位指令长度，便能轻松支持 32 个整数寄存器。较多的整数寄存器也有助于提高高性能代码的性能，这类代码可能大量使用循环展开、软件流水线和缓存分块。
+
+基于这些原因，我们为 RV32I 选择了 32 个整数寄存器这一常规规模。动态寄存器使用往往集中于少数频繁访问的寄存器，寄存器堆实现可经过优化，以降低频繁访问这些寄存器时的能耗 cite:[jtseng:sbbci]。可选的压缩 16 位指令格式大多只访问 8 个寄存器，因此能提供紧凑的指令编码；如有需要，额外的指令集扩展可支持大得多的寄存器空间（扁平或分层均可）。
+
+针对资源受限的嵌入式应用，我们定义了仅有 16 个寄存器的 RV32E 子集（<<rv32e>>）。
+====
+
+[[_base_instruction_formats]]
+==== 基础指令格式
+
+在基础 RV32I ISA 中，有 4 种核心指令格式（R/I/S/U），如 <<base_instr>> 所示。所有格式的长度均固定为 32 位。基础 ISA 的 IALIGN=32，这意味着指令应在内存中按 4 字节边界对齐。
+[#norm:taken_cti_misaligned_exc]##当实际发生跳转的分支或无条件跳转的目标地址未按 IALIGN 位对齐时，产生指令地址非对齐异常。该异常在分支或跳转指令上报告，而不是在目标指令上报告。##
+[#norm:cond_br_no_ia_misaligned_exc_not_taken]##未发生跳转的条件分支不产生指令地址非对齐异常。##
+
+[NOTE]
+====
+加入长度为 16 位或 16 位的其他奇数倍的指令扩展时（即 IALIGN=16），基础 ISA 指令的对齐约束放宽至 2 字节边界。
+
+在会导致指令非对齐的分支或跳转指令上报告指令地址非对齐异常，既有助于调试，也能简化 IALIGN=32 系统的硬件设计，因为在这类系统中，只有这些地方可能出现非对齐。
+====
+
+解码保留指令时的行为未作规定（UNSPECIFIED）。
+
+[NOTE]
+====
+某些平台可能要求为标准用途保留的操作码引发非法指令异常。其他平台可能允许将保留的操作码空间用于不符合规范的扩展。
+====
+
+RISC-V ISA 将源寄存器（_rs1_ 和 _rs2_）及目标寄存器（_rd_）在所有格式中的位置保持相同，以简化译码。在基础 ISA 中，立即数始终进行符号扩展，通常紧凑排列在指令最左侧的可用位中，其位分配旨在降低硬件复杂度。具体而言，所有立即数的符号位始终位于指令的第 31 位，以提高符号扩展电路的速度。
+
+include::images/wavedrom/instruction-formats.edn[]
+[[base_instr,Base instruction formats]]
+RISC-V 基础指令格式。每个立即数子字段均标注所生成立即数值中的位位置（_imm[x]_），而非像通常做法那样标注其在指令立即数字段内的位位置。
+
+[NOTE]
+====
+寄存器指定符的译码通常位于实现的关键路径上，因此，所选指令格式将所有寄存器指定符在所有格式中保持在相同位置，代价是必须跨格式移动立即数位（RISC-IV，即 SPUR，也具有这一特性 cite:[spur-jsscc1989]）。
+
+实际上，大多数立即数要么很小，要么需要占用全部 XLEN 位。我们选择非对称的立即数划分方式（常规指令中为 12 位，另有一条提供 20 位立即数的专用加载高位立即数指令），以增加常规指令可用的操作码空间。
+
+对立即数采用符号扩展，是因为我们没有观察到像 MIPS ISA 那样对某些立即数使用零扩展的益处，并且希望尽可能保持 ISA 简单。
+====
+
+[[_immediate_encoding_variants]]
+==== 立即数编码变体
+
+根据立即数的处理方式，指令格式还有另外两种变体（B/J），如 <<baseinstformatsimm>> 所示。
+
+include::images/wavedrom/immediate-variants.edn[]
+[[baseinstformatsimm,Base instruction formats immediate variants.]]
+//.RISC-V base instruction formats showing immediate variants.
+
+
+S 和 B 格式之间的唯一区别在于，B 格式使用 12 位立即数字段编码以 2 为倍数的分支偏移量。B 格式没有按照惯例由硬件将指令编码立即数的所有位左移 1 位，而是让中间位（_imm[10:1]_）和符号位保持在固定位置，同时由 S 格式中的最低位（_inst[7]_）在 B 格式中编码一个高位。
+
+同样，U 和 J 格式之间的唯一区别是，20 位立即数左移 12 位形成 U 型立即数，左移 1 位形成 J 型立即数。U 和 J 格式立即数中指令位的位置经过选择，以最大限度增加与其他格式以及两种格式彼此之间的重叠。
+
+<<immtypes>> 展示了每种基础指令格式生成的立即数，并通过标注说明立即数值的每一位由哪个指令位（_inst[y]_）生成。
+
+[[immtypes, Immediate types]]
+include::images/wavedrom/i-immediate.edn[]
+
+include::images/wavedrom/s-immediate.edn[]
+
+include::images/wavedrom/b-immediate.edn[]
+
+include::images/wavedrom/u-immediate.edn[]
+
+.Types of immediate produced by RISC-V instructions.
+include::images/wavedrom/j-immediate.edn[]
+
+
+这些字段使用构造其值所用的指令位进行标注。符号扩展始终使用 _inst[31]_。
+
+[NOTE]
+====
+对立即数而言，符号扩展是最关键的操作之一（尤其是 XLEN>32 时）。在 RISC-V 中，所有立即数的符号位始终保存在指令的第 31 位，使符号扩展能与指令译码并行进行。
+
+尽管更复杂的实现可能分别为分支和跳转计算设置加法器，因而不会因不同类型指令的立即数位保持位置不变而获益，但我们希望降低最简单实现的硬件成本。通过循环移动 B 和 J 型立即数的指令编码位，而不是使用动态硬件多路复用器将立即数乘以 2，指令信号扇出和立即数多路复用器成本约降低一半。这种打乱的立即数编码给静态编译或预编译增加的时间可忽略不计。动态生成指令会产生少量额外开销，但最常见的短前向分支具有简单直接的立即数编码。
+====
+
+[[_integer_computational_instructions]]
+==== 整数计算指令
+
+大多数整数计算指令对整数寄存器堆中所保存值的 XLEN 位进行运算。整数计算指令或者使用 I 型格式编码为寄存器-立即数操作，或者使用 R 型格式编码为寄存器-寄存器操作。两类指令的目标寄存器均为 _rd_。整数计算指令均不会引发算术异常。
+
+[NOTE]
+====
+我们没有在基础指令集中为整数算术运算的溢出检查加入专门的指令集支持，因为许多溢出检查都能利用 RISC-V 分支以较低成本实现。无符号加法的溢出检查只需在加法后增加一条分支指令：insn:add[t0,t1,t2]；insn:bltu[t0,t1,overflow]。
+
+对于有符号加法，若已知一个操作数的符号，则只需在加法后增加一条分支指令进行溢出检查：insn:addi[t0,t1,+imm]；insn:blt[t0,t1,overflow]。这涵盖了与立即数操作数相加的常见情况。
+
+对于一般的有符号加法，加法后还需要增加 3 条指令，其依据是：当且仅当另一个操作数为负数时，所得和会小于其中一个操作数。
+
+[source,asm]
+....
+    add t0, t1, t2
+    slti t3, t2, 0
+    slt t4, t0, t1
+    bne t3, t4, overflow
+....
+
+在 RV64I 中，通过比较 insn:add[] 和 insn:addw[] 对操作数的计算结果，可以进一步优化 32 位有符号加法的检查。
+====
+
+[[_integer_register_immediate_instructions]]
+===== 整数寄存器-立即数指令
+
+include::images/wavedrom/integer-computational.edn[]
+//.Integer Computational Instructions
+
+[#norm:addi_op]##insn:addi[] 将符号扩展后的 12 位立即数与寄存器 _rs1_ 相加。##
+[#norm:addi_overflow]##忽略算术溢出，结果仅取运算结果的低 XLEN 位。##
+insn:addi[rd,rs1,0] 用于实现汇编器伪指令 insn:mv[rd,rs1]。
+
+[#norm:slti_sltiu_op]##insn:slti[]（小于立即数则置位）在寄存器 _rs1_ 和符号扩展后的立即数均视为有符号数时，若前者小于后者，则将值 1 写入寄存器 _rd_，否则将 0 写入 _rd_。insn:sltiu[] 与其类似，但将两个值作为无符号数进行比较（即先将立即数符号扩展至 XLEN 位，再将其视为无符号数）。##
+注意，insn:sltiu[rd,rs1,1] 在 _rs1_ 等于 0 时将 _rd_ 置为 1，否则将 _rd_ 置为 0（汇编器伪指令 insn:seqz[rd,rs]）。
+
+[#norm:andi_ori_xori_op]##insn:andi[]、insn:ori[] 和 insn:xori[] 是逻辑运算，分别对寄存器 _rs1_ 与符号扩展后的 12 位立即数执行按位与、或和异或运算，并将结果写入 _rd_。##
+注意，insn:xori[rd,rs1,-1] 对寄存器 _rs1_ 执行按位逻辑取反（汇编器伪指令 insn:not[rd,rs]）。
+
+include::images/wavedrom/int-comp-slli-srli-srai.edn[]
+[[int-comp-slli-srli-srai]]
+//.Integer register-immediate, SLLI, SRLI, SRAI
+
+常量移位编码为 I 型格式的一种特例。待移位操作数位于 _rs1_ 中，移位量编码在 I 型立即数字段的低 5 位中。右移类型编码在第 30 位中。
+[#norm:slli_op]##insn:slli[] 是逻辑左移（向低位移入 0）；##[#norm:srli_op]##insn:srli[] 是逻辑右移（向高位移入 0）；##以及[#norm:srai_op]##insn:srai[] 是算术右移（将原符号位复制到空出的高位）。##
+
+include::images/wavedrom/int-comp-lui-aiupc.edn[]
+[[int-comp-lui-aiupc]]
+//.Integer register-immediate, U-immediate
+
+insn:lui[]（加载高位立即数）用于构建 32 位常量，并采用 U 型格式。
+[#norm:lui_op]##insn:lui[] 将 32 位 U 型立即数值写入目标寄存器 _rd_，并将最低 12 位填为 0。##
+
+insn:auipc[]（将高位立即数加到 `pc` 上）用于构建 `pc` 相对地址，并采用 U 型格式。
+[#norm:auipc_op]##insn:auipc[] 根据 U 型立即数生成一个 32 位偏移量，将最低 12 位填为 0，再将此偏移量与 insn:auipc[] 指令的地址相加，然后将结果写入寄存器 _rd_。##
+
+[NOTE]
+====
+insn:lui[] 和 insn:auipc[] 的汇编语法不表示 U 型立即数的低 12 位，这些位始终为 0。
+
+insn:auipc[] 指令支持用两条指令组成的序列，在控制流转移和数据访问中访问相对 `pc` 的任意偏移地址。insn:auipc[] 与 insn:jalr[] 中的 12 位立即数组合，可以将控制转移到任意 32 位 `pc` 相对地址；insn:auipc[] 加上常规加载或存储指令中的 12 位立即数偏移量，则可访问任意 32 位 `pc` 相对数据地址。
+
+将 U 型立即数设为 0 即可获得当前 `pc`。虽然也可以使用 insn:jal[] +4 指令获取局部 `pc`（即 insn:jal[] 之后那条指令的 `pc`），但在较简单的微架构中，这可能导致流水线中断，而在较复杂的微架构中，则可能污染 BTB 结构。
+====
+
+[[_integer_register_register_instructions]]
+===== 整数寄存器-寄存器指令
+
+RV32I 定义了若干 R 型算术运算。[#norm:R-type_operands]##所有运算都读取 _rs1_ 和 _rs2_ 寄存器作为源操作数，并将结果写入寄存器 _rd_。## _funct7_ 和 _funct3_ 字段用于选择运算类型。
+
+include::images/wavedrom/int-reg-reg.edn[]
+[[int-reg-reg]]
+//.Integer register-register
+
+[#norm:add_op]##insn:add[] 执行 _rs1_ 与 _rs2_ 的加法。##
+[#norm:sub_op]##insn:sub[] 执行从 _rs1_ 中减去 _rs2_ 的减法。##
+[#norm:add_sub_overflow]##忽略溢出，并将结果的低 XLEN 位写入目标寄存器 _rd_。##
+[#norm:slt_sltu_op]##insn:slt[] 和 insn:sltu[] 分别执行有符号比较和无符号比较，若 _rs1_ 小于 _rs2_，则将 1 写入 _rd_，否则写入 0。##
+注意，若 _rs2_ 不等于 0，insn:sltu[rd,x0,rs2] 将 _rd_ 置为 1，否则将 _rd_ 置为 0（汇编器伪指令 insn:snez[rd,rs]）。
+[#norm:and_or_xor_op]##insn:and[]、insn:or[] 和 insn:xor[] 执行按位逻辑运算。##
+
+[#norm:sll_srl_sra_op]##insn:sll[]、insn:srl[] 和 insn:sra[] 分别对寄存器 _rs1_ 中的值执行逻辑左移、逻辑右移和算术右移，移位量由寄存器 _rs2_ 的低 5 位给出。##
+
+[[_insnnop_instruction]]
+===== insn:nop[] 指令
+
+include::images/wavedrom/nop.edn[]
+[[nop]]
+//.NOP instructions
+
+[#norm:nop_op]##除推进 `pc` 并递增任何适用的性能计数器外，insn:nop[] 指令不改变任何架构可见状态。## [#norm:nop_enc]##insn:nop[] 编码为 insn:addi[x0,x0,0]。##
+
+[NOTE]
+====
+insn:nop[] 可用于将代码段对齐到在微架构上有重要意义的地址边界，或为内联代码修改预留空间。尽管 insn:nop[] 有多种可能的编码方式，我们仍定义了一种规范 insn:nop[] 编码，以支持微架构优化，并使反汇编输出更易读。其他 insn:nop[] 编码则供 <<rv32i-hints>> 使用。
+
+选择 insn:addi[] 作为 insn:nop[] 的编码，是因为若未在译码阶段优化掉，它在各类系统中执行时最有可能占用最少资源。具体而言，该指令只读取一个寄存器。此外，由于加法是最常见的运算，超标量设计中更有可能提供 insn:addi[] 功能单元。具体而言，地址生成功能单元能使用基址加偏移量地址计算所需的同一硬件执行 insn:addi[]，而寄存器-寄存器 insn:add[] 或逻辑/移位运算则需要额外的硬件。
+====
+
+[[_control_transfer_instructions]]
+==== 控制转移指令
+
+RV32I 提供两类控制转移指令：无条件跳转和条件分支。[#norm:no_cti_delay_slots]##RV32I 中的控制转移指令__不__具有架构可见的延迟槽。##
+
+[#norm:ia_fault_exc_on_target]##若在跳转或条件成立分支的目标上发生指令访问故障或指令页错误异常，则在目标指令上报告该异常，而非在跳转或分支指令上报告。##
+
+[[_unconditional_jumps]]
+===== 无条件跳转
+insn:jal[]（跳转并链接）指令采用 J 型格式，其中 J 型立即数编码以 2 字节为倍数的有符号偏移量。[#norm:jal_target]##该偏移量经符号扩展后与跳转指令的地址相加，形成跳转目标地址。##因此，跳转目标可位于 {pm}1{nbsp}MiB 的范围内。[#norm:jal_op]##insn:jal[] 将跳转指令之后那条指令的地址（`pc`+4）存入寄存器__rd__。##标准软件调用约定使用 `x1` 作为返回地址寄存器，使用 `x5` 作为备用链接寄存器。
+
+[NOTE]
+====
+备用链接寄存器支持调用毫代码例程（例如，在压缩代码中保存和恢复寄存器的例程），同时保留常规返回地址寄存器。选择寄存器 `x5` 作为备用链接寄存器，是因为它在标准调用约定中映射为临时寄存器，而且其编码与常规链接寄存器仅相差 1 位。
+====
+
+普通无条件跳转（汇编器伪指令 insn:j[]）编码为 __rd__=`x0` 的 insn:jal[]。
+
+include::images/wavedrom/ct-unconditional.edn[]
+[[ct-unconditional]]
+//.The unconditional-jump instruction, JAL
+
+间接跳转指令 insn:jalr[]（跳转并链接寄存器）采用 I 型编码。[#norm:jalr_target]##将符号扩展的 12 位 I 型立即数与寄存器__rs1__相加，再将结果的最低有效位清零，由此获得目标地址。##[#norm:jalr_op]##将跳转指令之后那条指令的地址（`pc`+4）写入寄存器__rd__。##若不需要该结果，可将寄存器 `x0` 用作目的寄存器。
+
+普通无条件间接跳转（汇编器伪指令 insn:jr[]）编码为 __rd__=`x0` 的 insn:jalr[]。标准调用约定中的过程返回（汇编器伪指令 insn:ret[]）编码为 __rd__=`x0`、__rs1__=`x1` 且 __imm__=0 的 insn:jalr[]。
+
+include::images/wavedrom/ct-unconditional-2.edn[]
+[[ct-unconditional-2]]
+//.The indirect unconditional-jump instruction, JALR
+
+[NOTE]
+====
+insn:jal[] 使用 `pc` 相对寻址。insn:jalr[] 使用寄存器间接寻址。在 RV32I 中，insn:lui[] 后接 insn:jalr[] 可跳转到任意对齐的 32 位绝对地址。insn:jalr[] 的立即数保存目标地址的低 12 位。对于位置无关代码，insn:auipc[] 后接 insn:jalr[] 对相对于 insn:auipc[] 指令地址的偏移量采用相同的拆分方式，从而可跳转到任意对齐的 32 位 `pc` 相对地址。
+
+请注意，与条件分支指令不同，insn:jalr[] 指令并不将 12 位立即数视为 2 字节的倍数。这样可避免硬件再多支持一种立即数格式。实际上，insn:jalr[] 的大多数用法要么立即数为零，要么与 insn:lui[] 或 insn:auipc[] 配对使用，因此范围的略微缩小并不显著。
+
+计算 insn:jalr[] 目标地址时将最低有效位清零，既可略微简化硬件，也允许使用函数指针的低位存储辅助信息。尽管在这种情况下可能会略微削弱错误检查能力，但实际上，跳转到错误的指令地址通常会很快引发异常。
+
+当基址寄存器 __rs1__=`x0` 时，insn:jalr[] 可从地址空间中的任意位置，通过单条指令调用位于最低 2{nbsp}KiB 或最高 2{nbsp}KiB 地址区域中的子例程，这可用于实现对小型运行时库的快速调用。或者，ABI 可专门指定一个通用寄存器，指向地址空间中其他位置的库。
+====
+
+[[norm:jump_misaligned_exception]]
+若目标地址未按 4 字节边界对齐，insn:jal[] 和 insn:jalr[] 指令将产生指令地址非对齐异常。
+
+[NOTE]
+====
+在 IALIGN=16 的机器上（例如带有压缩指令集扩展 ext:c[] 的机器），不可能发生指令地址非对齐异常。
+====
+
+返回地址预测栈是高性能取指单元的常见特性，但要有效发挥作用，需要准确检测用于过程调用和返回的指令。对 RISC-V 而言，有关指令用途的提示通过所用的寄存器编号隐式编码。insn:jal[] 指令宜仅在 __rd__ 为 `x1` 或 `x5` 时，将返回地址压入返回地址栈（RAS）。insn:jalr[] 指令宜按 <<norm:jalr_ras_hints_tbl>> 所示对 RAS 执行压入/弹出操作。
+
+[[norm:jalr_ras_hints_tbl]]
+.insn:jalr[] 指令寄存器操作数中编码的返回地址栈预测提示
+[%autowidth,float="center",align="center",cols="^,^,^,<",options="header"]
+|===
+|_rd_ 为 _x1/x5_ |_rs1_ 为 _x1/x5_ |_rd_=_rs1_ |RAS 操作
+
+|否 |否 |-- |无
+
+|否 |是 |-- |弹出
+
+|是 |否 |-- |压入
+
+|是 |是 |否 |先弹出，再压入
+
+|是 |是 |是 |压入
+|===
+
+
+[NOTE]
+====
+其他一些 ISA 在间接跳转指令中增加了显式提示位，以指导返回地址栈操作。我们使用与寄存器编号和调用约定绑定的隐式提示，以减少这些提示占用的编码空间。
+
+当 __rs1__ 和 __rd__ 指定两个不同的链接寄存器（`x1` 和 `x5`）时，RAS 既弹出又压入，以支持协程。若 __rs1__ 和 __rd__ 是同一个链接寄存器（`x1` 或 `x5`），则仅压入 RAS，以便对以下序列进行宏操作融合：insn:lui[ra,imm20]; insn:jalr[ra,imm12(ra)] 和 insn:auipc[ra,imm20]; insn:jalr[ra,imm12(ra)]。
+====
+
+[[_conditional_branches]]
+===== 条件分支
+
+所有分支指令均采用 B 型指令格式。[#norm:br_target]##12 位 B 型立即数编码以 2 字节为倍数的有符号偏移量。该偏移量经符号扩展后与分支指令的地址相加，得到目标地址。##条件分支的范围为 {pm}4{nbsp}KiB。
+
+include::images/wavedrom/ct-conditional.edn[]
+[[ct-conditional]]
+//.Conditional branches
+
+分支指令比较两个寄存器。[#norm:beq_bne_op]##insn:beq[] 和 insn:bne[] 分别在寄存器__rs1__与__rs2__相等或不相等时进行分支跳转。##[#norm:blt_bltu_op]##insn:blt[] 和 insn:bltu[] 分别采用有符号和无符号比较，在 __rs1__ 小于 __rs2__ 时进行分支跳转。##[#norm:bge_bgeu_op]##insn:bge[] 和 insn:bgeu[] 分别采用有符号和无符号比较，在 __rs1__ 大于或等于 __rs2__ 时进行分支跳转。##注意，对调 insn:blt[]、insn:bltu[]、insn:bge[] 和 insn:bgeu[] 的操作数，可分别合成 insn:bgt[]、insn:bgtu[]、insn:ble[] 和 insn:bleu[]。
+
+[NOTE]
+====
+由于任何负索引的比较结果都会大于任何非负边界值，因此可用单条 insn:bltu[] 指令检查有符号数组边界。
+====
+
+软件宜进行优化，使顺序代码路径成为最常见的路径，并将不常执行的代码路径置于行外。软件还宜假定，至少在首次遇到分支时，后向分支会被预测为跳转，而前向分支会被预测为不跳转。动态预测器宜快速学习任何可预测的分支行为。
+
+与某些其他架构不同，RISC-V 中的无条件分支宜始终使用跳转指令（__rd__=`x0` 的 insn:jal[]），而不宜使用条件恒为真的条件分支指令。RISC-V 跳转同样采用 `pc` 相对寻址，其支持的偏移范围远大于分支指令，而且不会污染条件分支预测表。
+
+[NOTE]
+====
+条件分支的设计包含两个寄存器之间的算术比较操作（PA-RISC、Xtensa 和 MIPS R6 也采用这种做法），而不是使用条件码（x86、ARM、SPARC、PowerPC），也不是仅将一个寄存器与零比较（Alpha、MIPS），或仅比较两个寄存器是否相等（MIPS）。这一设计源于以下观察：比较并分支组合指令适合常规流水线，既避免增加条件码状态或使用临时寄存器，又能减少静态代码大小和动态取指流量。另一点是，与零比较需要不可忽略的电路延迟（特别是在先进工艺转向静态逻辑之后），因此其开销几乎与算术数值大小比较相当。融合比较与分支指令的另一个优势是，能在前端指令流中更早地发现分支，从而更早进行预测。当多条分支可依据同一条件码决定是否跳转时，采用条件码的设计或许具有优势，但我们认为这种情况相对少见。
+
+我们曾考虑在指令编码中加入静态分支提示，但最终未纳入。这些提示可减轻动态预测器的压力，但需要更多指令编码空间，并且需要软件性能剖析才能获得最佳效果；若生产运行与剖析运行不匹配，还可能导致性能不佳。
+
+我们曾考虑条件传送和谓词指令，但最终未纳入；它们可有效替代不可预测的短前向分支。条件传送是两者中较简单的一种，但难以用于可能引发异常的条件代码（内存访问和浮点运算）。谓词执行会为系统增加额外的标志状态，增加用于置位和清零标志的额外指令，并为每条指令增加额外编码开销。条件传送和谓词指令都会增加乱序微架构的复杂性：若谓词为假，需要将目的架构寄存器的原值复制到重命名后的目的物理寄存器中，因此会增加一个隐含的第三个源操作数。此外，在编译时静态决定使用谓词执行而非分支，对于编译器训练集中未包含的输入，可能导致性能降低，尤其是不可预测的分支本就少见，且随着分支预测技术的进步会变得更加少见。
+
+我们注意到，存在多种微架构技术，可将不可预测的短前向分支动态转换为内部谓词代码，以避免分支误预测时冲刷流水线的开销 cite:[heil-tr1996]、cite:[Klauser-1998]、cite:[Kim-micro2005]，并且这些技术已在商用处理器中实现 cite:[ibmpower7]。最简单的技术只是减少从误预测的短前向分支恢复的开销：仅冲刷分支阴影中的指令，而不是整个取指流水线；或者利用宽取指或空闲取指槽，从分支两侧获取指令。针对乱序核的更复杂技术会为分支阴影中的指令添加内部谓词，由分支指令写入内部谓词值，使该分支及其后续指令能相对于其他代码进行推测执行和乱序执行。
+====
+
+[#norm:branch_misaligned_taken_exception]##若目标地址未按 4 字节边界对齐且分支条件为真，条件分支指令将产生指令地址非对齐异常。##[#norm:branch_misaligned_untaken_exception]##若分支条件为假，则不会产生指令地址非对齐异常。##
+
+[NOTE]
+====
+在 IALIGN=16 的机器上（例如带有压缩指令集扩展 ext:c[] 的机器），不可能发生指令地址非对齐异常。
+====
+
+[[ldst]]
+==== 加载和存储指令
+RV32I 是一种加载-存储架构，只有加载和存储指令访问内存，算术指令仅对 CPU 寄存器进行操作。RV32I 提供按字节寻址的 32 位地址空间。EEI 将定义哪些指令可合法访问地址空间的哪些部分（例如，某些地址可能为只读，或仅支持字访问）。[#norm:load_exc_x0]##目的寄存器为 `x0` 的加载即使会丢弃加载值，仍应引发任何异常并产生任何其他副作用。##
+
+[#norm:endianness]##EEI 将定义内存系统采用小端序还是大端序。##[#norm:ldst_endian_byte_invariant]##在 RISC-V 中，字节序具有字节地址不变性。##
+
+[NOTE]
+====
+在字节序具有字节地址不变性的系统中，以下性质成立：若以某种字节序将一个字节存入内存中的某个地址，则以任意字节序从该地址加载一个字节，都会返回所存储的值。
+
+在小端序配置中，多字节存储将寄存器的最低有效字节写入最低的内存字节地址，其余寄存器字节按权值递增的顺序依次写入。加载也同样将较低内存字节地址的内容传送到寄存器中权值较低的字节。
+
+在大端序配置中，多字节存储将所存储值的最高有效字节写入最低的内存字节地址，该值的其余字节按权值递减的顺序依次写入。加载也同样将较高内存字节地址的内容传送到寄存器中权值较低的字节。
+====
+
+include::images/wavedrom/load-store.edn[]
+[[load-store,load and store]]
+//.Load and store instructions
+
+加载和存储指令在寄存器与内存之间传送值。加载采用 I 型格式编码，存储采用 S 型格式。[#norm:ldst_ea]##将寄存器__rs1__与符号扩展的 12 位偏移量相加，得到有效地址。##[#norm:load_op]##加载将值从内存复制到寄存器__rd__。##[#norm:store_op]##存储将寄存器__rs2__中的值复制到内存。##
+
+[#norm:lw_op]##insn:lw[] 指令将内存中的 32 位值加载到__rd__。##[#norm:lh_op]##insn:lh[] 从内存加载 16 位值，先将其符号扩展为 32 位，再存入__rd__。##[#norm:lhu_op]##insn:lhu[] 从内存加载 16 位值，但先将其零扩展为 32 位，再存入__rd__。##[#norm:lb_lbu_op]##insn:lb[] 和 insn:lbu[] 对 8 位值的定义与此类似。##[#norm:sw_sh_sb_op]##insn:sw[]、insn:sh[] 和 insn:sb[] 指令分别将寄存器__rs2__的低 32 位、低 16 位和低 8 位存入内存。##
+
+无论 EEI 如何规定，[#norm:ldst_no_exc_aligned]##有效地址自然对齐的加载和存储都不应引发地址非对齐异常。##[#norm:misaligned_ldst_eei_dependent_behavior]##有效地址未与所访问的数据类型自然对齐（即有效地址不能被以字节为单位的访问大小整除）的加载和存储，其行为取决于 EEI。##
+
+EEI 可保证完全支持非对齐加载和存储，因此在执行环境内运行的软件将永远不会遇到包含型或致命的地址非对齐陷阱。在这种情况下，[#norm:misaligned_ldst_hw_support]##非对齐加载和存储可由硬件处理，也可通过不可见地陷入执行环境实现来处理，或者根据地址将硬件与不可见陷阱结合使用。##
+
+EEI 可能不保证以不可见方式处理非对齐加载和存储。在这种情况下，[#norm:misaligned_ldst_exc_type]##未自然对齐的加载和存储既可成功完成执行，也可引发异常。所引发的异常可以是地址非对齐异常，也可以是访问故障异常。对于除存在非对齐问题外原本能够完成的内存访问，若不宜模拟该非对齐访问，则可引发访问故障异常，而非地址非对齐异常，例如对内存区域的访问具有副作用时。##[#norm:misaligned_ldst_contained_or_fatal_trap]##当 EEI 不保证以不可见方式处理非对齐加载和存储时，EEI 应明确由地址非对齐引起的异常会导致包含型陷阱（允许执行环境内运行的软件处理该陷阱），还是致命陷阱（终止执行）。##
+
+[NOTE]
+====
+移植遗留代码时，偶尔需要非对齐访问；在使用任何形式的打包 SIMD 扩展或处理外部打包数据结构时，非对齐访问也有助于提升应用程序的性能。之所以允许 EEI 选择通过常规加载和存储指令支持非对齐访问，是为了便于在硬件中增加非对齐访问支持。另一种方案本可在基础 ISA 中禁止非对齐访问，然后再为非对齐访问提供单独的 ISA 支持，具体可采用帮助软件处理非对齐访问的特殊指令，或采用用于非对齐访问的新硬件寻址模式。特殊指令难以使用，会使 ISA 复杂化，并且常常会引入新的处理器状态（例如 SPARC VIS 的对齐地址偏移寄存器），或使访问现有处理器状态变得复杂（例如 MIPS LWL/LWR 的部分寄存器写入）。此外，对于面向循环的打包 SIMD 代码，操作数非对齐时的额外开销会促使软件根据操作数对齐方式提供多种循环形式，这使代码生成复杂化并增加循环启动开销。新的非对齐硬件寻址模式会占用相当多的指令编码空间，或要求采用非常简化的寻址模式（例如仅支持寄存器间接寻址）。
+====
+
+即使非对齐加载和存储成功完成，这些访问也可能因实现不同而执行得极慢（例如通过不可见陷阱实现时）。此外，[#norm:ldst_atomicity_for_aligned]##自然对齐的加载和存储保证以原子方式执行##，非对齐加载和存储则可能不具有原子性，因此需要额外的同步来确保原子性。
+
+[NOTE]
+====
+我们不强制规定非对齐访问的原子性，以便执行环境实现能够使用不可见的机器陷阱和软件处理程序来处理部分或全部非对齐访问。若硬件提供非对齐支持，软件只需使用常规加载和存储指令即可加以利用。硬件随后可根据运行时地址是否对齐自动优化访问。
+====
+
+[[fence]]
+==== 内存排序指令
+
+include::images/wavedrom/mem-order.edn[]
+[[mem-order]]
+//.Memory ordering instructions
+
+[[insn:fence]]
+insn:fence[] 指令用于对其他 RISC-V 硬件线程以及外部设备或协处理器所观察到的设备 I/O 和内存访问进行排序。可将设备输入 (I)、设备输出 (O)、内存读取 \(R) 和内存写入 (W) 的任意组合，相对于这些操作的任意组合进行排序。通俗地说，其他 RISC-V 硬件线程或外部设备在观察到 insn:fence[] 之前__前驱__集合中的任何操作之前，都不能观察到 insn:fence[] 之后__后继__集合中的任何操作。<<memorymodel>> 给出了 RISC-V 内存一致性模型的精确描述。
+
+insn:fence[] 指令还规定外部设备通过内存读取和写入所观察到的硬件线程内存读取和写入顺序。但是，insn:fence[] 指令并不规定外部设备通过任何其他信号机制观察事件的顺序。
+
+[NOTE]
+====
+设备可能通过某种外部通信机制观察到对某个内存位置的访问，例如，内存映射控制寄存器可向中断控制器驱动中断信号。这种通信不在 insn:fence[] 排序机制的范围内，因此 insn:fence[] 指令无法保证中断信号的变化何时对中断控制器可见。特定设备可能提供额外的排序保证，以降低软件开销，但这些保证不在 RISC-V 内存模型的范围内。
+====
+
+EEI 将定义哪些 I/O 操作可用，具体而言，还将定义加载和存储指令访问哪些内存地址时，相应访问会分别作为设备输入或设备输出操作而非内存读取或写入来处理和排序。例如，内存映射 I/O 设备通常使用不经缓存的加载和存储来访问，并使用 I 位和 O 位而非 R 位和 W 位进行排序。指令集扩展还可能描述新的 I/O 指令，这些指令同样使用 FENCE 指令中的 I 位和 O 位进行排序。
+
+[[norm:fence_fm_enc]]
+[float="center",align="center",cols="^1,^1,<3",options="header"]
+.屏障模式编码
+|===
+|_fm_ 字段 |助记符后缀|含义
+|0000 |__无__ |普通屏障
+|1000 |.TSO |用于 insn:fence[RW,RW] 时：排除写操作到读操作的排序；否则：__保留供将来使用__
+|__其他__|__其他__ |__保留供将来使用__
+|===
+
+insn:fence[] 指令的模式字段__fm__定义 insn:fence[] 指令的语义。[#norm:fence_op]##insn:fence[]（__fm__=`0000`）将其前驱集合中的所有内存操作排在其后继集合中的所有内存操作之前。##
+
+insn:fence.tso[] 指令编码为 __fm__=`1000`、__predecessor__=`RW` 且 __successor__=`RW` 的 insn:fence[] 指令。[#norm:fence-tso_op]##insn:fence.tso[] 将其前驱集合中的所有加载操作排在其后继集合中的所有内存操作之前，并将其前驱集合中的所有存储操作排在其后继集合中的所有存储操作之前。这样，__insn:fence.tso[]__的前驱集合中的__非 AMO__存储操作与其后继集合中的__非 AMO__加载操作之间便不规定顺序。##
+
+[NOTE]
+====
+由于 insn:fence[RW,RW] 所施加的排序要求是 insn:fence.tso[] 所施加排序要求的超集，因此，忽略__fm__字段并将 insn:fence.tso[] 实现为 insn:fence[RW,RW] 是正确的。
+====
+
+[NOTE]
+====
+2019 年的描述误将 insn:fence.tso[] 指令列为可选指令。但 insn:fence.tso[] 编码在标准 insn:fence[] 编码空间内，因此不支持 TSO 优化的实现应按上一条注释所述，将其视为简单的全局屏障。软件始终可以假定硬件实现会利用 insn:fence.tso[]，而不必承担任何代价，因此将该指令设为可选并无优势。
+====
+
+[#norm:fence_unused_flds_rsv]##insn:fence[] 指令中未使用的字段__rs1__和__rd__，为未来扩展中更细粒度的屏障保留。为实现前向兼容，基础实现应忽略这些字段##，标准软件应将这些字段清零。同样，许多__fm__设置和前驱/后继集合设置也保留供将来使用。基础实现应将所有此类保留配置按 insn:fence[] 指令（__fm__=`0000`）处理，标准软件应仅使用非保留配置。
+
+[NOTE]
+====
+我们选择了宽松内存模型，以便简单的机器实现以及将来可能出现的协处理器或加速器扩展都能实现高性能。我们将 I/O 排序与内存读/写排序分开，以避免运行设备驱动程序的硬件线程内发生不必要的串行化，同时支持通过替代的非内存路径控制所添加的协处理器或 I/O 设备。简单实现还可忽略__predecessor__和__successor__字段，始终针对所有操作执行保守的 insn:fence[]。
+====
+
+[[ecall-ebreak]]
+==== 环境调用和断点
+insn:system[] 指令用于访问可能需要特权访问的系统功能，并采用 I 型指令格式编码。这些指令可分为两大类：一类对控制和状态寄存器（CSR）执行原子读-改-写，另一类包括所有其他可能需要特权的指令。CSR 指令见 <<ext:zicsr>>，基础非特权指令见下一节。
+
+
+[NOTE]
+====
+insn:system[] 指令的定义允许较简单的实现始终陷入同一个软件陷阱处理程序。较复杂的实现则可能由硬件完成每条系统指令的更多操作。
+====
+
+include::images/wavedrom/env-call-breakpoint.edn[]
+[[env-call]]
+//.Environment call and breakpoint instructions
+
+这两条指令会引发精确的请求陷阱，陷入提供支持的执行环境。
+
+[#norm:ecall_service_request_op]##insn:ecall[] 指令用于向执行环境发出服务请求。##
+EEI 将规定服务请求参数的传递方式，但通常这些参数会放在整数寄存器堆中的指定位置。
+
+[#norm:ebreak_debug_env_op]##insn:ebreak[] 指令用于将控制权交回调试环境。##
+
+[NOTE]
+====
+insn:ecall[] 和 insn:ebreak[] 此前分别命名为 SCALL 和 SBREAK。这些指令的功能和编码保持不变，重新命名是为了表明其用途更为广泛，并非仅限于调用监管级操作系统或调试器。
+====
+
+[NOTE]
+====
+insn:ebreak[] 最初主要设计供调试器使用，以使执行停止并返回调试器。标准 GCC 编译器也使用 insn:ebreak[] 标记不应执行的代码路径。
+
+insn:ebreak[] 的另一种用途是支持“半主机”，此时执行环境包含一个调试器，该调试器能通过围绕 insn:ebreak[] 指令构建的替代系统调用接口提供服务。由于 RISC-V 基础 ISA 只提供一条 insn:ebreak[] 指令，RISC-V 半主机使用特殊的指令序列，以区分用于半主机的 insn:ebreak[] 与调试器插入的 insn:ebreak[]。
+
+[source,asm]
+....
+    slli x0, x0, 0x1f   # 入口 NOP
+    ebreak              # 陷入调试器
+    srai x0, x0, 7      # 出口 NOP
+....
+
+注意，这 3 条指令必须为 32 位宽指令，即不得是 extlink:zca[] 扩展中的 16 位压缩指令。
+
+移位 insn:nop[] 指令仍可用作 HINT。
+
+半主机是一种服务调用形式，采用现有 ABI 的 insn:ecall[] 来编码会更自然，但这要求调试器能够拦截 insn:ecall[]，而这是调试标准中较新加入的功能。我们打算转向使用采用标准 ABI 的 insn:ecall[]；这样，半主机便可与现有标准共用一套服务 ABI。
+
+我们注意到，在较新的设计中，ARM 处理器也已转而使用 SVC 而非 BKPT 进行半主机调用。
+====
+
+[[_hint_instructions]]
+==== HINT 指令
+//[#rv32i-hints,HINT Instructions]
+
+[[rv32i-hints,HINT Instructions]]
+
+RV32I 为 HINT 指令保留了大片编码空间，这类指令通常用于向微体系结构传递性能提示。与 insn:nop[] 指令一样，[#norm:hints_op]##HINT 除了推进 `pc` 和任何适用的性能计数器外，不改变任何架构可见状态。实现始终可忽略编码的提示。##
+
+[#norm:hints_enc]##大多数 RV32I HINT 编码为整数计算指令，且 __rd__=`x0`。其余 RV32I HINT 编码为前驱集合或后继集合为空且 __fm__=0 的 insn:fence[] 指令。##
+
+[NOTE]
+====
+选择这些 HINT 编码，是为了让简单实现能够完全忽略 HINT，转而将 HINT 当作恰好不改变架构状态的普通指令执行。例如，若目标寄存器为 `x0`，insn:add[] 就是 HINT；5 位的 __rs1__ 和 __rs2__ 字段编码 HINT 的参数。不过，简单实现可以直接将该 HINT 作为对 __rs1__ 和 __rs2__ 执行并写入 `x0` 的 insn:add[] 来处理，这不会产生任何架构可见的影响。
+
+再例如，__pred__ 字段和 __fm__ 字段均为零的 insn:fence[] 指令是 HINT；__succ__、__rs1__ 和 __rd__ 字段编码 HINT 的参数。简单实现可以直接将该 HINT 作为一条 insn:fence[] 来执行，这条 insn:fence[] 将先前访存的空集合排在 __succ__ 字段所编码的后续访存之前。由于前驱集合为空，该 insn:fence[] 不施加任何内存排序约束。
+====
+
+<<norm:rv32i_hints_tbl>> 列出了所有 RV32I HINT 编码点。HINT 空间的 91% 保留用于标准 HINT，其余 HINT 空间指定用于自定义 HINT：该子空间中永远不会定义标准 HINT。
+
+[NOTE]
+====
+我们预计，标准提示最终将包括内存系统的空间和时间局部性提示、分支预测提示、线程调度提示、安全标签以及用于仿真/模拟的插桩标志。
+====
+
+// this table might still have some problems--some rows might not have landed properly. It needs to be checked cell-by cell.
+
+[[norm:rv32i_hints_tbl]]
+.RV32I HINT 指令
+[float="center",align="center",cols="<,<,^,<",options="header"]
+|===
+|指令 |约束 |编码点 |用途
+
+|insn:auipc[] |_rd_=`x0` |2^20^ |启用 extlink:zicfilp[] 时为 insn:lpad[]
+
+|insn:ori[] |_rd_=`x0`, _inst[24:20]_=0 |2^12^ |insn:prefetch.i[] (extlink:zicbop[])
+
+|insn:ori[] |_rd_=`x0`, _inst[24:20]_=1 |2^12^ |insn:prefetch.r[] (extlink:zicbop[])
+
+|insn:ori[] |_rd_=`x0`, _inst[24:20]_=3 |2^12^ |insn:prefetch.w[] (extlink:zicbop[])
+
+|insn:lui[] |_rd_=`x0` |2^20^ .7+<.^m|__指定供未来标准使用__
+
+|insn:addi[] |_rd_=`x0`, and either _rs1_{ne}``x0`` or _imm_{ne}0 |2^17^−1
+
+|insn:andi[] |_rd_=`x0` |2^17^
+
+|insn:ori[] |_rd_=`x0`, _inst[24:20]_ other than 0, 1, or 3 |29×2^12^
+
+|insn:xori[] |_rd_=`x0` |2^17^
+
+|insn:add[] |_rd_=`x0`, _rs1_{ne}``x0`` |2^10^−32
+
+|insn:add[] |_rd_=`x0`, _rs1_=`x0`, _rs2_{ne}``x2``{endash}``x5`` | 28
+
+|insn:add[] |_rd_=`x0`, _rs1_=`x0`, _rs2_=`x2`{endash}``x5`` |4|(_rs2_=`x2`) NTL.P1 +
+(_rs2_=`x3`) NTL.PALL +
+(_rs2_=`x4`) NTL.S1 +
+(_rs2_=`x5`) NTL.ALL
+
+|insn:slli[] |_rd_=`x0`, _rs1_=`x0`, _shamt_=31 |1|半主机入口标记
+
+|insn:srai[] |_rd_=`x0`, _rs1_=`x0`, _shamt_=7 |1|半主机出口标记
+
+|insn:sub[] |_rd_=`x0` |2^10^ .11+<.^m|__指定供未来标准使用__
+
+|insn:and[] |_rd_=`x0` |2^10^
+
+|insn:or[] |_rd_=`x0` |2^10^
+
+|insn:xor[] |_rd_=`x0` |2^10^
+
+|insn:sll[] |_rd_=`x0` |2^10^
+
+|insn:srl[] |_rd_=`x0` |2^10^
+
+|insn:sra[] |_rd_=`x0` |2^10^
+
+|insn:fence[] |_rd_=`x0`, _rs1_{ne}``x0``, _fm_=0, and either _pred_=0 or _succ_=0| 2^10^−63
+
+|insn:fence[] |_rd_{ne}``x0``, _rs1_=`x0`, _fm_=0, and either _pred_=0 or _succ_=0| 2^10^−63
+
+|insn:fence[] |_rd_=_rs1_=`x0`, _fm_=0, _pred_=0, _succ_{ne}0 |15
+
+|insn:fence[] |_rd_=_rs1_=`x0`, _fm_=0, _pred_{ne}W, _succ_=0 |15
+
+|insn:fence[] |_rd_=_rs1_=`x0`, _fm_=0, _pred_=W, _succ_=0 |1 |PAUSE
+
+4+|
+
+|insn:slti[] |_rd_=`x0` |2^17^ .7+<.^m|__指定供自定义使用__
+
+|insn:sltiu[] |_rd_=`x0` |2^17^
+
+|insn:slli[] |_rd_=`x0`, and either _rs1_{ne}``x0`` or _shamt_{ne}31 |2^10^−1
+
+|insn:srli[] |_rd_=`x0` |2^10^
+
+|insn:srai[] |_rd_=`x0`, and either _rs1_{ne}``x0`` or _shamt_{ne}7 |2^10^−1
+
+|insn:slt[] |_rd_=`x0` |2^10^
+
+|insn:sltu[] |_rd_=`x0` |2^10^
+|===
+
+NOTE: insn:slli[x0,x0,0x1f] 和 insn:srai[x0,x0,7] 原先指定为自定义 HINT，但如 <<ecall-ebreak>> 所述，它们已改用于半主机调用。为反映其实际用途，基础 ISA 规范已改为将其指定为标准 HINT。

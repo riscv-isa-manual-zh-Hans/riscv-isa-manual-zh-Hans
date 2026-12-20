@@ -1,0 +1,298 @@
+[[ext:zcmt]]
+=== 用于压缩表跳转的 ext:zcmt[] 扩展
+
+ext:zcmt[] 扩展增加了表跳转指令，可在过程具有许多调用点时提高代码密度。
+该扩展还增加了 csr:jvt[] CSR。
+若实现了 ext:smstateen[]，则 csr:jvt[] CSR 需要状态使能。详见 <<csrs-jvt>>。
+
+ext:zcmt[] 扩展与 ext:zcd[] 扩展冲突。
+
+NOTE: 鉴于实现复杂性，ext:zcmt[] 主要面向嵌入式级 CPU。此外，它与 RVA 配置集不兼容。
+
+ext:zcmt[] 扩展依赖 extlink:zca[] 和 extlink:zicsr[] 扩展。
+
+[[norm:Zcmt_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+|是
+|是
+|insn:cm.jt[index]
+|<<#insns-cm_jt>>
+
+|是
+|是
+|insn:cm.jalt[index]
+|<<#insns-cm_jalt>>
+
+|===
+
+[#insns-tablejump,reftext="Table Jump Overview"]
+==== 表跳转概述
+
+insn:cm.jt[]（<<#insns-cm_jt>>）和 insn:cm.jalt[]（<<#insns-cm_jalt>>）统称为表跳转。
+
+[#norm:Zcmt_table]##表跳转使用指令内存中一张包含 256 个表项、表项宽度为 XLEN 的表来存放函数地址。该表应至少按 64 字节对齐。##
+
+[#norm:Zcmt_endian]##表项遵循当前数据字节序。这不同于始终采用小端序的普通取指。##
+
+insn:cm.jt[] 和 insn:cm.jalt[] 的编码为该表提供索引，可访问完整 XLEN 位地址空间中的函数。
+
+这用作一种字典压缩形式，以减小 insn:jal[]/insn:auipc[]+insn:jalr[]/insn:jr[]/insn:auipc[]+insn:jr[] 指令的代码大小。
+
+链接器可利用表跳转，将下列指令序列替换为 insn:cm.jt[] 或 insn:cm.jalt[] 编码，并在表中增加一个表项：
+
+* 32 位 insn:j[] 调用
+* 32 位 insn:jal[] ra 调用
+* 到固定位置的 64 位 insn:auipc[]+insn:jr[] 调用
+* 到固定位置的 64 位 insn:auipc[]+insn:jalr[ra] 调用
+** 使用 insn:auipc[]+insn:jr[]/insn:jalr[] 序列，是因为相对于 PC 的偏移量超出 ±1{nbsp}MB 范围。
+
+若实现了返回地址栈，则由于 insn:cm.jalt[] 等价于 insn:jal[ra]，前者会向该栈压入返回地址。
+
+[[_csrjvt]]
+==== csr:jvt[]
+
+[#norm:Zcmt_entry_sz]##表的基址位于 csr:jvt[] CSR 中（见 <<csrs-jvt>>），每个表项为 XLEN 位。##
+
+若同一函数既有链接调用，也有非链接调用，则它在表中应有两个表项。
+这通常是因为同一函数既使用尾调用，又使用非尾调用。
+
+[#tablejump-fault-handling]
+==== 表跳转故障处理
+
+[#norm:Zcmt_fetch]##对于表跳转指令，该指令选中的表项视为指令本身的扩展。##
+[#norm:Zcmt_two_fetches]##因此，执行表跳转指令涉及两次取指：第一次读取指令（insn:cm.jt[]/insn:cm.jalt[]），第二次从跳转向量表（JVT）中读取。## [#norm:Zcmt_fetch_implicit_exec_perm]##两次取指均为__隐式__读取，且都需要执行权限；读取权限无关紧要。## 硬件触发器和断点宜忽略第二次取指。
+
+对跳转向量表的内存写入需要执行指令屏障（insn:fence.i[]），才能保证这些写入对取指可见。
+
+多个上下文可具有不同的跳转向量表。若自上次执行 insn:fence.i[] 以来，相应表在内存中未更新，则在这些上下文之间切换 JVT 时无须指令屏障。
+
+[#norm:Zcmt_trap]##若任一次取指发生异常，则将 xEPC 设置为表跳转指令的 PC，按故障类型将 xCAUSE 设置为预期值；xTVAL（若未设置为零）包含导致故障的取指地址。##
+
+<<<
+[#csrs-jvt,reftext="jvt CSR, table jump base vector and control register"]
+==== csr:jvt[] CSR
+
+Synopsis::
+
+Table jump base vector and control register
+
+地址：
+
+0x017
+
+权限：
+
+URW
+
+格式（RV32）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  6, name: 'mode',  attr: ['6'] },
+    { bits: 26, name: 'base[XLEN-1:6] (WARL)',  attr: ['XLEN-6'] },
+],config:{bits:32}}
+....
+
+格式（RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  6, name: 'mode',  attr: ['6'] },
+    { bits: 58, name: 'base[XLEN-1:6] (WARL)',  attr: ['XLEN-6'] },
+],config:{bits:64}}
+....
+
+Description::
+
+[#norm:jvt_reg]#The csr:jvt[] register is an XLEN-bit *WARL* read/write register that holds the jump table configuration, consisting of the jump table base address (BASE) and the jump table mode (MODE).#
+
+[#norm:jvt_op]##若实现 ext:zcmt[]，则还应实现 csr:jvt[]，但其可包含只读值。##[#norm:jvt_legal_values]##若 csr:jvt[] 可写，则该寄存器可保存的值集可因实现而异。##[#norm:jvt_base_align]##BASE 字段中的值应始终按 64 字节边界对齐。##
+[#norm:jvt_base_enc]##注意，该 CSR 仅包含地址 __base__ 的第 XLEN-1 位至第 6 位。计算跳转表访问地址时，将 __base__ 的低 6 位填零，得到 XLEN 位跳转表基址 csr:jvt[base]，该基址始终按 64 字节边界对齐。##
+
+[#norm:jvt_base_vm]##启用虚拟内存时，csr:jvt[base] 为虚拟地址。##
+
+执行表跳转指令时，csr:jvt[base] 所指向的内存按指令内存处理，这意味着需要执行访问权限。
+
+[#JVT-config-table]
+.csr:jvt[mode] 定义
+[width="60%",options=header]
+|=============================================================================================
+| csr:jvt[mode] | 说明
+| 000000 | 跳转表模式
+| 其他 | **保留供未来标准使用**
+|=============================================================================================
+
+[#norm:jvt_mode_acc]##csr:jvt[mode] 是 **WARL** 字段，因此只能编程为已实现的模式。##因此，发现机制是尝试编程不同的模式并读回其值，以确定哪些模式可用。跳转表模式__应__实现。
+
+[NOTE]
+====
+将来，RISC-V 统一发现方法将报告可用模式。
+====
+
+架构状态：
+
+csr:jvt[] CSR 为系统软件上下文（如 OS 进程）增添了架构状态，因此在上下文切换时应保存和恢复该状态。
+
+<<<
+[#insns-cm_jt,reftext="Jump via table"]
+==== insn:cm.jt[]
+
+Synopsis::
+
+jump via table
+
+Mnemonic::
+
+insn:cm.jt[index]
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x2,      attr: ['C2'] },
+    { bits:  8, name: 'index',  attr: [] },
+    { bits:  3, name: 0x0,      attr: [] },
+    { bits:  3, name: 0x5,      attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+[NOTE]
+====
+当 __index<32__ 时，此编码译码为 insn:cm.jt[]，否则译码为 insn:cm.jalt[]，见 <<insns-cm_jalt>>。
+====
+
+[NOTE]
+====
+若 csr:jvt[mode] = 0（跳转表模式），insn:cm.jt[] 的行为按此处规定。若 csr:jvt[mode] 为保留值，则 insn:cm.jt[] 也为保留指令。未来，csr:jvt[mode] 的其他已定义值可能改变 insn:cm.jt[] 的行为。
+====
+
+汇编语法：
+
+[source,asm]
+----
+cm.jt index
+----
+
+Description::
+
+[#norm:cm-jt_op]#insn:cm.jt[] reads an entry from the jump vector table in memory and jumps to the address that was read.#
+
+有关详细信息，见 <<insns-tablejump>>。
+
+Prerequisites::
+
+None
+
+等价的 32 位指令：
+
+不存在直接等效的编码。
+
+<<<
+
+[#insns-cm_jt-SAIL,reftext="cm.jt SAIL code"]
+操作::
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+# table_address is temporary internal state, it doesn't represent a real register
+# InstMemory is byte indexed
+
+switch(XLEN) {
+  32:  table_address[XLEN-1:0] = jvt.base + (index<<2);
+  64:  table_address[XLEN-1:0] = jvt.base + (index<<3);
+}
+
+//fetch from the jump table
+pc = InstMemory[table_address][XLEN-1:0]&~0x1;  // Clear bit 0.
+
+----
+
+<<<
+[#insns-cm_jalt,reftext="Jump and link via table"]
+==== insn:cm.jalt[]
+
+Synopsis::
+
+jump via table with optional link
+
+Mnemonic::
+
+insn:cm.jalt[index]
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x2,      attr: ['C2'] },
+    { bits:  8, name: 'index',  attr: [] },
+    { bits:  3, name: 0x0,      attr: [] },
+    { bits:  3, name: 0x5,      attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+[NOTE]
+====
+当 __index>=32__ 时，此编码译码为 insn:cm.jalt[]，否则译码为 insn:cm.jt[]，见 <<insns-cm_jt>>。
+====
+
+[NOTE]
+====
+若 csr:jvt[mode] = 0（跳转表模式），insn:cm.jalt[] 的行为按此处规定。若 csr:jvt[mode] 为保留值，则 insn:cm.jalt[] 也为保留指令。未来，csr:jvt[mode] 的其他已定义值可能改变 insn:cm.jalt[] 的行为。
+====
+
+汇编语法：
+
+[source,asm]
+----
+cm.jalt index
+----
+
+Description::
+
+[#norm:cm-jalt_op]#insn:cm.jalt[] reads an entry from the jump vector table in memory and jumps to the address that was read, linking to _ra_.#
+
+有关详细信息，见 <<insns-tablejump>>。
+
+Prerequisites::
+
+None
+
+等价的 32 位指令：
+
+不存在直接等效的编码。
+
+<<<
+
+[#insns-cm_jalt-SAIL,reftext="cm.jalt SAIL code"]
+操作::
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+# table_address is temporary internal state, it doesn't represent a real register
+# InstMemory is byte indexed
+
+switch(XLEN) {
+  32:  table_address[XLEN-1:0] = jvt.base + (index<<2);
+  64:  table_address[XLEN-1:0] = jvt.base + (index<<3);
+}
+
+//fetch from the jump table
+
+ra = pc+2;
+pc = InstMemory[table_address][XLEN-1:0]&~0x1;  // Clear bit 0.
+
+----

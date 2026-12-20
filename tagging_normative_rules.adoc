@@ -1,0 +1,203 @@
+= How to Tag Normative Rules in the ISA Manuals
+
+The ISA manuals contain a mix of normative and informative (AKA non-normative) content.
+We use Asciidoctor's anchor facility to tag normative text which is extracted by tools
+provided in the link:https://github.com/riscv/docs-resources[docs-resources GitHub repository]
+to create machine-readable and human-readable representations of normative rules.
+
+== READ THIS FIRST
+
+Read link:https://github.com/riscv/docs-resources/blob/main/normative-rules.md[How to Tag Normative Rules in RISC-V International Standards] for information that applies to all RISC-V International standards. This document provides information such as:
+
+* What exactly is a "normative rule"? What is an "implementation-defined behavior"?
+* How does one add normative rule tags to the AsciiDoc files using the AsciiDoc anchor facility?
+* Ins and outs and gotchas when using the AsciiDoc anchor facility.
+* How are the normative rules extracted from the AsciiDoc files?
+
+== Normative Rules Overview
+
+Each `norm:` tag in the AsciiDoc source files is one normative rule, and the rule's name is the tag's
+name without the `norm:` prefix.
+There is no separate definition of normative rules and no mapping between rules and tags.
+The Makefile in riscv-isa-manual generates a JSON file (machine-readable) and HTML file (human-readable) in the build directory containing all of the normative rules for the document.
+
+== Naming Normative Rules
+
+Normative rules should have unique, short names that are easy to put in table cells.
+Normative rules related to an instruction, CSR, or CSR field should start with the instruction, CSR, or field name. Underscores should be used to separate words in rule names and tag names.
+Only use a hyphen to separate words when the name in the standard contains hyphens or dots and
+replace dots with hyphens (e.g., c.add becomes c-add) due to tool naming restrictions.
+A hyphen has no other use: everywhere else, separate words with an underscore.
+
+Capitalization follows the standard, not the writer.
+A name that begins with an extension name uses that extension's capitalization as the
+manual itself renders it, which is the extension's identifier with its first letter
+capitalized (Sv48, Zicsr, Smstateen, Ssqosid, Zvknha).
+Everything else in a name is lower case, including privilege modes and other
+non-extension prefixes (`m_mode_...`, not `M_mode_...`; `pmp_...`, not `PMP_...`).
+
+The single-letter extension names need care, because several of them are also the
+initials of something else. `A_`, `B_`, `D_`, `F_`, `H_` and `Q_` name extensions and
+keep their capital. `M_`, `S_`, `U_` and `V_` are ambiguous: `M_implies_Zmmul` is the M
+extension, while `m_mode_mandatory` is machine mode, and `V_dependent_F_D` is the V
+extension while `v_masked` is vector state. Decide those one at a time and prefer the
+unambiguous form where one exists.
+
+The same capitalization applies wherever an extension name appears in a tag, not only
+at the front: `Zvknhb_impZvknha`, not `Zvknhb_impzvknha`.
+
+Some hyphens look like word separators but are not, and must be left alone: the
+standard's own hyphenated names (`R-type`), instruction mnemonics whose dots became
+hyphens (`c-mop`, `cbo-inval`, `vsha2chl-vv`, `ntl-all`), the generic vector operand
+forms (`vop-vv`, `vop-vx`, `vop-vi`) and `vmv-nr-r`. Conversely `ss_push` and `sh_enc`
+begin with a shadow-stack abbreviation and an instruction mnemonic, not with the Ss or
+Sh extension, so they stay lower case.
+
+Do not distinguish rules with a bare number.
+Names such as `mip_stip_stimecmp_op1` and `..._op2` say nothing about what
+distinguishes the two rules, and several such names have no matching `_op1` at all.
+Name each rule after the condition it covers instead (`mtval_vaddr_misaligned`,
+`menvcfg_stce_zero_op`).
+
+Tag a complete clause, not a fragment.
+A tag whose text reads "`eight bytes each`" or "`read-write register`" cannot be
+understood on its own, and such rules are unreadable in the extracted table.
+Where a single sentence carries the size, access type and operation of a CSR, tag the
+sentence once and name the tag for all of them (see `mvendorid_sz_acc_op`).
+
+.Normative Rule Naming Convention
+[options="header"]
+|===
+|Scenario|Format|Example
+|Simple instruction|<instr>_op, <instr>_enc|add_op, c-add_op, add_enc
+|Additional instruction rules|<instr>_<short-descriptor>|sll_op, sll_shamt_rv32, sll_shamt_rv64
+|CSR|<csr_name>_sz, <csr_name>_acc, <csr_name>_mode, <csr_name>_op|mscratch_sz, mscratch_acc, mscratch_mode
+|CSR bitfield|<csr_name>_<field_name>_sz, <csr_name>_<field_name>_acc, <csr_name>_<field_name>_op|mstatus_mpp_sz, mstatus_mpp_acc, mstatus_mpp_op
+|Categories|<category>_<short_description>|br_targ, ldst_ea, R-type_operands
+|Extension|<ext>_<short-description>|Sv_bare, Sv48_gigapage, Sv57_terapage, pmp_addr_match
+|===
+
+Each instruction should be covered by at least two normative rules (op & enc). _op defines the instruction operation. _enc defines instruction type and op/func fields. When one tag describes several instructions, its name lists them (e.g., `fsw_flw_op`).
+
+Each CSR typically has at least the following rules, with text from the spec defining the size, access type, privilege mode, and operation.
+
+* sz (size in bits)
+* acc (read/write access type; relates to rw, ro, ro-h, rw-r, rw-rh from UDB)
+* mode (associated privilege mode)
+* op (operation, optional for CSRs such as mscratch that do not affect system behavior)
+
+Each CSR with bitfields should have at least the following rules for each field:
+
+* sz (size in bits)
+* acc (some fields like mstatus.SD may be read-only even if the overall CSR is read/write)
+* op
+* rst (reset value, where the standard gives one)
+
+Reserved instructions, CSR fields, etc. use _rsv suffix.
+
+== Tagging Normative Rules in ISA Manuals
+
+The ISA manual builds upon the anchor naming convention of a "norm:" prefix by following it with the rule name.
+Each tag is one normative rule; see the example below.
+
+=== A Gotcha When an Inline Anchor Wraps
+
+An inline anchor whose text wraps onto another line can silently produce no anchor at
+all, with no warning, when the wrap immediately follows a bracketed construct such as
+`csr::[xs]` or `ext:m[]`. The tag simply does not appear in the extracted tag file, and
+the first sign of trouble is a normative rule missing from the generated normative rules.
+Use the paragraph anchor form when the tagged text is a whole paragraph, and check the
+extracted tags after adding an anchor that wraps.
+
+=== Tagging Tables
+
+Tag a whole table with a paragraph anchor above its title when the table is the rule,
+e.g., an encoding or an extension's instruction list. Name it with the suffix `_enc` for an
+encoding, `_insns_tbl` for an instruction list, `_def` for a list of included extensions,
+and `_tbl` otherwise. The rule's text is the AsciiDoc source of the table, without its title.
+Tag individual cells only when each cell is a complete sentence, not a fragment such as
+`Reserved` that depends on another column.
+
+[source,adoc]
+----
+[[norm:mtvec_mode_enc]]
+.Encoding of csr:mtvec[mode] field
+|===
+...
+----
+
+A block has only one ID, so the tag replaces the table's existing ID; change every
+cross-reference to the old ID to use the tag name.
+
+=== Tagging Table Rows
+
+In a field table, which has one row for each register field, CSR, or packet field, the
+access type, reset value, and width cells are fragments such as `WARL` or `0`. Do not tag
+these cells. Tag the row with an inline anchor at the start of its first cell. The rule's
+text is a table with the header row and the tagged row, so the cells have a meaning
+together. Name the tag for its subject and the attributes that the row gives, e.g.,
+`<reg>_<field>_acc_rst`. Tags on sentences in the other cells, such as the description, are
+separate rules.
+
+[source,adoc]
+----
+[cols="1,6,2,2",options="header"]
+|===
+|Field |Description |Access |Reset
+|[[norm:dcsr_cetrig_acc_rst]]cetrig |[#norm:dcsr_cetrig_exists]#This bit exists only when Smdbltrp is implemented.# |WARL |0
+|===
+----
+
+Each row of the table must start on a new line. A tagged row cannot have a row span, and a
+row span from an earlier row cannot cover it. The build reports an error for a row tag that
+does not obey these rules.
+
+=== Tagging a Lead-in and Its List
+
+An anchor tags only one block. When a rule is a lead-in paragraph followed by a list, put
+the paragraph and the list in an open block and put the paragraph anchor above it. The
+rule's text is the source of the whole open block. An open block shows no text, so the
+document does not change. Use the same method for other rules that are more than one
+block, e.g., a register diagram in several parts.
+
+[source,adoc]
+----
+[[norm:Sdtrig_cache_match_store]]
+--
+For the purposes of debug triggers, two classes of cache operations must match as stores:
+
+. Cache operations that enable software to maintain coherence between
+otherwise non-coherent implicit and explicit memory accesses.
+. Cache operations that perform block writes of constant data.
+--
+----
+
+== Example
+
+Each tag below is one normative rule. The rules are `rv64i_xreg_sz`, `sll_srl_sra_shamt_rv64i`,
+`sllw_srlw_sraw_op`, `lw_op_rv64i`, `lwu_op` and `lh_lhu_lb_lbu_op_rv64i`.
+`sllw_srlw_sraw_op` uses the paragraph form, which tags the whole paragraph that follows it;
+the others use the inline form, which tags only the text between the `#` marks.
+
+.src/unpriv/rv64.adoc (excerpt)
+[source,adoc]
+----
+[#norm:rv64i_xreg_sz]#RV64I widens the integer registers and supported user address space to
+64 bits, i.e., XLEN=64.#
+
+insn:sll[], insn:srl[], and insn:sra[] perform logical left, logical right, and arithmetic
+right shifts on the value in register _rs1_ by the shift amount held in
+register _rs2_. [#norm:sll_srl_sra_shamt_rv64i]#In RV64I, only the low 6 bits of _rs2_ are considered
+for the shift amount.#
+
+[[norm:sllw_srlw_sraw_op]]
+insn:sllw[], insn:srlw[], and insn:sraw[] are RV64I-only instructions that are analogously
+defined but operate on 32-bit values and sign-extend their 32-bit
+results to 64 bits. The shift amount is given by _rs2[4:0]_.
+
+[#norm:lw_op_rv64i]#The insn:lw[] instruction loads a 32-bit value from memory and sign-extends
+this to 64 bits before storing it in register _rd_ for RV64I.#
+[#norm:lwu_op]#The insn:lwu[] instruction, on the other hand, zero-extends the 32-bit value from
+memory for RV64I.# [#norm:lh_lhu_lb_lbu_op_rv64i]#insn:lh[] and insn:lhu[] are defined analogously for 16-bit values,
+as are insn:lb[] and insn:lbu[] for 8-bit values.#
+----

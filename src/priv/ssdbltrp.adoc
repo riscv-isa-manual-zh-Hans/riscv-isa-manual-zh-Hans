@@ -1,0 +1,8 @@
+[[ext:ssdbltrp]]
+=== ext:ssdbltrp[] 双重陷阱扩展
+
+Ssdbltrp 扩展用于处理在低于 M 模式的特权模式中发生的双重陷阱（见 <<machine-double-trap>>）。该扩展使 HS 模式能在 VS 模式发生双重陷阱时，调用虚拟机中的关键错误处理程序；还使 M 模式能在 S/HS 模式发生双重陷阱时，调用 OS/虚拟机监控器中的关键错误处理程序。
+
+[#norm:menvcfg_dte]##Ssdbltrp 扩展新增 `menvcfg`.DTE（见 <<sec:menvcfg>>）##[#norm:sstatus_sdt_exists]##和 `sstatus`.SDT 字段（见 <<sstatus>>）。##[#norm:henvcfg_dte]##若还实现了虚拟机监控器扩展，则本扩展新增 `henvcfg`.DTE（见 <<sec:henvcfg>>）##[#norm:vsstatus_sdt]##和 `vsstatus`.SDT 字段（见 <<vsstatus>>）。##
+
+See <<supv-double-trap>> for the operational details.

@@ -1,0 +1,218 @@
+[[priv-cfi]]
+=== 控制流完整性（CFI）
+
+控制流完整性（CFI）能力有助于防御返回导向编程（ROP）以及调用/跳转导向编程（COP/JOP）类型的控制流劫持攻击。ext:zicfiss[] 和 ext:zicfilp[] 扩展分别提供后向边和前向边 CFI。有关这些 CFI 能力及相关非特权 ISA 的更多详细信息，见 <<unpriv-cfi>>。
+
+[[priv-forward]]
+==== 着陆垫（ext:zicfilp[]）
+
+本节规定 ext:zicfilp[] 扩展的特权 ISA。
+
+[[FCFIACT]]
+===== 着陆垫使能（LPE）状态
+
+术语 `xLPE` 用于确定在某特权模式下是否使能 ext:zicfilp[] 扩展提供的、使用着陆垫的前向边 CFI。
+
+实现 S 模式时，其确定方式如下：
+
+[[norm:Zicfilp_xlpe_smode_tbl]]
+.实现 S 模式时 `xLPE` 的确定
+[width=100%]
+[%header, cols="^4,^12"]
+|===
+|特权模式| xLPE
+|  M           | csr:mseccfg[mlpe]
+|  S 或 HS     | csr:menvcfg[lpe]
+|  VS          | csr:henvcfg[lpe]
+|  U 或 VU     | csr:senvcfg[lpe]
+|===
+
+未实现 S 模式时，其确定方式如下：
+
+[[norm:Zicfilp_xlpe_no_smode_tbl]]
+.未实现 S 模式时 `xLPE` 的确定
+[width=100%]
+[%header, cols="^4,^12"]
+|===
+|特权模式| xLPE
+|  M           | csr:mseccfg[mlpe]
+|  U           | csr:menvcfg[lpe]
+|===
+
+[NOTE]
+====
+在每个特权模式下使用 ext:zicfilp[] 前，均应显式使能该扩展。
+
+使用 insn:lpad[] 指令编译的程序在未实现或未使能 ext:zicfilp[] 扩展时仍能正确运行，但不具备前向边 CFI 保护。
+====
+
+<<<
+
+[[ZICFILP_FORWARD_TRAPS]]
+===== 陷入时保留预期着陆垫状态
+
+[#norm:Zicfilp_forward_traps]##在 insn:jalr[]/insn:c.jalr[]/insn:c.jr[] 执行完成后、间接调用/跳转目标处的指令完成译码前，可能需要将陷阱交付至同一或更高特权模式##，原因如下：
+
+* [#norm:Zicfilp_forward_trap_async_interrupt]##异步中断。##
+* [#norm:Zicfilp_forward_trap_async_exception]##优先级高于 `__x__tval` 设置为“着陆垫错误（code=2）”的软件检查异常的同步异常（见特权规范中的 <<norm:exc_priority>>）。##
+
+[[norm:Zicfilp_exception_priority]]
+ext:zicfilp[] 引起的软件检查异常，其优先级高于非法指令异常，但低于取指访问错误异常。
+
+[[norm:lpad_sw_exception]]
+当 `ELP` 为 `LP_EXPECTED` 时，因该指令不是 insn:lpad[] 指令而产生的软件检查异常，或由 insn:lpad[] 指令自身引起的软件检查异常，都会导致将陷阱交付至同一或更高特权模式。
+
+在此类情况下，陷阱交付过程应保存陷入前的 `ELP`（即先前的 `ELP`），以便从陷阱返回时恢复该状态。[#norm:cfi_mstatus_mpelp_op]##为在陷阱交付至 M 模式时保存先前的 `ELP` 状态，csr:mstatus[] CSR 中提供了 csr::[mpelp] 位。##[#norm:cfi_mstatus_spelp_op]##为在陷阱交付至 S/HS 模式时保存先前的 `ELP` 状态，csr:mstatus[] CSR 中提供了 csr::[spelp] 位。##[#norm:cfi_sstatus_spelp_op]##可通过 csr:sstatus[] CSR 访问 `mstatus` 中的 csr::[spelp] 位。##[#norm:vsstatus_spelp_exists]##为在陷阱交付至 VS 模式时保存先前的 `ELP` 状态，csr:vsstatus[]（csr:sstatus[] 的 VS 模式版本）中定义了 csr::[spelp] 位。##[#norm:dcsr_pelp_op]##为在进入调试模式时保存先前的 `ELP` 状态，csr:dcsr[] 寄存器中定义了 csr::[pelp] 位。##
+
+[[norm:Zicfilp_pelp_trap]]
+当发生陷阱并进入特权模式 `x` 时，将 csr::[xpelp] 设置为 `ELP`，并将 `ELP` 设置为 `NO_LP_EXPECTED`。
+
+[[norm:Zicfilp_pelp_trap_return]]
+insn:mret[] 或 insn:sret[] 指令分别用于从 M 模式或 S 模式的陷阱返回。执行 insn:xret[] 指令时，若新特权模式为 `y`，则当 `__y__LPE`（见 <<FCFIACT>>）为 1 时，将 `ELP` 设置为 csr::[xpelp] 的值；否则，将其设置为 `NO_LP_EXPECTED`；并将 csr::[xpelp] 设置为 `NO_LP_EXPECTED`。
+
+[[norm:Zicfilp_pelp_debug_mode]]
+进入调试模式时，将 csr:dcsr[] 中的 csr::[pelp] 位更新为硬件线程先前所在特权级的 `ELP`，并将 `ELP` 设置为 `NO_LP_EXPECTED`。硬件线程从调试模式恢复执行时，若新特权模式为 `y`，则当 `__y__LPE`（见 <<FCFIACT>>）为 1 时，将 `ELP` 设置为 csr::[pelp] 的值；否则，将其设置为 `NO_LP_EXPECTED`。
+
+另见 <<rnmi>>，了解实现此扩展时为 RNMI 陷阱和 insn:mnret[] 指令增加的语义。
+
+[NOTE]
+====
+若 `xLPE=1`，特权模式 `x` 中的陷阱处理程序在执行间接调用/跳转前，应保存 csr::[xpelp] 位和 `x7` 寄存器的值。若特权模式 `x` 能响应中断且 `xLPE=1`，则还建议在使能中断前保存这些值。
+
+特权模式 `x` 中的陷阱处理程序在执行 insn:xret[] 指令从陷阱返回前，应恢复先前保存的 csr::[xpelp] 位和 `x7` 寄存器的值。
+====
+
+<<<
+
+[[priv-backward]]
+==== 影子栈（ext:zicfiss[]）
+
+本节规定 ext:zicfiss[] 扩展的特权 ISA。
+
+[[_shadow_stack_pointer_csrssp_csr_access_control]]
+===== 影子栈指针（csr:ssp[]）CSR 访问控制
+
+[[norm:Zicfiss_ssp_csr]]
+尝试访问 csr:ssp[] CSR 时，可能引发非法指令异常或虚拟指令异常，具体取决于 csr:envcfg[sse] 字段的状态。相关条件规定如下：
+
+* [#norm:Zicfiss_m_menvcfg_sse]##若当前特权级低于 M 且 csr:menvcfg[sse] 为 0，则引发非法指令异常。##
+* [#norm:Zicfiss_u_senvcfg_sse]##否则，若处于 U 模式且 csr:senvcfg[sse] 为 0，则引发非法指令异常。##
+* [#norm:Zicfiss_vs_henvcfg_sse]##否则，若处于 VS 模式且 csr:henvcfg[sse] 为 0，则引发虚拟指令异常。##
+* [#norm:Zicfiss_vu_senvcfg_sse]##否则，若处于 VU 模式且 csr:senvcfg[sse] 为 0，则引发虚拟指令异常。##
+* [#norm:Zicfiss_sse_access]##否则，允许此次访问。##
+
+对 `ssp` CSR 的访问并不取决于是否实现 S 模式。
+
+[[_shadow_stack_enabled_sse_state]]
+===== 影子栈使能（SSE）状态
+
+术语 `xSSE` 用于确定在某特权模式下是否使能 ext:zicfiss[] 扩展提供的、使用影子栈的后向边 CFI。
+
+实现 S 模式时，其确定方式如下：
+
+[[norm:Zicfiss_xsse_smode_tbl]]
+.实现 S 模式时 `xSSE` 的确定
+[width=100%]
+[%header, cols="^4,^12"]
+|===
+|特权模式| `xSSE`
+|  M           | `0`
+|  S 或 HS     | csr:menvcfg[sse]
+|  VS          | csr:henvcfg[sse]
+|  U 或 VU     | csr:senvcfg[sse]
+|===
+
+[[norm:Zicfiss_smode_xsse]]
+未实现 S 模式时，`xSSE` 为 0。
+
+[NOTE]
+====
+在 U 模式下，应针对每个进程显式激活 ext:zicfiss[]。对于未使用 ext:zicfiss[] 编译的应用程序，不在 U 模式下为其进程激活 ext:zicfiss[]，可使其调用可能包含 ext:zicfiss[] 指令的共享库。在这种情况下，共享库中的 ext:zicfiss[] 指令将恢复为 ext:zimop[] 或 ext:zcmop[] 定义的行为。
+
+在 S 模式下激活 ext:zicfiss[] 后，使用未采用 ext:zicfiss[] 指令编译的操作系统不会带来问题。此类操作系统在 S 模式执行期间不使用后向边 CFI，但仍可针对 U 模式应用程序激活 ext:zicfiss[]。
+
+若处理器支持 ext:zicfiss[] 扩展，但未在程序执行所在的特权模式下激活该扩展，则安装在该处理器上且使用 ext:zicfiss[] 指令的程序仍能正确运行，但不具备后向边 CFI 保护，因为 ext:zicfiss[] 指令将恢复为其 ext:zimop[] 或 ext:zcmop[] 定义的行为。
+
+若处理器不支持 ext:zicfiss[] 扩展，但支持 ext:zimop[] 和 ext:zcmop[] 扩展，则使用 ext:zicfiss[] 指令的程序在该处理器上仍能正确运行，但不具备后向边 CFI 保护，因为 ext:zicfiss[] 指令将恢复为其 ext:zimop[] 或 ext:zcmop[] 定义的行为。
+
+在不支持 ext:zimop[]/ext:zcmop[] 扩展的处理器上，所有 ext:zimop[] 或 ext:zcmop[] 编码点（包括用于 ext:zicfiss[] 指令的编码点）都可能引发非法指令异常。不支持在这类机器上执行使用这些指令的程序。
+
+目前不支持在 M 模式下激活 ext:zicfiss[]。此外，未实现 S 模式时，不支持在任何特权模式下激活。未来的标准扩展可能会引入这些功能。
+====
+
+NOTE: 对 `xSSE` 的更改立即生效；无须使用 insn:sfence.vma[]、insn:hfence.gvma[] 或 insn:hfence.vvma[] 指令同步地址转换缓存。
+
+
+[[SSMP]]
+===== 影子栈内存保护
+
+为保护影子栈内存，单阶段和 VS 阶段页表将该内存关联到一种新的页类型，即影子栈（SS）页。[#norm:ss_page_enc]##将编码 `R=0`、`W=1` 和 `X=0` 定义为表示 SS 页。##[#norm:ssmp_menvcfg_sse]##当 csr:menvcfg[sse]=0 时，此编码仍为保留编码。##[#norm:ssmp_henvcfg_sse]##同样，当 `V=1` 且 csr:henvcfg[sse]=0 时，此编码在 `VS` 和 `VU` 级仍为保留编码。##
+
+[#norm:satp_mode_bare]##若 csr:satp[mode]（或 `V=1` 时的 csr:vsatp[mode]）设置为 `Bare`，且有效特权级低于 M，则影子栈指令引发存储/AMO 访问错误异常。##[#norm:ssmp_ssamoswap]##有效特权模式为 M 时，insn:ssamoswap.w[] 或 insn:ssamoswap.d[] 指令的访存会引发存储/AMO 访问错误异常。##
+
+[#norm:ssmp_ss_page_access_fault]##除 insn:ssamoswap.w[]、insn:ssamoswap.d[]、insn:sspush[] 和 insn:c.sspush[] 外，其他指令不能写入映射为 SS 页的内存。此类写入尝试将引发存储/AMO 访问错误异常。##[#norm:ssmp_ss_cache_block_access_fault]##不得使用__缓存块操作__（insn:cbo.*[]）指令访问 SS 页。此类访问将引发存储/AMO 访问错误异常。##[#norm:ssmp_ss_implicit_access_fault]##不得隐式访问 SS 页，包括对 SS 页取指。此类访问将引发与访问类型相应的访问错误异常。##[#norm:ssmp_ss_load]##但所有仅从内存加载的指令都能读取影子栈。##
+
+[NOTE]
+====
+除 insn:ssamoswap[]、insn:sspush[] 和 insn:c.sspush[] 外，其他指令对影子栈页的存储将触发存储/AMO 访问错误异常，而不是存储/AMO 页错误异常，以表明发生了致命错误。存储/AMO 页错误表示操作系统能够处理并纠正该错误，但在此情形下无法做到。因此，页错误处理程序应对出错指令的操作码进行译码，以判断该错误是由非影子栈指令写入 SS 页（致命情况）引起的，还是由影子栈指令访问非驻留页（可恢复情况）引起的。操作系统页错误处理程序对性能极为敏感，因此需要触发访问错误而非页错误，以便直接区分致命情况和可恢复错误。
+
+操作系统应确保，对于承载影子栈的物理内存，不存在可写的非影子栈别名虚拟地址映射。此外，在地址非对齐异常优先于访问错误异常的系统中，模拟非对齐存储的处理程序在设计上应确保：当存储目标为影子栈页时，引发访问错误异常。
+
+允许所有执行加载操作的指令读取影子栈。该特性允许检查影子栈中备份的链接寄存器值，从而便于调试和性能分析。
+====
+
+[NOTE]
+====
+截至本规范撰写时，取指是唯一一种需要经过单阶段或 VS 阶段地址转换的隐式访问。
+====
+
+[#norm:ss_fault_exception_code]##若影子栈（SS）指令引发访问错误、页错误或客户机页错误异常，且异常原因本应指示原始指令类型（加载或存储/AMO），则报告的异常原因分别为存储/AMO 访问错误（代码 7）、存储/AMO 页错误（代码 15）或存储/AMO 客户机页错误（代码 23）。##对于影子栈指令，报告的指令类型始终视同存储或 AMO，即使对于仅从内存读取而不写入内存的 insn:sspopchk[] 和 insn:c.sspopchk[] 指令也是如此。
+
+[NOTE]
+====
+实现 ext:zicfiss[] 后，可将现有的“存储/AMO”异常理解为“存储/AMO/SS”异常，即引发陷阱的指令是存储指令、AMO 指令或影子栈指令。
+====
+
+影子栈指令只能访问影子栈（`pte.xwr=0b010`）页。[#norm:ssmp_ss_page_illegal_access]##若影子栈指令访问的页既未指定为影子栈页，也未标记为只读（`pte.xwr=0b001`），则将引发存储/AMO 访问错误异常。##[#norm:ssmp_ss_read_only_page]##反之，若影子栈指令访问的页为只读页，则将触发存储/AMO 页错误异常。##
+
+
+[NOTE]
+====
+若所访问的页为只读页，影子栈加载和存储将触发存储/AMO 页错误，以支持影子栈页的写时复制（COW）。若为进行 COW 跟踪而将页标记为只读，页错误处理程序会创建该页的副本，并将 `pte.xwr` 更新为 `0b010`，从而将每个副本指定为影子栈页。反之，若访问的目标是真正的只读页，则将错误报告为存储/AMO 页错误会向操作系统表明，该错误是致命的且不可恢复。即使是由 insn:sspopchk[] 发起的访存，也将错误报告为存储/AMO 页错误，这有助于判定错误是否致命；若将这些错误报告为加载页错误，则访问真正的只读页可能会被误视为可恢复错误，导致无限次重试出错指令。PTE 不提供只读影子栈编码。
+
+影子栈指令尝试访问标记为读写、读写执行、读执行或仅执行的页时，会引发存储/AMO 访问错误异常，同样表明发生了致命情况。
+
+建议在影子栈的两端设置保护页，以防一个影子栈因意外下溢或上溢而进入另一个影子栈。通常，栈的保护页是拥有该栈的进程无法访问的页。
+====
+
+<<<
+
+[[norm:ssp_xlen_aligned]]
+若 csr:ssp[] 中的虚拟地址未按 `XLEN` 对齐，则 insn:sspush[]、insn:c.sspush[]、insn:sspopchk[] 和 insn:c.sspopchk[] 指令会引发存储/AMO 访问错误异常。
+
+[NOTE]
+====
+不要求支持对影子栈的非对齐访问，而强制对齐有助于检测程序错误，安全性更高。在这些情况下，会引发访问错误异常而非地址非对齐异常，以表明该错误是致命的，且陷阱处理程序不得模拟该指令。
+====
+
+正确执行访问内存的影子栈指令，要求所访问的内存具有幂等性。[#norm:ssmp_ss_idempotent_memory]##若 insn:sspush[]、insn:c.sspush[]、insn:sspopchk[]、insn:c.sspopchk[]、insn:ssamoswap.w[] 和 insn:ssamoswap.d[] 指令引用的内存不具幂等性，则这些指令会引发存储/AMO 访问错误异常。##
+
+[NOTE]
+====
+insn:sspopchk[] 指令先执行一次加载，再以链接寄存器为源，检查所加载的数据值。若针对链接寄存器的检查发生错误，且陷阱处理程序重新启动该指令，则该指令会再次执行加载。若加载所访问的内存是非幂等的，第二次加载可能产生意外副作用。访问影子栈的影子栈指令要求 csr:ssp[] 引用的内存具有幂等性，以避免此类问题。将影子栈置于非幂等内存（如非幂等设备内存）中并非预期用法，要求所引用的内存具有幂等性不会构成重大限制。
+====
+
+对于影子栈指令发起的访存，照常执行 `U` 位和 `SUM` 位检查。`MXR` 位的状态不影响对影子栈页的读访问，因为所有从内存加载的指令始终都能读取影子栈页。
+
+G 阶段地址转换和保护机制不受 ext:zicfiss[] 扩展影响。G 阶段 PTE 中的 `xwr == 0010` 编码仍为保留编码。[#norm:active_g_stage_pte]##启用 G 阶段页表时，访问内存的影子栈指令要求 G 阶段页表为所访问的内存提供读写权限；否则，引发存储/AMO 客户机页错误异常。##
+
+[NOTE]
+====
+未来的扩展可在 G 阶段页表中定义影子栈编码，以支持虚拟机监控器为其客户机强制实施影子栈保护等用例。
+====
+
+影子栈页支持 ext:svpbmt[] 和 ext:svnapot[] 扩展。
+
+PMA 检查扩展为要求影子栈指令引用的内存具有幂等性。PMP 检查扩展为要求影子栈指令所访问的内存具有读写权限。若 PMP 未提供读写权限，或所访问的内存不具幂等性，则引发存储/AMO 访问错误异常。
+
+insn:ssamoswap.w[] 和 insn:ssamoswap.d[] 指令要求所访问内存范围的 PMA 提供 AMOSwap 级支持。

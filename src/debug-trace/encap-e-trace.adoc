@@ -1,0 +1,38 @@
+[[encap-e-trace]]
+== E-Trace 的数据包封装
+
+<<encap-format>> 概括描述了数据包封装。本节说明如何将其应用于 E-Trace。
+
+<<chap:tci>> 中的 RISC-V 跟踪控制接口规范包含若干与数据包构造和同步相关的字段，以下各节将对此进行说明。
+
+[[_srcid]]
+=== *srcID*
+
+* 跟踪编码器的 _trTeControl_ 寄存器中的 *trTeInhibitSrc* 指示封装数据包中是否存在 *srcID*；
+* _trTeInstFeatures_ 寄存器中的 *trTeSrcBits* 指示 *srcID* 的长度；
+* _trTeInstFeatures_ 寄存器中的 *trTeSrcID* 指示与该特定源关联的 *srcID* 值。
+
+[[_timestamp]]
+=== *timestamp*
+
+* 当 _trTsControl_ 寄存器中的 *trTsEnable* 为 1 时，可选择通过封装数据包中的 *timestamp* 字段包含时间戳。存在时间戳时，*header.extend* 将为 1，如 <<_section_Timestamp>> 所述；
+* _trTsControl_ 寄存器中的 *trTsWidth* 指示 *timestamp* 字段的位数。
+
+请注意，某些 E-Trace 数据包可选择包含 *time* 字段，作为提供时间信息的另一种方式。对于给定系统，该字段是否存在由一个可发现参数确定，且固定不变，但不可在运行时配置。
+
+[[_type]]
+=== *type*
+
+跟踪源的能力将决定 *payload* 字段组中 *type* 字段的最小宽度。对于 E-Trace：
+
+* 若仅支持指令跟踪，最小宽度为 0（即省略该字段）
+* 若同时支持指令跟踪和数据跟踪，最小宽度为 1，编码如下
+- 0：指令跟踪数据包
+- 1：数据跟踪数据包
+* 对于需要指令跟踪和数据跟踪之外的其他数据包类型的应用，宽度可为 2 位或更大。此时的编码由具体应用定义，本标准不作规定。
+
+<<<
+[[_synchronization_2]]
+=== 同步
+
+* *trPibAsyncFreq*、*trRamAsyncFreq* 和 *trAtbBridgeAsyncFreq* 分别位于 _trPibControl_、_trRamControl_ 和 _trAtbBridgeControl_ 寄存器中，用于确定同步序列的插入间隔。

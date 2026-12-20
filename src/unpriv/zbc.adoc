@@ -1,0 +1,35 @@
+[[ext:zbc]]
+=== ext:zbc[] 无进位乘法扩展
+
+无进位乘法是 GF(2) 上多项式环中的乘法。
+
+[#norm:Zbc_clmul_clmulh_results]##insn:clmul[] 生成无进位乘积的低半部分，insn:clmulh[] 生成 2{times}XLEN 无进位乘积的高半部分。##
+
+[#norm:Zbc_clmulr_results]##insn:clmulr[] 生成 2{times}XLEN 无进位乘积的 2{times}XLEN−2:XLEN-1 位。##
+
+[[norm:Zbc_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+|{check}
+|{check}
+|insn:clmul[rd,rs1,rs2]
+|<<#insns-clmul>>
+
+|{check}
+|{check}
+|insn:clmulh[rd,rs1,rs2]
+|<<#insns-clmulh>>
+
+|{check}
+|{check}
+|insn:clmulr[rd,rs1,rs2]
+|<<#insns-clmulr>>
+
+|===
+
+//

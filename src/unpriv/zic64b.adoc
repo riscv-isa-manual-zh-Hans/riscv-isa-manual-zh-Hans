@@ -1,0 +1,5 @@
+[[ext:zic64b]]
+=== ext:zic64b[] 64 字节缓存块扩展
+
+[[norm:Zic64b_cache_block_size]]
+若实现 ext:zic64b[] 扩展，则缓存块大小应为 64 字节，并在地址空间中自然对齐。

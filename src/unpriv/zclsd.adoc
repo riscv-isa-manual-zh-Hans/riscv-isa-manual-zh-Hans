@@ -1,0 +1,171 @@
+[[ext:zclsd]]
+=== 用于压缩加载/存储对指令的 ext:zclsd[] 扩展
+
+ext:zclsd[] 扩展为 RV32 提供压缩加载/存储对指令，复用现有的 RV64 双字加载/存储指令编码。
+
+ext:zclsd[] 依赖于 ext:zilsd[] 和 ext:zca[]。其编码与 ext:zcf[] 重叠，因此与 ext:zcf[] 不兼容。
+
+[[_use_of_x0_as_operand_2]]
+==== `x0` 用作操作数
+
+[#norm:Zilsd_c-ldsp_x0]##对于 insn:c.ldsp[]，将 `x0` 用作目标寄存器的编码保留。##
+
+若 insn:c.sdsp[] 使用 `x0` 作为 `src`，则整个 64 位操作数均为零，即不访问寄存器 `x1`。
+
+insn:c.ld[] 和 insn:c.sd[] 指令只能使用 `x8`-`x15`。
+
+[[_exception_handling_2]]
+==== 异常处理
+
+就 RVWMO 和异常处理而言，insn:c.ld[]、insn:c.ldsp[]、insn:c.sd[] 和 insn:c.sdsp[] 指令均视为非对齐加载和存储操作，但有一项附加约束：有效地址为 4 的倍数的 insn:c.ld[]、insn:c.ldsp[]、insn:c.sd[] 或 insn:c.sdsp[] 指令会产生两个 4 字节内存操作。
+
+ext:zclsd[] 增添以下仅适用于 RV32 的指令：
+
+[[norm:Zclsd_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+|是
+|否
+|insn:c.ldsp[rd,offset(sp)]
+|<<#insns-cldsp>>
+
+|是
+|否
+|insn:c.sdsp[rs2,offset(sp)]
+|<<#insns-csdsp>>
+
+|是
+|否
+|insn:c.ld[rd',offset(rs1')]
+|<<#insns-cld>>
+
+|是
+|否
+|insn:c.sd[rs2',offset(rs1')]
+|<<#insns-csd>>
+
+|===
+
+<<<
+
+[#insns-cldsp,reftext="Stack-pointer based load doubleword to register pair, 16-bit encoding"]
+===== insn:c.ldsp[]
+
+Synopsis::
+Stack-pointer based load doubleword to even/odd register pair, 16-bit encoding
+
+Mnemonic::
+insn:c.ldsp[rd,offset(sp)]
+
+Encoding (RV32)::
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits: 2, name: 0x2,      type: 8, attr: ['C2']},
+  {bits: 5, name: 'imm',    type: 3, attr: ['offset[4:3|8:6]']},
+  {bits: 5, name: 'rd',     type: 2, attr: ['dest≠0, dest[0]=0']},
+  {bits: 1, name: 'imm',    type: 3, attr: ['offset[5]']},
+  {bits: 3, name: 0x3,      type: 8, attr: ['C.LDSP']},
+], config: {bits: 16}}
+....
+
+说明::
+[[norm:Zilsd_c-ldsp_op]]
+将栈指针相对地址处的 64 位值加载到寄存器 `rd'` 和 `rd'+1`。其有效地址的计算方法是：将零扩展后的偏移量乘以 8，再与栈指针 `x2` 相加。该指令展开为 insn:ld[rd,offset(x2)]。仅当 __rd__{ne}x0 时，insn:c.ldsp[] 才有效；__rd__=x0 的编码点均为保留编码。
+
+包含于：extlink:zclsd[]
+
+<<<
+
+[#insns-csdsp,reftext="Stack-pointer based store doubleword from register pair, 16-bit encoding"]
+===== insn:c.sdsp[]
+
+Synopsis::
+Stack-pointer based store doubleword from even/odd register pair, 16-bit encoding
+
+Mnemonic::
+insn:c.sdsp[rs2,offset(sp)]
+
+Encoding (RV32)::
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits: 2, name: 0x2,      type: 8, attr: ['C2']},
+  {bits: 5, name: 'rs2',    type: 4, attr: ['src, src[0]=0']},
+  {bits: 6, name: 'imm',    type: 3, attr: ['offset[5:3|8:6]']},
+  {bits: 3, name: 0x7,      type: 8, attr: ['C.SDSP']},
+], config: {bits: 16}}
+....
+
+说明::
+[[norm:Zilsd_c-sdsp_op]]
+将寄存器 `rs2'` 和 `rs2'+1` 中的 64 位值存储到栈指针相对地址处。其有效地址的计算方法是：将偏移量进行 __零__ 扩展后乘以 8，再与栈指针 `x2` 相加。该指令展开为 insn:sd[rs2,offset(x2)]。
+
+包含于：extlink:zclsd[]
+
+<<<
+
+[#insns-cld,reftext="Load doubleword to register pair, 16-bit encoding"]
+===== c.ld
+
+Synopsis::
+Load doubleword to even/odd register pair, 16-bit encoding
+
+Mnemonic::
+insn:c.ld[rd',offset(rs1')]
+
+Encoding (RV32)::
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits: 2, name: 0x0,       type: 8, attr: ['C0']},
+  {bits: 3, name: 'rd`',     type: 2, attr: ['dest, dest[0]=0']},
+  {bits: 2, name: 'imm',     type: 3, attr: ['offset[7:6]']},
+  {bits: 3, name: 'rs1`',    type: 4, attr: ['base']},
+  {bits: 3, name: 'imm',     type: 3, attr: ['offset[5:3]']},
+  {bits: 3, name: 0x3,       type: 8, attr: ['C.LD']},
+], config: {bits: 16}}
+....
+
+说明::
+[[norm:Zilsd_c-ld_op]]
+将 64 位值加载到寄存器 `rd'` 和 `rd'+1`。其有效地址的计算方法是：将零扩展后的偏移量乘以 8，再与寄存器 rs1' 中的基址相加。
+
+包含于：extlink:zclsd[]
+
+<<<
+
+[#insns-csd,reftext="Store doubleword from register pair, 16-bit encoding"]
+===== insn:c.sd[]
+
+Synopsis::
+Store doubleword from even/odd register pair, 16-bit encoding
+
+Mnemonic::
+insn:c.sd[rs2',offset(rs1')]
+
+Encoding (RV32)::
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits: 2, name: 0x0,      type: 8, attr: ['C0']},
+  {bits: 3, name: 'rs2`',   type: 4, attr: ['src, src[0]=0']},
+  {bits: 2, name: 'imm',    type: 3, attr: ['offset[7:6]']},
+  {bits: 3, name: 'rs1`',   type: 4, attr: ['base']},
+  {bits: 3, name: 'imm',    type: 3, attr: ['offset[5:3]']},
+  {bits: 3, name: 0x7,      type: 8, attr: ['C.SD']},
+], config: {bits: 16}}
+....
+
+说明::
+[[norm:Zilsd_c-sd_op]]
+将寄存器 `rs2'` 和 `rs2'+1` 中的 64 位值存储到内存。其有效地址的计算方法是：将零扩展后的偏移量乘以 8，再与寄存器 rs1' 中的基址相加。该指令展开为 insn:sd[rs2',offset(rs1')]。
+
+包含于：extlink:zclsd[]
+
+//

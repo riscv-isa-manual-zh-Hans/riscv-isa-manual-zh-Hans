@@ -1,0 +1,788 @@
+[[ext:zcb]]
+=== 用于附加压缩指令的 ext:zcb[] 扩展
+
+ext:zcb[] 扩展增加了若干压缩指令，与 extlink:zca[] 扩展中的指令一样，这些指令均展开为一条 32 位指令。
+ext:zcb[] 扩展依赖 ext:zca[] 扩展。
+
+如各指令页面所示，ext:zcb[] 中的许多指令都依赖另一扩展的实现。
+例如，只有实现了 extlink:m[] 或 extlink:zmmul[]，才会实现 insn:c.mul[]；只有实现了 extlink:zbb[]，才会实现 insn:c.sext.b[]。
+
+[[norm:Zcb_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+|是
+|是
+|insn:c.lbu[rd', uimm(rs1')]
+|<<#insns-c_lbu>>
+
+|是
+|是
+|insn:c.lhu[rd',uimm(rs1')]
+|<<#insns-c_lhu>>
+
+|是
+|是
+|insn:c.lh[rd',uimm(rs1')]
+|<<#insns-c_lh>>
+
+|是
+|是
+|insn:c.sb[rs2',uimm(rs1')]
+|<<#insns-c_sb>>
+
+|是
+|是
+|insn:c.sh[rs2',uimm(rs1')]
+|<<#insns-c_sh>>
+
+|是
+|是
+|insn:c.zext.b[rsd']
+|<<#insns-c_zext_b>>
+
+|是
+|是
+|insn:c.sext.b[rsd']
+|<<#insns-c_sext_b>>
+
+|是
+|是
+|insn:c.zext.h[rsd']
+|<<#insns-c_zext_h>>
+
+|是
+|是
+|insn:c.sext.h[rsd']
+|<<#insns-c_sext_h>>
+
+|
+|是
+|insn:c.zext.w[rsd']
+|<<#insns-c_zext_w>>
+
+|是
+|是
+|insn:c.not[rsd']
+|<<#insns-c_not>>
+
+|是
+|是
+|insn:c.mul[rsd',rs2']
+|<<#insns-c_mul>>
+
+|===
+
+[#insns-c_lbu,reftext="Load unsigned byte, 16-bit encoding"]
+==== insn:c.lbu[]
+
+Synopsis::
+
+Load unsigned byte, 16-bit encoding
+
+Mnemonic::
+
+insn:c.lbu[rd',uimm(rs1')]
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x0, attr: ['C0'] },
+    { bits:  3, name: 'rd\'' },
+    { bits:  2, name: 'uimm[0|1]' },
+    { bits:  3, name: 'rs1\'' },
+    { bits:  3, name: 0x0 },
+    { bits:  3, name: 0x4, attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+立即数偏移量的构成如下：
+
+[source,sail]
+--
+  uimm[31:2] = 0;
+  uimm[1]    = encoding[5];
+  uimm[0]    = encoding[6];
+--
+
+Description::
+
+This instruction [#norm:c-lbu_op]#loads a byte from the memory address formed by adding _rs1'_ to the zero extended immediate _uimm_. The resulting byte is zero extended to XLEN bits and is written to _rd'_.#
+
+[NOTE]
+====
+__rd'__ 和 __rs1'__ 均来自标准的 8 寄存器组 x8-x15。
+====
+
+Prerequisites::
+
+None
+//32-bit equivalent:
+//<<insns-lbu>>
+
+Operation::
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+X(rdc) = EXTZ(mem[X(rs1c)+EXTZ(uimm)][7..0]);
+----
+
+<<<
+[#insns-c_lhu,reftext="Load unsigned halfword, 16-bit encoding"]
+==== insn:c.lhu[]
+
+Synopsis::
+
+Load unsigned halfword, 16-bit encoding
+
+Mnemonic::
+
+insn:c.lhu[rd',uimm(rs1')]
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x0, attr: ['C0'] },
+    { bits:  3, name: 'rd\'' },
+    { bits:  1, name: 'uimm[1]' },
+    { bits:  1, name: 0x0 },
+    { bits:  3, name: 'rs1\'' },
+    { bits:  3, name: 0x1 },
+    { bits:  3, name: 0x4, attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+立即数偏移量的构成如下：
+
+[source,sail]
+----
+  uimm[31:2] = 0;
+  uimm[1]    = encoding[5];
+  uimm[0]    = 0;
+----
+
+Description::
+
+This instruction [#norm:c-lhu_op]#loads a halfword from the memory address formed by adding _rs1'_ to the zero extended immediate _uimm_. The resulting halfword is zero extended to XLEN bits and is written to _rd'_.#
+
+[NOTE]
+====
+__rd'__ 和 __rs1'__ 均来自标准的 8 寄存器组 x8-x15。
+====
+
+Prerequisites::
+
+None
+//32-bit equivalent:
+//
+//<<insns-lhu>>
+
+Operation::
+
+[source,sail]
+--
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+X(rdc) = EXTZ(load_mem[X(rs1c)+EXTZ(uimm)][15..0]);
+--
+
+<<<
+[#insns-c_lh,reftext="Load signed halfword, 16-bit encoding"]
+==== insn:c.lh[]
+
+Synopsis::
+
+Load signed halfword, 16-bit encoding
+
+Mnemonic::
+
+insn:c.lh[rd',uimm(rs1')]
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x0, attr: ['C0'] },
+    { bits:  3, name: 'rd\'' },
+    { bits:  1, name: 'uimm[1]' },
+    { bits:  1, name: 0x1 },
+    { bits:  3, name: 'rs1\'' },
+    { bits:  3, name: 0x1 },
+    { bits:  3, name: 0x4, attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+立即数偏移量的构成如下：
+
+[source,sail]
+----
+  uimm[31:2] = 0;
+  uimm[1]    = encoding[5];
+  uimm[0]    = 0;
+----
+
+Description::
+
+This instruction [#norm:c-lh_op]#loads a halfword from the memory address formed by adding _rs1'_ to the zero extended immediate _uimm_. The resulting halfword is sign extended to XLEN bits and is written to _rd'_.#
+
+[NOTE]
+====
+__rd'__ 和 __rs1'__ 均来自标准的 8 寄存器组 x8-x15。
+====
+
+Prerequisites::
+
+None
+//32-bit equivalent:
+//
+//<<insns-lh>>
+
+Operation::
+
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+X(rdc) = EXTS(load_mem[X(rs1c)+EXTZ(uimm)][15..0]);
+----
+
+<<<
+[#insns-c_sb,reftext="Store byte, 16-bit encoding"]
+==== insn:c.sb[]
+
+Synopsis::
+
+Store byte, 16-bit encoding
+
+Mnemonic::
+
+insn:c.sb[rs2',uimm(rs1')]
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x0, attr: ['C0'] },
+    { bits:  3, name: 'rs2\'' },
+    { bits:  2, name: 'uimm[0|1]' },
+    { bits:  3, name: 'rs1\'' },
+    { bits:  3, name: 0x2 },
+    { bits:  3, name: 0x4, attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+立即数偏移量的构成如下：
+
+[source,sail]
+----
+  uimm[31:2] = 0;
+  uimm[1]    = encoding[5];
+  uimm[0]    = encoding[6];
+----
+
+Description::
+
+This instruction [#norm:c-sb_op]#stores the least significant byte of _rs2'_ to the memory address formed by adding _rs1'_ to the zero extended immediate _uimm_.#
+
+[NOTE]
+====
+__rs1'__ 和 __rs2'__ 均来自标准的 8 寄存器组 x8-x15。
+====
+
+Prerequisites::
+
+None
+//
+//32-bit equivalent:
+//
+//<<insns-sb>>
+
+Operation::
+
+[source,sail]
+--
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+mem[X(rs1c)+EXTZ(uimm)][7..0] = X(rs2c)
+--
+
+<<<
+[#insns-c_sh,reftext="Store halfword, 16-bit encoding"]
+==== insn:c.sh[]
+
+Synopsis::
+
+Store halfword, 16-bit encoding
+
+Mnemonic::
+
+c.sh _rs2'_, _uimm_(_rs1'_)
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x0, attr: ['C0'] },
+    { bits:  3, name: 'rs2\'' },
+    { bits:  1, name: 'uimm[1]' },
+    { bits:  1, name: '0' },
+    { bits:  3, name: 'rs1\'' },
+    { bits:  3, name: 0x3 },
+    { bits:  3, name: 0x4, attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+立即数偏移量的构成如下：
+
+[source,sail]
+----
+  uimm[31:2] = 0;
+  uimm[1]    = encoding[5];
+  uimm[0]    = 0;
+----
+
+Description::
+
+This instruction [#norm:c-sh_op]#stores the least significant halfword of _rs2'_ to the memory address formed by adding _rs1'_ to the zero extended immediate _uimm_.#
+
+[NOTE]
+====
+__rs1'__ 和 __rs2'__ 均来自标准的 8 寄存器组 x8-x15。
+====
+
+Prerequisites::
+
+None
+//
+//32-bit equivalent:
+//
+//<<insns-sh>>
+
+Operation::
+[source,sail]
+----
+//This is not SAIL, it's pseudocode. The SAIL hasn't been written yet.
+
+mem[X(rs1c)+EXTZ(uimm)][15..0] = X(rs2c)
+----
+
+<<<
+[#insns-c_zext_b,reftext="Zero extend byte, 16-bit encoding"]
+==== insn:c.zext.b[]
+
+Synopsis::
+
+Zero extend byte, 16-bit encoding
+
+Mnemonic::
+
+insn:c.zext.b[rd'/rs1']
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x1, attr: ['C1'] },
+    { bits:  3, name: 0x0, attr: ['C.ZEXT.B'] },
+    { bits:  2, name: 0x3, attr: ['FUNCT2'] },
+    { bits:  3, name: 'rd\'/rs1\'', attr: ['SRCDST'] },
+    { bits:  3, name: 0x7 },
+    { bits:  3, name: 0x4, attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+Description::
+
+This instruction takes a single source/destination operand.
+It [#norm:c-zext-b_op]#zero-extends the least-significant byte of the operand to XLEN bits by inserting zeros into all of
+the bits more significant than 7.#
+
+[NOTE]
+====
+__rd'/rs1'__ 来自标准的 8 寄存器组 x8-x15。
+====
+
+Prerequisites::
+
+None
+
+等价的 32 位指令：
+
+[source,asm]
+----
+andi rd'/rs1', rd'/rs1', 0xff
+----
+
+[NOTE]
+====
+SAIL 模块中对应 __rd'/rs1'__ 的变量名为 __rsdc__。
+====
+
+操作::
+
+[source,sail]
+----
+X(rsdc) = EXTZ(X(rsdc)[7..0]);
+----
+
+<<<
+[#insns-c_sext_b,reftext="Sign extend byte, 16-bit encoding"]
+==== insn:c.sext.b[]
+
+Synopsis::
+
+Sign extend byte, 16-bit encoding
+
+Mnemonic::
+
+insn:c.sext.b[rd'/rs1']
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x1, attr: ['C1'] },
+    { bits:  3, name: 0x1, attr: ['C.SEXT.B'] },
+    { bits:  2, name: 0x3, attr: ['FUNCT2'] },
+    { bits:  3, name: 'rd\'/rs1\'', attr: ['SRCDST'] },
+    { bits:  3, name: 0x7 },
+    { bits:  3, name: 0x4, attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+Description::
+
+This instruction takes a single source/destination operand.
+It [#norm:c-sext-b_op]#sign-extends the least-significant byte in the operand to XLEN bits by copying the most-significant bit
+in the byte (i.e., bit 7) to all of the more-significant bits.#
+
+[NOTE]
+====
+__rd'/rs1'__ 来自标准的 8 寄存器组 x8-x15。
+====
+
+Prerequisites::
+
+ext:zbb[] is also required.
+//
+//32-bit equivalent:
+//
+//<<insns-sext_b>> from Zbb
+
+[NOTE]
+
+SAIL 模块中对应 __rd'/rs1'__ 的变量名为 __rsdc__。
+
+操作::
+
+[source,sail]
+----
+X(rsdc) = EXTS(X(rsdc)[7..0]);
+----
+
+<<<
+[#insns-c_zext_h,reftext="Zero extend halfword, 16-bit encoding"]
+==== insn:c.zext.h[]
+
+Synopsis::
+
+Zero extend halfword, 16-bit encoding
+
+Mnemonic::
+
+insn:c.zext.h[rd'/rs1']
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x1, attr: ['C1'] },
+    { bits:  3, name: 0x2, attr: ['C.ZEXT.H'] },
+    { bits:  2, name: 0x3, attr: ['FUNCT2'] },
+    { bits:  3, name: 'rd\'/rs1\'', attr: ['SRCDST'] },
+    { bits:  3, name: 0x7 },
+    { bits:  3, name: 0x4, attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+Description::
+
+This instruction takes a single source/destination operand.
+It [#norm:c-zext-h_op]#zero-extends the least-significant halfword of the operand to XLEN bits by inserting zeros into all of
+the bits more significant than 15.#
+
+[NOTE]
+====
+__rd'/rs1'__ 来自标准的 8 寄存器组 x8-x15。
+====
+
+Prerequisites::
+
+ext:zbb[] is also required.
+//
+//32-bit equivalent:
+//
+//<<insns-zext_h>> from Zbb
+
+[NOTE]
+====
+SAIL 模块中对应 __rd'/rs1'__ 的变量名为 __rsdc__。
+====
+
+操作::
+
+[source,sail]
+----
+X(rsdc) = EXTZ(X(rsdc)[15..0]);
+----
+
+<<<
+[#insns-c_sext_h,reftext="Sign extend halfword, 16-bit encoding"]
+==== insn:c.sext.h[]
+
+Synopsis::
+
+Sign extend halfword, 16-bit encoding
+
+Mnemonic::
+
+insn:c.sext.h[rd'/rs1']
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x1, attr: ['C1'] },
+    { bits:  3, name: 0x3, attr: ['C.SEXT.H'] },
+    { bits:  2, name: 0x3, attr: ['FUNCT2'] },
+    { bits:  3, name: 'rd\'/rs1\'', attr: ['SRCDST'] },
+    { bits:  3, name: 0x7 },
+    { bits:  3, name: 0x4, attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+Description::
+
+This instruction takes a single source/destination operand.
+It [#norm:c-sext-h_op]#sign-extends the least-significant halfword in the operand to XLEN bits by copying the most-significant bit
+in the halfword (i.e., bit 15) to all of the more-significant bits.#
+
+[NOTE]
+====
+__rd'/rs1'__ 来自标准的 8 寄存器组 x8-x15。
+====
+
+Prerequisites::
+
+ext:zbb[] is also required.
+//
+//32-bit equivalent:
+//
+//<<insns-sext_h>> from Zbb
+
+[NOTE]
+====
+SAIL 模块中对应 __rd'/rs1'__ 的变量名为 __rsdc__。
+====
+
+操作::
+
+[source,sail]
+----
+X(rsdc) = EXTS(X(rsdc)[15..0]);
+----
+
+<<<
+[#insns-c_zext_w,reftext="Zero extend word, 16-bit encoding"]
+==== insn:c.zext.w[]
+
+Synopsis::
+
+Zero extend word, 16-bit encoding
+
+Mnemonic::
+
+insn:c.zext.w[rd'/rs1']
+
+编码（RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x1, attr: ['C1'] },
+    { bits:  3, name: 0x4, attr: ['C.ZEXT.W'] },
+    { bits:  2, name: 0x3, attr: ['FUNCT2'] },
+    { bits:  3, name: 'rd\'/rs1\'', attr: ['SRCDST'] },
+    { bits:  3, name: 0x7 },
+    { bits:  3, name: 0x4, attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+Description::
+
+This instruction takes a single source/destination operand.
+It [#norm:c-zext-w_op]#zero-extends the least-significant word of the operand to XLEN bits by inserting zeros into all of
+the bits more significant than 31.#
+
+[NOTE]
+====
+__rd'/rs1'__ 来自标准的 8 寄存器组 x8-x15。
+====
+
+Prerequisites::
+
+ext:zba[] is also required.
+
+等价的 32 位指令：
+
+[source,asm]
+----
+add.uw rd'/rs1', rd'/rs1', zero
+----
+
+[NOTE]
+====
+SAIL 模块中对应 __rd'/rs1'__ 的变量名为 __rsdc__。
+====
+
+操作::
+
+[source,sail]
+----
+X(rsdc) = EXTZ(X(rsdc)[31..0]);
+----
+
+<<<
+[#insns-c_not,reftext="Bitwise not, 16-bit encoding"]
+==== insn:c.not[]
+
+Synopsis::
+
+Bitwise not, 16-bit encoding
+
+Mnemonic::
+
+insn:c.not[rd'/rs1']
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x1, attr: ['C1'] },
+    { bits:  3, name: 0x5, attr: ['C.NOT'] },
+    { bits:  2, name: 0x3, attr: ['FUNCT2'] },
+    { bits:  3, name: 'rd\'/rs1\'', attr: ['SRCDST'] },
+    { bits:  3, name: 0x7 },
+    { bits:  3, name: 0x4, attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+Description::
+
+This instruction [#norm:c-not_op]#takes the one's complement of _rd'/rs1'_ and writes the result to the same register.#
+
+[NOTE]
+====
+rd'/rs1' 来自标准的 8 寄存器组 x8-x15。
+====
+
+Prerequisites::
+
+None
+
+等价的 32 位指令：
+
+[source,asm]
+----
+xori rd'/rs1', rd'/rs1', -1
+----
+
+[NOTE]
+====
+SAIL 模块中对应 __rd'/rs1'__ 的变量名为 __rsdc__。
+====
+
+操作::
+
+[source,sail]
+----
+X(rsdc) = X(rsdc) XOR -1;
+----
+
+<<<
+[#insns-c_mul,reftext="Multiply, 16-bit encoding"]
+==== insn:c.mul[]
+
+Synopsis::
+
+Multiply, 16-bit encoding
+
+Mnemonic::
+
+insn:c.mul[rsd',rs2']
+
+编码（RV32、RV64）：
+
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  2, name: 0x1, attr: ['C1'] },
+    { bits:  3, name: 'rs2\'', attr: ['SRC2']  },
+    { bits:  2, name: 0x2, attr: ['FUNCT2'] },
+    { bits:  3, name: 'rd\'/rs1\'', attr: ['SRCDST'] },
+    { bits:  3, name: 0x7 },
+    { bits:  3, name: 0x4, attr: ['FUNCT3'] },
+],config:{bits:16}}
+....
+
+Description::
+
+This instruction [#norm:c-mul_op]#multiplies XLEN bits of the source operands from _rsd'_ and _rs2'_ and writes the lowest XLEN bits of the result to _rsd'_.#
+
+[NOTE]
+====
+__rd'/rs1'__ 和 __rs2'__ 均来自标准的 8 寄存器组 x8-x15。
+====
+
+Prerequisites::
+
+ext:m[] or ext:zmmul[] must be configured.
+//
+//32-bit equivalent:
+//
+//<<insns-mul>>
+
+[NOTE]
+====
+SAIL 模块中对应 __rd'/rs1'__ 的变量名为 __rsdc__，对应 __rs2'__ 的变量名为 __rs2c__。
+====
+
+操作::
+
+[source,sail]
+----
+let result_wide = to_bits(2 * sizeof(xlen), signed(X(rsdc)) * signed(X(rs2c)));
+X(rsdc) = result_wide[(sizeof(xlen) - 1) .. 0];
+----
+
+<<<
+
+//

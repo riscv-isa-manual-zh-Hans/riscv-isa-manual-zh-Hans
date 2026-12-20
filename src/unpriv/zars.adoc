@@ -1,0 +1,16 @@
+[[ext:za128rs]]
+=== 用于保留集大小的 ext:za128rs[] 扩展
+
+[[norm:Za128rs_res_set_req]]
+ext:za128rs[] 扩展要求 ext:zalrsc[] 扩展中指令使用的保留集连续、自然对齐，且大小至多为 128 字节。
+
+[[ext:za64rs]]
+=== 用于保留集大小的 ext:za64rs[] 扩展
+
+[[norm:Za64rs_res_set_req]]
+ext:za64rs[] 扩展要求 ext:zalrsc[] 扩展中指令使用的保留集连续、自然对齐，且大小至多为 64 字节。
+
+[[norm:Za64rs_implies_Za128rs]]
+ext:za64rs[] 扩展蕴含 ext:za128rs[] 扩展。
+
+//

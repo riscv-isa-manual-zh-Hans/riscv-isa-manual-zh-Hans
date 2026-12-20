@@ -1,0 +1,12 @@
+[[sv]]
+== ext:sv[] 监管虚拟内存扩展
+
+NOTE: 本章目前正在重构。
+其内容具有规范性，但编排可能显得不连贯。
+
+include::svnapot.adoc[]
+include::svpbmt.adoc[]
+include::svadu.adoc[]
+include::svinval.adoc[]
+include::svvptc.adoc[]
+include::svrsw60t59b.adoc[]

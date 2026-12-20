@@ -1,0 +1,425 @@
+[appendix]
+[[_debugger_implementation]]
+== 调试器实现
+
+[[_c_header_file]]
+=== C 头文件
+
+https://github.com/riscv/riscv-debug-spec 中提供了生成 C 头文件的说明，该头文件为本卷提及的每个寄存器或抽象命令中的每个字段定义宏。
+
+[[_external_debugger_implementation]]
+=== 外部调试器实现
+
+本节详述外部调试器如何使用所述调试接口，借助 <<sec:jtagdtm>> 所述的 JTAG DTM，对 RISC-V 核执行一些常见操作。这些示例均假定采用 32 位核，但很容易将其调整为适用于 64 位或 128 位核。
+
+为便于阅读，这些示例均假定所有操作均成功，且在调试器进行下一次访问前已完成。典型的 JTAG 设置通常如此。但是，调试器在完成一系列操作后应始终检查粘滞错误状态位。若发现其中任何一位置位，则宜重试同一组操作，重试时还可加入一些延迟，或显式检查状态位。
+
+[[dmiaccess]]
+==== 调试模块接口访问
+
+要读取任意调试模块寄存器，选择 {dtm-dmi}，并扫描输入一个值，其中 {dmi-op} 设为 1，{dmi-address} 设为所需的寄存器地址。操作会在 Update-DR 阶段启动，其结果会在 Capture-DR 阶段捕获到 {dmi-data} 中。若操作未能及时完成，{dmi-op} 将为 3，应忽略 {dmi-data} 中的值。应通过写入 {dtm-dtmcs} 中的 {dtmcs-dmireset} 来清除忙状态，随后再次执行扫描。应重复此过程，直至 {dmi-op} 返回 0。在后续操作中，调试器宜增加 Update-DR 与 Capture-DR 之间的时间间隔。
+
+要写入任意调试总线寄存器，选择 {dtm-dmi}，并扫描输入一个值，其中 {dmi-op} 设为 2，{dmi-address} 和 {dmi-data} 分别设为所需的寄存器地址和数据。此后的过程与读取完全相同，只是执行写操作而非读操作。
+
+几乎不必扫描 IR，从而可避免典型 JTAG 使用方式带来的大部分低效。
+
+[[_checking_for_halted_harts]]
+==== 检查暂停的硬件线程
+
+用户希望尽快知道硬件线程何时暂停（例如因断点而暂停）。存在大量硬件线程时，为高效确定哪些硬件线程已暂停，调试器使用 `haltsum` 寄存器。假定硬件线程数量达到上限，调试器首先检查 {dm-haltsum3}。对于其中每个置位的位，调试器写入 <<dm-dmcontrol, hartsel>>，再检查 {dm-haltsum2}。此过程依次对 {dm-haltsum1} 和 {dm-haltsum0} 重复进行。根据实际的硬件线程数量，此过程宜从某个编号较低的 `haltsum` 寄存器开始。
+
+[[deb:halt]]
+==== 暂停
+
+要暂停一个或多个硬件线程，调试器先选中这些硬件线程，置位 {dmcontrol-haltreq}，然后等待 {dmstatus-allhalted} 指示这些硬件线程已暂停。随后，调试器可将 {dmcontrol-haltreq} 清为 0，也可使其保持置位，以捕获在暂停期间发生复位的硬件线程。
+
+[[_running]]
+==== 运行
+
+首先，调试器宜恢复其覆盖写入的所有寄存器。然后可通过置位 {dmcontrol-resumereq}，使选中的硬件线程恢复运行。{dmstatus-allresumeack} 置位后，调试器即可确认选中的硬件线程已恢复运行。硬件线程恢复运行后可能很快再次暂停（例如遇到软件断点），因此调试器不能使用 {dmstatus-allhalted}/{dmstatus-anyhalted} 检查硬件线程是否已恢复运行。
+
+[[_single_step_2]]
+==== 单步执行
+
+使用硬件单步执行功能与常规运行几乎相同。调试器只需在让硬件线程运行前，置位 {csr-dcsr} 中的 {dcsr-step}。硬件线程的行为与运行情形完全相同，但中断可能被禁用（取决于 {dcsr-stepie}），而且它在重新进入调试模式前只取指并执行一条指令。
+
+[[_accessing_registers]]
+==== 访问寄存器
+
+[[deb:abstractreg]]
+===== 使用抽象命令
+使用抽象命令读取 `s0`：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-command} | {accessregister-aarsize}=2, {accessregister-transfer}, {accessregister-regno} = 0x1008 | 读取 `s0`
+| 读 | {dm-data0} | - | 返回 `s0` 中原有的值
+|===
+
+使用抽象命令写入 `mstatus`：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-data0} | 新值 |
+| 写 | {dm-command} | {accessregister-aarsize}=2, {accessregister-transfer}, {accessregister-write}, {accessregister-regno} = 0x300 | 写入 `mstatus`
+|===
+
+[[deb:regprogbuf]]
+===== 使用程序缓冲区
+
+抽象命令仅要求支持 GPR 访问。要访问非 GPR 寄存器，调试器可使用程序缓冲区将值移入或移出 GPR，然后使用抽象命令访问该 GPR 的值。
+
+使用程序缓冲区写入 `mstatus`：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-progbuf0} | `csrw s0, MSTATUS` |
+| 写 | `progbuf1` | `ebreak` |
+| 写 | {dm-data0} | 新值 |
+| 写 | {dm-command} | {accessregister-aarsize}=2, {accessregister-postexec}, {accessregister-transfer}, {accessregister-write}, {accessregister-regno} = 0x1008 | 写入 `s0`，然后执行程序缓冲区
+|===
+
+使用程序缓冲区读取 `f1`：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-progbuf0} | `fmv.x.s s0, f1` |
+| 写 | `progbuf1` | `ebreak` |
+| 写 | {dm-command} | {accessregister-postexec} | 执行程序缓冲区
+| 写 | {dm-command} | {accessregister-transfer}, {accessregister-regno} = 0x1008 | 读取 `s0`
+| 读 | {dm-data0} | - | 返回 `f1` 中原有的值
+|===
+
+[[_reading_memory]]
+==== 读取内存
+
+[[deb:mrsysbus]]
+===== 使用系统总线访问
+
+使用系统总线访问时，地址为物理系统总线地址。
+
+使用系统总线访问从内存读取一个字：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-sbcs} | {sbcs-sbaccess}=2, {sbcs-sbreadonaddr} | 设置
+| 写 | {dm-sbaddress0} | 地址 |
+| 读 | {dm-sbdata0} | - | 从内存读取的值
+|===
+
+使用系统总线访问读取内存块：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-sbcs} | {sbcs-sbaccess}=2, {sbcs-sbreadonaddr}, {sbcs-sbreadondata}, {sbcs-sbautoincrement} | 启用自动读取和自动递增
+| 写 | {dm-sbaddress0} | 地址 | 写入地址会触发读取和地址递增
+| 读 | {dm-sbdata0} | - | 从内存读取的值
+| 读 | {dm-sbdata0} | - | 从内存读取的下一个值
+| ... | ... | ... | ...
+| 写 | {dm-sbcs} | 0 | 禁用自动读取
+| 读 | {dm-sbdata0} | - | 获取最后一次从内存读取的值。
+|===
+
+[[deb:mrprogbuf]]
+===== 使用程序缓冲区
+
+可让硬件线程执行加载/存储，通过程序缓冲区访问内存。地址为物理地址还是虚拟地址，取决于系统配置。
+
+使用程序缓冲区从内存读取一个字：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-progbuf0} | `lw s0, 0(s0)` |
+| 写 | `progbuf1` | `ebreak` |
+| 写 | {dm-data0} | 地址 |
+| 写 | {dm-command} | {accessregister-transfer}, {accessregister-write}, {accessregister-postexec}, {accessregister-regno} = 0x1008 | 写入 `s0`，然后执行程序缓冲区
+| 写 | {dm-command} | {accessregister-regno} = 0x1008 | 读取 `s0`
+| 读 | {dm-data0} | - | 从内存读取的值
+|===
+
+使用程序缓冲区读取内存块：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-progbuf0} | `lw s1, 0(s0)` |
+| 写 | `progbuf1` | `addi s0, s0, 4` |
+| 写 | `progbuf2` | `ebreak` |
+| 写 | {dm-data0} | 地址 |
+| 写 | {dm-command} | {accessregister-transfer}, {accessregister-write}, {accessregister-postexec}, {accessregister-regno} = 0x1008 | 写入 `s0`，然后执行程序缓冲区
+| 写 | {dm-command} | {accessregister-postexec}, {accessregister-regno} = 0x1009 | 读取 `s1`，然后执行程序缓冲区
+| 写 | {dm-abstractauto} | {abstractauto-autoexecdata}[0] | 置位 {abstractauto-autoexecdata}[0]
+| 读 | {dm-data0} | - | 获取从内存读取的值，然后执行程序缓冲区
+| 读 | {dm-data0} | - | 获取从内存读取的下一个值，然后执行程序缓冲区
+| ... | ... | ... | ...
+| 写 | {dm-abstractauto} | 0 | 清零 {abstractauto-autoexecdata}[0]
+| 读 | {dm-data0} | - | 获取最后一次从内存读取的值。
+|===
+
+[[deb:mrabstract]]
+===== 使用抽象内存访问
+
+抽象内存访问的行为如同由硬件线程执行，但实际实现可能有所不同。
+
+使用抽象内存访问从内存读取一个字：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | `data1` | 地址 |
+| 写 | {dm-command} | cmdtype=2, {accessmemory-aamsize}=2 |
+| 读 | {dm-data0} | - | 从内存读取的值
+|===
+
+使用抽象内存访问读取内存块：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-abstractauto} | 1 | 访问 {dm-data0} 时重新执行该命令
+| 写 | `data1` | 地址 |
+| 写 | {dm-command} | cmdtype=2, {accessmemory-aamsize}=2, {accessmemory-aampostincrement}=1 |
+| 读 | {dm-data0} | - | 读取值，并触发读取下一地址
+| ... | ... | ... | ...
+| 写 | {dm-abstractauto} | 0 | 禁用自动执行
+| 读 | {dm-data0} | - | 获取最后一次从内存读取的值。
+|===
+
+[[writemem]]
+==== 写入内存
+
+[[deb:mrsysbuswrite]]
+===== 使用系统总线访问
+
+使用系统总线访问时，地址为物理系统总线地址。
+
+使用系统总线访问向内存写入一个字：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-sbcs} | {sbcs-sbaccess}=2 | 配置访问宽度
+| 写 | {dm-sbaddress0} | 地址 |
+| 写 | {dm-sbdata0} | 值 |
+|===
+
+使用系统总线访问写入内存块：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-sbcs} | {sbcs-sbaccess}=2, {sbcs-sbautoincrement} | 启用自动递增
+| 写 | {dm-sbaddress0} | 地址 |
+| 写 | {dm-sbdata0} | value0 |
+| 写 | {dm-sbdata0} | value1 |
+| ... | ... | ... | ...
+| 写 | {dm-sbdata0} | valueN |
+|===
+
+[[deb:mrprogbufwrite]]
+===== 使用程序缓冲区
+
+通过程序缓冲区，由硬件线程执行内存访问。地址为物理地址或虚拟地址（取决于 {dcsr-mprven} 和其他系统配置）。
+
+使用程序缓冲区向内存写入一个字：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-progbuf0} | `sw s1, 0(s0)` |
+| 写 | `progbuf1` | `ebreak` |
+| 写 | {dm-data0} | 地址 |
+| 写 | {dm-command} | {accessregister-transfer}, {accessregister-write}, {accessregister-regno} = 0x1008 | 写入 `s0`
+| 写 | {dm-data0} | 值 |
+| 写 | {dm-command} | {accessregister-transfer}, {accessregister-write}, {accessregister-postexec}, {accessregister-regno} = 0x1009 | 写入 `s1`，然后执行程序缓冲区
+|===
+
+使用程序缓冲区写入内存块：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-progbuf0} | `sw s1, 0(s0)` |
+| 写 | `progbuf1` | `addi s0, s0, 4` |
+| 写 | `progbuf2` | `ebreak` |
+| 写 | {dm-data0} | 地址 |
+| 写 | {dm-command} | {accessregister-transfer}, {accessregister-write}, {accessregister-regno} = 0x1008 | 写入 `s0`
+| 写 | {dm-data0} | value0 |
+| 写 | {dm-command} | {accessregister-transfer}, {accessregister-write}, {accessregister-postexec}, {accessregister-regno} = 0x1009 | 写入 `s1`，然后执行程序缓冲区
+| 写 | {dm-abstractauto} | {abstractauto-autoexecdata}[0] | 置位 {abstractauto-autoexecdata}[0]
+| 写 | {dm-data0} | value1 |
+| ... | ... | ... | ...
+| 写 | {dm-data0} | valueN |
+| 写 | {dm-abstractauto} | 0 | 清零 {abstractauto-autoexecdata}[0]
+|===
+
+[[deb:mwabstract]]
+===== 使用抽象内存访问
+
+抽象内存访问的行为如同由硬件线程执行，但实际实现可能有所不同。
+
+使用抽象内存访问向内存写入一个字：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | `data1` | 地址 |
+| 写 | {dm-data0} | 值 |
+| 写 | {dm-command} | cmdtype=2, {accessmemory-aamsize}=2, write=1 |
+|===
+
+使用抽象内存访问写入内存块：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | `data1` | 地址 |
+| 写 | {dm-data0} |  value0 |
+| 写 | {dm-command} | cmdtype=2, {accessmemory-aamsize}=2, write=1, {accessmemory-aampostincrement}=1 |
+| 写 | {dm-abstractauto} | 1 | 访问 {dm-data0} 时重新执行该命令
+| 写 | {dm-data0} |  value1 |
+| 写 | {dm-data0} |  value2 |
+| ... | ... | ... | ...
+| 写 | {dm-data0} |  valueN |
+| 写 | {dm-abstractauto} | 0 | 禁用自动执行
+|===
+
+[[_triggers]]
+==== 触发器
+
+调试器可使用硬件触发器，在特定事件发生时暂停硬件线程。下面给出一些示例，但由于规范对硬件线程所实现触发器的功能数量不作要求，这些示例可能并不适用于所有实现。调试器要设置触发器时，先写入所需配置，再读回该配置，以检查是否支持此配置。所有示例均假定 XLEN=32。
+
+执行地址 0x80001234 处的指令时进入调试模式，以用作 ROM 中的指令断点：
+
+[%autowidth,align="center",float="center",cols="^,^,^"]
+|===
+| {csr-tdata1} | 0x6980105c | type=6, dmode=1, action=1, select=0, match=0, m=1, s=1, u=1, vs=1, vu=1, execute=1
+| {csr-tdata2} | 0x80001234 | 地址
+|===
+
+在 M 模式、S 模式或 U 模式下，从地址 0x80007f80 加载时进入调试模式：
+
+[%autowidth,align="center",float="center",cols="^,^,^"]
+|===
+| {csr-tdata1} | 0x68001059 | type=6, dmode=1, action=1, select=0, match=0, m=1, s=1, u=1, load=1
+| {csr-tdata2} | 0x80007f80 | 地址
+|===
+
+当 hgatp.VMID=1 时，在 VS 模式或 VU 模式下，向 0x80007c80 至 0x80007cef（含两端地址）范围内的地址存储数据时进入调试模式：
+
+[%autowidth,align="center",float="center",cols="^,^,^"]
+|===
+| {csr-tdata1} 0 | 0x69801902 | type=6, dmode=1, action=1, chain=1, select=0, match=2, vs=1, vu=1, store=1
+| {csr-tdata2} 0 | 0x80007c80 | 起始地址（含）
+| {csr-textra32} 0 | 0x03000000 | mhselect=6, mhvalue=0
+| {csr-tdata1} 1 | 0x69801182 | type=6, dmode=1, action=1, select=0, match=3, vs=1, vu=1, store=1
+| {csr-tdata2} 1 | 0x80007cf0 | 结束地址（不含）
+| {csr-textra32} 1 | 0x03000000 | mhselect=6, mhvalue=0
+|===
+
+向 0x81230000 至 0x8123ffff（含两端地址）范围内的地址存储数据时进入调试模式：
+
+[%autowidth,align="center",float="center",cols="^,^,^"]
+|===
+| {csr-tdata1} | 0x698010da | type=6, dmode=1, action=1, select=0, match=1, m=1, s=1, u=1, vs=1, vu=1, store=1
+| {csr-tdata2} | 0x81237fff | 高 16 位精确匹配，随后为 0，其余位全为 1。
+|===
+
+从 0x86753090 至 0x8675309f 或 0x96753090 至 0x9675309f 的地址范围（均含两端地址）加载数据时进入调试模式：
+
+[%autowidth,align="center",float="center",cols="^,^,^"]
+|===
+| {csr-tdata1} 0 | 0x69801a59 | type=6, dmode=1, action=1, chain=1, match=4, m=1, s=1, u=1, vs=1, vu=1, load=1
+| {csr-tdata2} 0 | 0xfff03090 | 低半部分的掩码，随后为低半部分的匹配值
+| {csr-tdata1} 1 | 0x698012d9 | type=6, dmode=1, action=1, match=5, m=1, s=1, u=1, vs=1, vu=1, load=1
+| {csr-tdata2} 1 | 0xefff8675 | 高半部分的掩码，随后为高半部分的匹配值
+|===
+
+[[_handling_exceptions]]
+==== 处理异常
+
+通常，调试器可通过谨慎编写程序来避免异常。不过，有时异常无法避免，例如用户要求访问未实现的内存或 CSR 时。典型调试器无法充分了解硬件平台，因而不能预知将会发生什么情况，应尝试执行访问以确定结果。
+
+执行程序缓冲区期间发生异常时，{dm-command} 会置位。调试器可检查此字段，判断程序是否遇到异常。若发生异常，则由调试器自行确定异常的原因。
+
+[[quickaccess]]
+==== 快速访问
+
+有多种指令可在 GPR 与 `data` 寄存器之间传送数据，它们可以是加载/存储指令，也可以是 CSR 读/写指令。具体地址也不尽相同。这些均由 {dm-hartinfo} 规定。此处的示例使用伪指令 `transfer dest, src` 表示所有这些方式。
+
+使硬件线程仅暂停执行一次内存写入所需的最短时间：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-progbuf0} | `transfer arg2, s0` | 保存 `s0`
+| 写 | `progbuf1` | `transfer s0, arg0` | 读取第一个参数（地址）
+| 写 | `progbuf2` | `transfer arg0, s1` | 保存 `s1`
+| 写 | `progbuf3` | `transfer s1, arg1` | 读取第二个参数（数据）
+| 写 | `progbuf4` | `sw s1, 0(s0)` |
+| 写 | `progbuf5` | `transfer s1, arg0` | 恢复 `s1`
+| 写 | `progbuf6` | `transfer s0, arg2` | 恢复 `s0`
+| 写 | `progbuf7` | `ebreak` |
+| 写 | {dm-data0} | 地址 |
+| 写 | `data1` | 数据 |
+| 写 | {dm-command} | 0x10000000 | 执行快速访问
+|===
+
+下例展示如何置位 {mcontrol-m}，以启用 M 模式下的硬件断点。此前也可使用类似的快速访问指令，配置此处正在启用的触发器：
+
+[align="center",float="center",cols="^3,^3,^10,<10",options="header"]
+|===
+| 操作 | 地址 | 值 | 说明
+| 写 | {dm-progbuf0} |  `transfer arg0, s0` | 保存 `s0`
+| 写 | `progbuf1` | `li s0, (1 << 6)` | 生成 {mcontrol-m} 位的掩码
+| 写 | `progbuf2` | `csrrs x0, {csr-tdata1}, s0` | 将该掩码应用于 {csr-mcontrol}
+| 写 | `progbuf3` | `transfer s0, arg2` | 恢复 `s0`
+| 写 | `progbuf4` | `ebreak` |
+| 写 | {dm-command} | 0x10000000 | 执行快速访问
+|===
+
+[[_native_debugger_implementation]]
+=== 原生调试器实现
+
+本规范包含若干有助于编写原生调试器的特性。本节介绍如何完成一些常见任务。
+
+[[nativestep]]
+==== 单步执行
+
+若 OS 或调试存根在 M 模式下运行，而被调试程序在较低特权级模式下运行，则单步执行很简单。需要单步执行时，OS 或调试存根先写入 {icount-count}=1、{icount-action}=0、{icount-m}=0，再通过一条 `mret` 指令将控制权交还给较低特权级的用户程序。
+
+若代码与调试器运行在同一特权模式下，则对其进行单步执行更为复杂，具体取决于实现了哪些其他调试特性。
+
+若硬件实现了 {tcontrol-mpte} 和 {tcontrol-mte}，则对不允许中断嵌套的非陷阱代码进行单步执行也很简单。
+
+若硬件按 <<nativetrigger>> 所述，在进入陷阱处理程序时自动阻止 {mcontrol6-action}=0 的触发器进行匹配，则精心编写的陷阱处理程序能确保每当 icount 触发器不得匹配时均禁用中断。
+
+若这两项特性均不存在，则仍能实现单步执行，但很难正确实现。为进行单步执行，调试存根会执行类似如下的代码：
+
+....
+    li    t0, count=4, action=0, m=1
+    csrw  tdata1, t0    /* Write the trigger. */
+    lw    t0, 8(sp)     /* Restore t0, count decrements to 3 */
+    lw    sp, 0(sp)     /* Restore sp, count decrements to 2 */
+    mret                /* Return to program being debugged. count decrements to 1 */
+....
+
+使用 {csr-icount} 进行单步执行还有一个问题。一条指令可能引发异常并进入更高特权模式，而该触发器在此模式下未使能。异常处理程序可能处理异常原因，然后重新启动该指令。这种情况的例子包括页错误、FPU 尚未使能时的 FPU 指令，以及中断。用户单步执行这类代码时，需要单步执行两次才能越过这条重新启动的指令。第一次执行的是异常处理程序，第二次才真正执行该指令。这容易令人困惑，通常也不符合预期。
+
+为解决这一问题，调试器宜检测一次单步执行是否重新启动了指令，并在发生这种情况时再次单步执行。这样，用户看到的就是单步越过该指令的预期行为。理想情况下，调试器还会通知用户，第一次执行的是异常处理程序。
+
+若常规单步执行期间 PC 未发生变化，调试器宜执行这一额外的单步。
+
+[NOTE]
+====
+PC 发生变化时执行额外的单步也是安全的，因为每条 RISC-V 指令要么改变 PC，要么在重复执行时产生副作用，但绝不会二者兼有。
+====
+
+为避免异常处理程序未处理异常原因时陷入无限循环，调试器应至多额外单步执行一次。

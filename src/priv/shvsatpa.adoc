@@ -1,0 +1,5 @@
+[[shvsatpa]]
+=== Shvsatpa 转换模式支持扩展，版本 1.0
+
+[[norm:Shvsatpa_satp_vsatp_modes]]
+若实现了 Shvsatpa 扩展，则 `vsatp` 应支持 `satp` 所支持的所有转换模式。

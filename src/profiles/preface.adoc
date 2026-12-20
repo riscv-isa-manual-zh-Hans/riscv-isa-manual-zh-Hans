@@ -1,0 +1,44 @@
+[colophon]
+[[_preface_3]]
+== 前言
+
+本文档介绍 RISC-V 架构配置集。
+其中包含以下配置集，所有配置集均已获批准：
+
+[%autowidth,float="center",align="center",options="header"]
+|===
+|配置集
+|*RVI20U32*
+|*RVI20U64*
+|*RVA20U64*
+|*RVA20S64*
+|*RVA22U64*
+|*RVA22S64*
+|*RVA23U64*
+|*RVA23S64*
+|*RVB23U64*
+|*RVB23S64*
+|*RVA23P1S64*
+|*RVB23P1S64*
+|===
+
+[.big]**__自 RVA23 和 RVB23 配置集批准以来所作的更改__**
+
+- 删除现有配置集中的过时文本；
+- 删除 Sha 的重复定义；
+- 新增次版本配置集 RVA23.1（`rva23p1s64`）和 RVB23.1（`rvb23p1s64`）。
+
+[.big]**__自 RVA22 配置集批准以来所作的更改__**
+
+- 澄清 Zihpm 在 RVA20U64 中为可选，在 RVA22U64 中则为必需。
+
+[.big]**__自 RVA22 配置集公开评审以来所作的更改__**
+
+- 澄清配置集名称可用作 ISA 基础字符串；
+- 将 Ssptead 更名为 Svade；
+- 修正 Ssu64xl，将支持 UXL=64 规定为必需；
+- 新增一节，列出配置集文档中的新扩展名称；
+- 新增扩展名称 Sscounterenw；
+- 删除有关 Zicntr/Zihpm 批准计划的过时文本。
+
+//

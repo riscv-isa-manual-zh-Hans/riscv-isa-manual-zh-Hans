@@ -1,0 +1,16 @@
+[[ext:zfhmin]]
+=== 用于半精度浮点转换的 ext:zfhmin[] 扩展
+
+本节介绍 ext:zfhmin[] 标准扩展，它为 16 位半精度二进制浮点指令提供最低限度的支持。ext:zfhmin[] 扩展是 ext:zfh[] 扩展的子集，仅由数据传送和转换指令组成。与 ext:zfh[] 一样，ext:zfhmin[] 扩展依赖于 ext:f[] 扩展。ext:zfh[] 隐含 ext:zfhmin[]。预期使用 ext:zfhmin[] 的软件主要以半精度格式存储数据，而大多数运算则以更高精度执行。
+
+[[norm:Zfhmin]]
+ext:zfhmin[] 扩展包含 ext:zfh[] 扩展中的下列指令：insn:flh[]、insn:fsh[]、insn:fmv.x.h[]、insn:fmv.h.x[]、insn:fcvt.s.h[] 和 insn:fcvt.h.s[]。若存在 ext:d[] 扩展，则还包含 insn:fcvt.d.h[] 和 insn:fcvt.h.d[] 指令。若存在 ext:q[] 扩展，则另外包含 insn:fcvt.q.h[] 和 insn:fcvt.h.q[] 指令。
+
+[NOTE]
+====
+ext:zfhmin[] 不包含 insn:fsgnj.h[] 指令，因为改用 insn:fsgnj.s[] 指令即足以在浮点寄存器之间传送半精度值。
+
+将半精度操作数转换为单精度，采用单精度算术执行操作，然后再转换回半精度，即可忠实模拟半精度加法、减法、乘法、除法和平方根运算 cite:[roux:hal-01091186]。采用这种方法执行半精度融合乘加运算时，对于某些输入，在 RNE 和 RMM 舍入模式下会产生 1 ulp 的误差。
+
+从 8 位、16 位、32 位或 64 位整数到半精度的转换，可通过先转换为单精度、再转换为半精度来模拟。这在任何舍入模式下都不会引入额外的舍入误差。若第一次转换不精确，其结果的绝对值至少为 2^24^，从而第二次转换将会上溢。
+====

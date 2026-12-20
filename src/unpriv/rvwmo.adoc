@@ -1,0 +1,713 @@
+[[memorymodel]]
+=== RVWMO 内存一致性模型
+
+(((design, high performance))) (((design, scalable)))
+本节定义 RISC-V 基础内存一致性模型。内存一致性模型是一组规则，用于规定内存加载可返回的值。RISC-V 采用名为 RISC-V 弱内存排序（RVWMO）的内存模型，该模型既为架构师构建高性能、可扩展的设计提供灵活性，又支持一种易于处理的编程模型。
+[#norm:rvwmo_single_hart_op]##在 RVWMO 下，从同一硬件线程中其他内存指令的角度看，单个硬件线程上运行的代码看似按序执行；但另一硬件线程的内存指令可能观察到，第一个硬件线程的内存指令以不同的顺序执行。##因此，多线程代码可能需要显式同步，以保证不同硬件线程的内存指令之间的顺序。基础 RISC-V ISA 为此提供 insn:fence[] 指令，见 <<fence>>；ext:zalrsc[] 和 ext:zaamo[] 扩展还定义了加载保留/条件存储指令和原子读-改-写指令。全存储排序标准 ISA 扩展 extlink:ztso[] 则以该扩展特有的附加规则扩充 RVWMO。
+
+本规范的附录提供了内存一致性模型的公理化和操作化形式描述，以及补充说明材料。
+[NOTE]
+====
+本章定义常规主内存操作的内存模型。内存模型与 I/O 内存、取指（extlink:ziccif[]）、insn:fence.i[]、页表遍历及 insn:sfence.vma[] 的交互尚未形式化。本规范的未来修订版可能对上述部分或全部内容进行形式化。
+
+可同时处理不同宽度且相互重叠的内存访问的内存一致性模型，仍是学术研究的活跃领域，尚未得到充分理解。我们目前已尽力规定不同大小的内存访问在 RVWMO 下如何交互的具体细节，但若发现新问题，这些规定仍可能修订。
+====
+
+[[rvwmo]]
+==== RVWMO 内存模型的定义
+
+(((RVWMO)))
+RVWMO 内存模型依据__全局内存顺序__定义，全局内存顺序是所有硬件线程产生的内存操作的一种全序。一般而言，多线程程序存在多种不同的可能执行过程，每次执行都有其对应的全局内存顺序。
+
+全局内存顺序针对内存指令生成的基本加载和存储操作定义，并受本章其余部分所定义约束的限制。就内存模型而言，满足所有内存模型约束的执行均为合法执行。
+
+[[rvwmo-primitives]]
+===== 内存模型原语
+
+内存操作的__程序顺序__反映生成各加载和存储的指令在该硬件线程动态指令流中的逻辑排列顺序，即简单的按序处理器执行该硬件线程指令的顺序。
+
+(((operations, memory)))
+访存指令产生__内存操作__。内存操作可以是__加载操作__或__存储操作__，也可以同时兼具二者。
+[#norm:rvwmo_single_copy_atomic]##所有内存操作均具有单副本原子性：绝不会观察到其处于部分完成的状态。##
+[#norm:rvwmo_aligned_memop]##除非另有规定，每条访问位数不超过 XLEN 的对齐内存指令都恰好产生一个内存操作。##
+[#norm:rvwmo_aligned_amo_memop]##对齐 AMO 产生一个内存操作，该操作同时既是加载操作又是存储操作。##
+
+[NOTE]
+====
+在 RV32GC 和 RV64GC 的指令中，以下指令是对齐内存指令恰好产生一个内存操作这一规则的例外：
+
+* 执行不成功的 insn:sc[] 指令不产生任何内存操作。
+* 访问位数大于 XLEN 的浮点加载和存储指令（例如 RV32 中的 insn:fld[] 和 insn:fsd[]）可能各自产生多个内存操作。
+
+ext:v[] 扩展等 ISA 扩展中的指令可能产生多个内存操作。不过，这些扩展的内存模型尚未形式化。
+====
+
+(((decomposition)))
+[#norm:rvwmo_misaligned_ldst_memops]##非对齐加载或存储指令可分解为一组任意粒度的内存操作。##
+[#norm:rvwmo_fp_gt_xlen_memops]##访问位数大于 XLEN 的浮点加载或存储也可分解为一组任意粒度的内存操作。##
+[#norm:rvwmo_order_multi_memops]##此类指令生成的内存操作彼此之间没有程序顺序约束，但它们与程序顺序中前序和后续指令生成的内存操作之间仍按正常规则排序。##
+ext:zaamo[] 扩展完全不要求执行环境支持非对齐原子指令。不过，[#norm:rvwmo_misaligned_in_atomic_pma]##对于受非对齐原子性粒度 PMA 影响的内存访问，若其位于非对齐原子性粒度内，则不进行分解。##
+[NOTE]
+====
+将非对齐内存操作分解到字节粒度，有助于在不原生支持非对齐访问的实现上进行模拟。例如，这类实现可能只是逐个字节处理非对齐访问。
+====
+
+若程序顺序中一条 insn:lr[] 指令位于一条 insn:sc[] 指令之前，且二者之间不存在其他 insn:lr[] 或 insn:sc[] 指令，则称该 insn:lr[] 指令与该 insn:sc[] 指令__配对__；相应的内存操作也称为配对，但 insn:sc[] 失败时除外，因为此时不产生存储操作。判定 insn:sc[] 必然成功、可能成功或必然失败的完整条件列表由 extlink:zalrsc[] 定义。
+
+加载和存储操作还可带有以下集合中的一种或多种排序标注：__acquire-RCpc__、__acquire-RCsc__、__release-RCpc__ 和 __release-RCsc__。__aq__ 置位的 AMO 或 insn:lr[] 指令具有 acquire-RCsc 标注。__rl__ 置位的 AMO 或 insn:sc[] 指令具有 release-RCsc 标注。__aq__ 和 __rl__ 均置位的 AMO、insn:lr[] 或 insn:sc[] 指令同时具有 acquire-RCsc 和 release-RCsc 标注。
+
+为方便起见，我们使用__获取标注__一词指代 acquire-RCpc 标注或 acquire-RCsc 标注。同样，__释放标注__指 release-RCpc 标注或 release-RCsc 标注。__RCpc 标注__指 acquire-RCpc 标注或 release-RCpc 标注。__RCsc 标注__指 acquire-RCsc 标注或 release-RCsc 标注。
+
+[NOTE]
+====
+在内存模型文献中，术语 __RCpc__ 表示采用处理器一致同步操作的释放一致性，术语 __RCsc__ 表示采用顺序一致同步操作的释放一致性。
+
+尽管文献中对获取和释放标注有许多不同的定义，但在 RVWMO 语境下，这些术语由 <<ppo,保留程序顺序>>的第 5～7 条规则简洁而完整地定义。
+
+目前，仅在按标准扩展 extlink:ztso[] 为每次内存访问隐式指定标注时使用 RCpc 标注。此外，尽管 ISA 目前不包含原生 RCpc 加载获取或存储释放指令，但 RVWMO 模型本身在设计上可前向兼容未来扩展可能加入 ISA 的这类指令。
+====
+
+[[mem-dependencies]]
+===== 语法依赖
+
+RVWMO 内存模型的定义部分依赖语法依赖的概念，其定义如下。
+
+在定义依赖关系的语境中，__寄存器__可指整个通用寄存器、CSR 的某一部分或整个 CSR。通过 CSR 跟踪依赖关系的粒度因各 CSR 而异，具体定义见 <<csr-granularity>>。
+
+语法依赖根据指令的__源寄存器__、指令的__目的寄存器__以及指令将依赖从其源寄存器__传递__到目的寄存器的方式定义。本节给出所有这些术语的一般定义；<<source-dest-regs>> 则完整列出各指令的具体规定。
+
+一般而言，若以下任一条件成立，则 `x0` 以外的寄存器 __r__ 是指令 __i__ 的__源寄存器__：
+
+* 在 __i__ 的操作码中，__rs1__、__rs2__ 或 __rs3__ 设置为 __r__；
+* __i__ 是 CSR 指令，且在 __i__ 的操作码中，__csr__ 设置为 __r__，但 __i__ 为 insn:csrrw[] 或 insn:csrrwi[] 且 __rd__ 设置为 `x0` 的情况除外；
+* __r__ 是 CSR，且是 <<source-dest-regs>> 中定义的 __i__ 的隐式源寄存器；
+* __r__ 是与 __i__ 的另一个源寄存器互为别名的 CSR。
+
+内存指令还进一步指定哪些源寄存器是__地址源寄存器__，哪些是__数据源寄存器__。
+
+一般而言，若以下任一条件成立，则 `x0` 以外的寄存器 __r__ 是指令 __i__ 的__目的寄存器__：
+
+* 在 __i__ 的操作码中，__rd__ 设置为 __r__；
+* __i__ 是 CSR 指令，且在 __i__ 的操作码中，__csr__ 设置为 __r__，但 __i__ 为 insn:csrrs[] 或 insn:csrrc[] 且 __rs1__ 设置为 `x0`，或者 __i__ 为 insn:csrrsi[] 或 insn:csrrci[] 且 __uimm[4:0]__ 设置为零的情况除外；
+* __r__ 是 CSR，且是 <<source-dest-regs>> 中定义的 __i__ 的隐式目的寄存器；
+* __r__ 是与 __i__ 的另一个目的寄存器互为别名的 CSR。
+
+大多数非访存指令都会从其每个源寄存器向每个目的寄存器__传递依赖__。但此规则存在例外，见 <<source-dest-regs>>。
+
+若满足以下任一条件，则指令 __j__ 通过 __i__ 的目的寄存器 __s__ 和 __j__ 的源寄存器 __r__ 对指令 __i__ 具有__语法依赖__：
+
+* __s__ 与 __r__ 相同，且程序顺序中介于 __i__ 和 __j__ 之间的指令均不将 __r__ 作为目的寄存器；
+* 存在程序顺序中介于 __i__ 和 __j__ 之间的指令 __m__，且以下所有条件均成立：
+. __j__ 通过目的寄存器 __q__ 和源寄存器 __r__ 对 __m__ 具有语法依赖；
+. __m__ 通过目的寄存器 __s__ 和源寄存器 __p__ 对 __i__ 具有语法依赖；
+. __m__ 将依赖从 __p__ 传递到 __q__。
+
+最后，在以下定义中，令 __a__ 和 __b__ 为两个内存操作，并令 __i__ 和 __j__ 分别为生成 __a__ 和 __b__ 的指令。
+
+若 __r__ 是 __j__ 的地址源寄存器，且 __j__ 通过源寄存器 __r__ 对 __i__ 具有语法依赖，则 __b__ 对 __a__ 具有__语法地址依赖__。
+
+若 __b__ 是存储操作，__r__ 是 __j__ 的数据源寄存器，且 __j__ 通过源寄存器 __r__ 对 __i__ 具有语法依赖，则 __b__ 对 __a__ 具有__语法数据依赖__。
+
+若程序顺序中 __i__ 和 __j__ 之间存在指令 __m__，__m__ 是分支或间接跳转，且 __m__ 对 __i__ 具有语法依赖，则 __b__ 对 __a__ 具有__语法控制依赖__。
+
+[NOTE]
+====
+一般而言，非 AMO 加载指令没有数据源寄存器，无条件非 AMO 存储指令没有目的寄存器。但是，成功的 insn:sc[] 指令被视为以 __rd__ 指定的寄存器为目的寄存器，因此，一条指令可能对程序顺序中位于其之前的成功 insn:sc[] 指令具有语法依赖。
+====
+
+[[ppo]]
+===== 保留程序顺序
+
+对于程序的任意给定执行，其全局内存顺序遵循每个硬件线程程序顺序中的一部分，但并非全部。全局内存顺序应遵循的程序顺序子集称为__保留程序顺序__。
+
+[[norm:rvwmo_ppo_lead_in]]
+保留程序顺序的完整定义如下（注意，AMO 同时既是加载又是存储）：若 __a__ 在程序顺序中先于 __b__，__a__ 和 __b__ 均访问常规主内存（而非 I/O 区域），且满足以下任一条件，则内存操作 __a__ 在保留程序顺序中先于内存操作 __b__（因而也在全局内存顺序中先于 __b__）：
+
+[[overlapping-ordering]]
+* 重叠地址排序：
+. [#norm:rvwmo_ppo_overlap1]##__b__ 是存储，且 __a__ 和 __b__ 访问重叠的内存地址；##
+. [#norm:rvwmo_ppo_overlap2]##__a__ 和 __b__ 均为加载，__x__ 是 __a__ 和 __b__ 均读取的字节，程序顺序中 __a__ 和 __b__ 之间没有对 __x__ 的存储，且 __a__ 和 __b__ 返回的 __x__ 值由不同的内存操作写入；##
+. [#norm:rvwmo_ppo_overlap3]##__a__ 由 AMO 或 insn:sc[] 指令生成，__b__ 是加载，且 __b__ 返回由 __a__ 写入的值；##
+* 显式同步：
+[start=4]
+. [#norm:rvwmo_ppo_sync1]##存在一条 insn:fence[] 指令，将 __a__ 排在 __b__ 之前；##
+. [#norm:rvwmo_ppo_sync2]##__a__ 具有获取标注；##
+. [#norm:rvwmo_ppo_sync3]##__b__ 具有释放标注；##
+. [#norm:rvwmo_ppo_sync4]##__a__ 和 __b__ 均具有 RCsc 标注；##
+. [#norm:rvwmo_ppo_sync5]##__a__ 与 __b__ 配对；##
+* 语法依赖：
+[start=9]
+. [#norm:rvwmo_ppo_dep1]##__b__ 对 __a__ 具有语法地址依赖；##
+. [#norm:rvwmo_ppo_dep2]##__b__ 对 __a__ 具有语法数据依赖；##
+. [#norm:rvwmo_ppo_dep3]##__b__ 是存储，且 __b__ 对 __a__ 具有语法控制依赖；##
+* 流水线依赖：
+[start=12]
+. [#norm:rvwmo_ppo_pipe1]##__b__ 是加载，且程序顺序中 __a__ 和 __b__ 之间存在某个存储 __m__，__m__ 对 __a__ 具有地址依赖或数据依赖，并且 __b__ 返回由 __m__ 写入的值；##
+. [#norm:rvwmo_ppo_pipe2]##__b__ 是存储，且程序顺序中 __a__ 和 __b__ 之间存在某条指令 __m__，__m__ 对 __a__ 具有地址依赖。##
+
+[[_memory_model_axioms]]
+===== 内存模型公理
+
+[[norm:rvwmo_obeyed]]
+RISC-V 程序的一次执行只有在存在一种全局内存顺序，其既符合保留程序顺序，又满足__加载值公理__、__原子性公理__和__进展公理__时，才符合 RVWMO 内存一致性模型。
+
+[[ax-load]]
+====== 加载值公理
+
+[[norm:rvwmo_ld_val_axiom_lead_in]]
+每个加载 __i__ 的每个字节，均返回以下存储中在全局内存顺序上最晚者写入该字节的值：
+
+[[norm:rvwmo_ld_val_axiom_list]]
+. 写入该字节且在全局内存顺序中先于 __i__ 的存储；
+. 写入该字节且在程序顺序中先于 __i__ 的存储。
+
+[[ax-atom]]
+====== 原子性公理
+
+[[norm:rvwmo_atomicity_axiom]]
+若 __r__ 和 __w__ 是硬件线程 __h__ 中由对齐 insn:lr[] 和 insn:sc[] 指令生成的配对加载操作和存储操作，__s__ 是写入字节 __x__ 的存储，且 __r__ 返回由 __s__ 写入的值，则 __s__ 应在全局内存顺序中先于 __w__；此外，__h__ 以外的硬件线程对字节 __x__ 的存储，在全局内存顺序中不可能位于 __s__ 之后且 __w__ 之前。
+[NOTE]
+====
+<<ax-atom,原子性公理>>在理论上支持宽度不同、地址不匹配的 insn:lr[]/insn:sc[] 对，因为实现可允许此类 insn:sc[] 操作成功。但在实践中，我们预计此类模式很少出现，不建议使用。
+====
+
+[[ax-prog]]
+====== 进展公理
+
+[[norm:rvwmo_progress_axiom]]
+在全局内存顺序中，任何内存操作之前都不得存在由其他内存操作构成的无限序列。
+
+[[csr-granularity]]
+==== CSR 依赖关系跟踪粒度
+
+[[norm:rvwmo_csr_dep_granularity_tbl]]
+.通过 CSR 跟踪语法依赖关系的粒度
+[%autowidth,float="center",align="center",cols="<,<,<",options="header",]
+|===
+|名称 |作为独立单元跟踪的部分 |别名
+|csr:fflags[] |位 4、3、2、1、0 |csr:fcsr[]
+|csr:frm[] |整个 CSR |csr:fcsr[]
+|csr:fcsr[] |位 7-5、4、3、2、1、0 |csr:fflags[]、csr:frm[]
+|csr:ssp[] |整个 CSR |
+|===
+
+注：只读 CSR 未列出，因为它们不参与语法依赖关系的定义。
+
+[[source-dest-regs]]
+==== 源寄存器和目的寄存器列表
+
+本节具体列出每条指令的源寄存器和目的寄存器。这些列表用于 <<mem-dependencies>> 中的语法依赖关系定义。
+
+术语 __累积 CSR__ 用于描述既是源寄存器又是目的寄存器、但仅携带从其自身到其自身的依赖关系的 CSR。
+
+除非另有标注，指令携带的依赖关系包括：从“源寄存器”列中的每个源寄存器到“目的寄存器”列中的每个目的寄存器；从“源寄存器”列中的每个源寄存器到“累积 CSR”列中的每个 CSR；以及从“累积 CSR”列中的每个 CSR 到其自身。
+
+标记说明：
+
+- ^A^地址源寄存器
+
+- ^D^数据源寄存器
+
+- † 该指令不携带从任何源寄存器到任何目的寄存器的依赖关系
+
+- ‡ 该指令按规定携带从源寄存器到目的寄存器的依赖关系
+
+[[norm:rvwmo_regs_rv32i_tbl]]
+.RV32I 基础整数指令集
+[%autowidth,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+||源寄存器 |目的寄存器|累积 CSR|
+
+|insn:lui[] | |_rd_ | |
+
+|insn:auipc[] | |_rd_ ||
+
+|insn:jal[] | |_rd_ ||
+
+|insn:jalr[]† |_rs1_ |_rd_ ||
+
+|insn:beq[] |_rs1_、_rs2_ | ||
+
+|insn:bne[] |_rs1_、_rs2_ | ||
+
+|insn:blt[] |_rs1_、_rs2_ | ||
+
+|insn:bge[] |_rs1_、_rs2_ | ||
+
+|insn:bltu[] |_rs1_、_rs2_ | ||
+
+|insn:bgeu[] |_rs1_、_rs2_ | ||
+
+|insn:lb[]† | _rs1_  ^A^ | _rd_ ||
+
+|insn:lh[]† | _rs1_  ^A^ | _rd_ ||
+
+|insn:lw[]† | _rs1_  ^A^ | _rd_ ||
+
+|insn:lbu[]† | _rs1_  ^A^ | _rd_ ||
+
+|insn:lhu[]† | _rs1_  ^A^ | _rd_ ||
+
+|insn:sb[] |_rs1_  ^A^、_rs2_ ^D^ | ||
+
+|insn:sh[] |_rs1_  ^A^、_rs2_ ^D^ | ||
+
+|insn:sw[] |_rs1_  ^A^、_rs2_ ^D^ | ||
+
+|insn:addi[] |_rs1_ |_rd_ ||
+
+|insn:slti[] |_rs1_ |_rd_ ||
+
+|insn:sltiu[] |_rs1_ |_rd_ ||
+
+|insn:xori[] |_rs1_ |_rd_ ||
+
+|insn:ori[] |_rs1_ |_rd_ ||
+
+|insn:andi[] |_rs1_ |_rd_ ||
+
+|insn:slli[] |_rs1_ |_rd_ ||
+
+|insn:srli[] |_rs1_ |_rd_ ||
+
+|insn:srai[] |_rs1_ |_rd_ ||
+
+|insn:add[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:sub[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:sll[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:slt[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:sltu[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:xor[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:srl[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:sra[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:or[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:and[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:fence[] | | ||
+
+|insn:fence.i[] | | ||
+
+|insn:ecall[] | | ||
+
+|insn:ebreak[] | | ||
+
+|insn:csrrw[]‡ |_rs1_、_csr_^*^ | _rd_、_csr_ | |^*^除非 _rd_=`x0`
+
+5+| ‡ 携带从 _rs1_ 到 _csr_ 以及从 _csr_ 到 _rd_ 的依赖关系
+
+|insn:csrrs[]‡ |_rs1_、_csr_ |_rd_、_csr_^*^ | |^*^除非 _rs1_=`x0`
+
+|insn:csrrc[]‡ |_rs1_、_csr_  |_rd_、_csr_^*^ | |^*^除非 _rs1_=`x0`
+
+5+| ‡ 携带从 _csr_ 和 _rs1_ 到 _csr_ 的依赖关系，以及从 _csr_ 到 _rd_ 的依赖关系
+
+|insn:csrrwi[]‡ |_csr_ ^*^ |_rd_、_csr_  | |^*^除非 _rd_=_x0_
+
+5+| ‡ 携带从 _csr_ 到 _rd_ 的依赖关系
+
+|insn:csrrsi[]‡ |_csr_ |_rd_、_csr_^*^  | |^*^除非 uimm[4:0]=0
+
+|insn:csrrci[]‡ |_csr_ |_rd_、_csr_^*^  | |^*^除非 uimm[4:0]=0
+
+5+| ‡ 携带从 _csr_ 到 _rd_ 和 _csr_ 的依赖关系
+|===
+
+[[norm:rvwmo_regs_rv64i_tbl]]
+.RV64I 基础整数指令集
+[%autowidth.stretch,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+| |源寄存器 |目的寄存器 |累积 CSR|
+
+|insn:lwu[]† |_rs1_  ^A^ |_rd_ | |
+
+|insn:ld[]† |_rs1_  ^A^ |_rd_ | |
+
+|insn:sd[] |_rs1_  ^A^、_rs2_ ^D^ | | |
+
+|insn:slli[] | _rs1_ | _rd_ | |
+
+|insn:srli[] | _rs1_ | _rd_ | |
+
+|insn:srai[] | _rs1_ | _rd_ | |
+
+|insn:addiw[] | _rs1_ | _rd_ | |
+
+|insn:slliw[] | _rs1_ | _rd_ | |
+
+|insn:srliw[] | _rs1_ | _rd_ | |
+
+|insn:sraiw[] | _rs1_ | _rd_ | |
+
+|insn:addw[] | _rs1_、_rs2_ |_rd_ ||
+
+|insn:subw[] | _rs1_、_rs2_ |_rd_ ||
+
+|insn:sllw[] | _rs1_、_rs2_ |_rd_ ||
+
+|insn:srlw[] | _rs1_、_rs2_ |_rd_ ||
+
+|insn:sraw[] | _rs1_、_rs2_ |_rd_ ||
+|===
+
+[[norm:rvwmo_regs_rv32m_tbl]]
+.RV32M 标准扩展
+[%autowidth.stretch,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+| |源寄存器 |目的寄存器 |累积 CSR|
+
+|insn:mul[] | _rs1_、_rs2_ |_rd_ ||
+
+|insn:mulh[] | _rs1_、_rs2_ |_rd_ ||
+
+|insn:mulhsu[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:mulhu[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:div[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:divu[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:rem[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:remu[] |_rs1_、_rs2_ |_rd_ ||
+|===
+
+[[norm:rvwmo_regs_rv64m_tbl]]
+.RV64M 标准扩展
+[%autowidth.stretch,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+||源寄存器 |目的寄存器 |累积 CSR|
+
+|insn:mulw[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:divw[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:divuw[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:remw[] |_rs1_、_rs2_ |_rd_ ||
+
+|insn:remuw[] |_rs1_、_rs2_ |_rd_ ||
+|===
+
+[[norm:rvwmo_regs_rv32a_tbl]]
+.RV32A 标准扩展
+[%autowidth.stretch,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+||源寄存器 |目的寄存器 |累积 CSR|
+
+|insn:lr.w[]† | _rs1_  ^A^ | _rd_ | |
+
+|insn:sc.w[]† | _rs1_  ^A^、_rs2_ ^D^ | _rd_ ^*^ | | ^*^若成功
+
+|insn:amoswap.w[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amoadd.w[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amoxor.w[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amoand.w[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amoor.w[]† |_rs1_ ^A^、_rs2_^D^ |_rd_ | |
+
+|insn:amomin.w[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amomax.w[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amominu.w[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amomaxu.w[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|===
+
+[[norm:rvwmo_regs_rv64a_tbl]]
+.RV64A 标准扩展
+[%autowidth.stretch,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+
+| |源寄存器 |目的寄存器 |累积 CSR|
+
+|insn:lr.d[]† |_rs1_  ^A^ |_rd_ | |
+
+|insn:sc.d[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ ^*^ | |^*^若成功
+
+|insn:amoswap.d[]† |_rs1_  ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amoadd.d[]† |_rs1_  ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amoxor.d[]† |_rs1_  ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amoand.d[]† |_rs1_  ^A^、_rs2_^D^ |_rd_ | |
+
+|insn:amoor.d[]† |_rs1_ ^A^、_rs2_^D^ |_rd_ | |
+
+|insn:amomin.d[]† |_rs1_ ^A^、_rs2_^D^ |_rd_ | |
+
+|insn:amomax.d[]† |_rs1_ ^A^、_rs2_^D^ |_rd_ | |
+
+|insn:amominu.d[]† |_rs1_ ^A^、_rs2_^D^ |_rd_ | |
+
+|insn:amomaxu.d[]† |_rs1_ ^A^、_rs2_^D^ |_rd_ | |
+
+|===
+
+[[norm:rvwmo_regs_Zabha_tbl]]
+.Zabha 标准扩展
+[%autowidth.stretch,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+||源寄存器 |目的寄存器 |累积 CSR|
+
+|insn:amoswap.b/h[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amoadd.b/h[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amoxor.b/h[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amoand.b/h[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amoor.b/h[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amomin.b/h[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amomax.b/h[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amominu.b/h[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amomaxu.b/h[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:amocas.b/h[]† |_rs1_ ^A^、_rs2_ ^D^、_rd_ ^D^ |_rd_ | |
+|===
+
+[[norm:rvwmo_regs_Zacas_tbl]]
+.Zacas 标准扩展
+[%autowidth.stretch,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+||源寄存器 |目的寄存器 |累积 CSR|
+
+|insn:amocas.w[]† |_rs1_ ^A^、_rs2_ ^D^、_rd_ ^D^ |_rd_ | |
+
+|insn:amocas.d[]†^*^ |_rs1_ ^A^、_rs2_ ^D^、_rd_ ^D^ |_rd_ | |
+
+|insn:amocas.q[]†^*^ |_rs1_ ^A^、_rs2_ ^D^、_rd_ ^D^ |_rd_ | |
+
+5+| ^*^ insn:amocas.d[] 在 RV32 上使用寄存器对操作数，insn:amocas.q[]（仅 RV64）在 RV64 上使用寄存器对操作数。对于这些形式，若 _rs2_ 不是 `x0`，则 _rs2_+1 也是数据源寄存器；若 _rd_ 不是 `x0`，则 _rd_+1 也是数据源寄存器和目的寄存器。
+|===
+
+[[norm:rvwmo_regs_Zalasr_tbl]]
+.Zalasr 标准扩展
+[%autowidth.stretch,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+||源寄存器 |目的寄存器 |累积 CSR|
+
+|insn:lb.{aq,aqrl}[]† |_rs1_ ^A^ |_rd_ | |
+
+|insn:lh.{aq,aqrl}[]† |_rs1_ ^A^ |_rd_ | |
+
+|insn:lw.{aq,aqrl}[]† |_rs1_ ^A^ |_rd_ | |
+
+|insn:ld.{aq,aqrl}[]†^*^ |_rs1_ ^A^ |_rd_ | |
+
+|insn:sb.{rl,aqrl}[] |_rs1_ ^A^、_rs2_ ^D^ | | |
+
+|insn:sh.{rl,aqrl}[] |_rs1_ ^A^、_rs2_ ^D^ | | |
+
+|insn:sw.{rl,aqrl}[] |_rs1_ ^A^、_rs2_ ^D^ | | |
+
+|insn:sd.{rl,aqrl}[]^*^ |_rs1_ ^A^、_rs2_ ^D^ | | |
+
+5+| ^*^ insn:ld.{aq,aqrl}[] 和 insn:sd.{rl,aqrl}[] 仅适用于 RV64。
+|===
+
+[[norm:rvwmo_regs_Zicfiss_tbl]]
+.Zicfiss 标准扩展
+[%autowidth.stretch,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+||源寄存器 |目的寄存器 |累积 CSR|
+
+|insn:sspush[]‡ |_rs2_ ^D^、csr:ssp[] ^A^ |csr:ssp[] | |
+
+|insn:c.sspush[]‡ |`x1` ^D^、csr:ssp[] ^A^ |csr:ssp[] | |
+
+|insn:sspopchk[]‡ |_rs1_、csr:ssp[] ^A^ |csr:ssp[] | |
+
+|insn:c.sspopchk[]‡ |`x5`、csr:ssp[] ^A^ |csr:ssp[] | |
+
+5+| ‡ 携带从 csr:ssp[] 到 csr:ssp[] 的依赖关系
+
+|insn:ssrdp[] |csr:ssp[] |_rd_ | |
+
+|insn:ssamoswap.w[]† |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+|insn:ssamoswap.d[]†^*^ |_rs1_ ^A^、_rs2_ ^D^ |_rd_ | |
+
+5+| ^*^ insn:ssamoswap.d[] 仅适用于 RV64。
+|===
+
+[[norm:rvwmo_regs_rv32f_tbl]]
+.RV32F 标准扩展
+[%autowidth.stretch,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+
+| |源寄存器 |目的寄存器 |累积 CSR |
+
+
+|insn:flw[]† |_rs1_ ^A^ |_rd_ | |
+
+|insn:fsw[] |_rs1_ ^A^、_rs2_^D^ | | |
+
+|insn:fmadd.s[] |_rs1_、_rs2_、_rs3_、frm^*^ |_rd_ |NV、OF、UF、NX |^*^若 rm=111
+
+|insn:fmsub.s[] |_rs1_、_rs2_、_rs3_、frm^*^ |_rd_ |NV、OF、UF、NX |^*^若 rm=111
+
+|insn:fnmsub.s[] |_rs1_、_rs2_、_rs3_、frm^*^ |_rd_ |NV、OF、UF、NX |^*^若 rm=111
+
+|insn:fnmadd.s[] |_rs1_、_rs2_、_rs3_、frm^*^ |_rd_ |NV、OF、UF、NX |^*^若 rm=111
+
+|insn:fadd.s[] |_rs1_、_rs2_、frm^*^ |_rd_ |NV、OF、NX |^*^若 rm=111
+
+|insn:fsub.s[] |_rs1_、_rs2_、frm^*^ |_rd_ |NV、OF、NX |^*^若 rm=111
+
+|insn:fmul.s[] |_rs1_、_rs2_、frm^*^ |_rd_ |NV、OF、UF、NX |^*^若 rm=111
+
+|insn:fdiv.s[] |_rs1_、_rs2_、frm^*^ |_rd_ |NV、DZ、OF、UF、NX |^*^若 rm=111
+
+|insn:fsqrt.s[] |_rs1_、frm^*^ |_rd_ |NV、NX |^*^若 rm=111
+
+|insn:fsgnj.s[] |_rs1_、_rs2_ |_rd_ | |
+
+|insn:fsgnjn.s[] |_rs1_、_rs2_ |_rd_ | |
+
+|insn:fsgnjx.s[] |_rs1_、_rs2_ |_rd_ | |
+
+|insn:fmin.s[] |_rs1_、_rs2_ |_rd_ |NV |
+
+|insn:fmax.s[] |_rs1_、_rs2_ |_rd_ |NV |
+
+|insn:fcvt.w.s[] |_rs1_、frm^*^ |_rd_ |NV、NX |^*^若 rm=111
+
+|insn:fcvt.wu.s[] |_rs1_、frm^*^ |_rd_ |NV、NX |^*^若 rm=111
+
+|insn:fmv.x.w[] |_rs1_ |_rd_ | |
+
+|insn:feq.s[] |_rs1_、_rs2_ |_rd_ |NV |
+
+|insn:flt.s[] |_rs1_、_rs2_ |_rd_ |NV |
+
+|insn:fle.s[] |_rs1_、_rs2_ |_rd_ |NV |
+
+|insn:fclass.s[] |_rs1_ |_rd_ | |
+
+|insn:fcvt.s.w[] |_rs1_、frm^*^ |_rd_ |NX |^*^若 rm=111
+
+|insn:fcvt.s.wu[] |_rs1_、frm^*^ |_rd_ |NX |^*^若 rm=111
+
+|insn:fmv.w.x[] |_rs1_ |_rd_ | |
+
+|===
+
+[[norm:rvwmo_regs_rv64f_tbl]]
+.RV64F 标准扩展
+[%autowidth.stretch,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+| |源寄存器 |目的寄存器 |累积 CSR|
+
+|insn:fcvt.l.s[] |_rs1_、frm^*^ |_rd_ |NV、NX |^*^若 rm=111
+
+|insn:fcvt.lu.s[] |_rs1_、frm^*^ |_rd_ |NV、NX |^*^若 rm=111
+
+|insn:fcvt.s.l[] |_rs1_、frm^*^ |_rd_ |NX |^*^若 rm=111
+
+|insn:fcvt.s.lu[] |_rs1_、frm^*^ |_rd_ |NX |^*^若 rm=111
+
+|===
+
+[[norm:rvwmo_regs_rv32d_tbl]]
+.RV32D 标准扩展
+[%autowidth.stretch,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+
+| |源寄存器|目的寄存器 |累积 CSR |
+
+
+|insn:fld[]† |_rs1_ ^A^ |_rd_ | |
+
+|insn:fsd[] |_rs1_ ^A^、_rs2_^D^ | | |
+
+|insn:fmadd.d[] |_rs1_、_rs2_、_rs3_、frm^*^ |_rd_ |NV、OF、UF、NX |^*^若 rm=111
+
+|insn:fmsub.d[] |_rs1_、_rs2_、_rs3_、frm^*^ |_rd_ |NV、OF、UF、NX |^*^若 rm=111
+
+|insn:fnmsub.d[] |_rs1_、_rs2_、_rs3_、frm^*^ |_rd_ |NV、OF、UF、NX |^*^若 rm=111
+
+|insn:fnmadd.d[] |_rs1_、_rs2_、_rs3_、frm^*^ |_rd_ |NV、OF、UF、NX |^*^若 rm=111
+
+|insn:fadd.d[] |_rs1_、_rs2_、frm^*^ |_rd_ |NV、OF、NX |^*^若 rm=111
+
+|insn:fsub.d[] |_rs1_、_rs2_、frm^*^ |_rd_ |NV、OF、NX |^*^若 rm=111
+
+|insn:fmul.d[] |_rs1_、_rs2_、frm^*^ |_rd_ |NV、OF、UF、NX |^*^若 rm=111
+
+|insn:fdiv.d[] |_rs1_、_rs2_、frm^*^ |_rd_ |NV、DZ、OF、UF、NX |^*^若 rm=111
+
+|insn:fsqrt.d[] |_rs1_、frm^*^ |_rd_ |NV、NX |^*^若 rm=111
+
+|insn:fsgnj.d[] |_rs1_、_rs2_ |_rd_ | |
+
+|insn:fsgnjn.d[] |_rs1_、_rs2_ |_rd_ | |
+
+|insn:fsgnjx.d[] |_rs1_、_rs2_ |_rd_ | |
+
+|insn:fmin.d[] |_rs1_、_rs2_ |_rd_ |NV |
+
+|insn:fmax.d[] |_rs1_、_rs2_ |_rd_ |NV |
+
+|insn:fcvt.s.d[] |_rs1_、frm^*^ |_rd_ |NV、OF、UF、NX |^*^若 rm=111
+
+|insn:fcvt.d.s[] |_rs1_ |_rd_ |NV |
+
+|insn:feq.d[] |_rs1_、_rs2_ |_rd_ |NV |
+
+|insn:flt.d[] |_rs1_、_rs2_ |_rd_ |NV |
+
+|insn:fle.d[] |_rs1_、_rs2_ |_rd_ |NV |
+
+|insn:fclass.d[] |_rs1_ |_rd_ | |
+
+|insn:fcvt.w.d[] |_rs1_、frm^*^ |_rd_ |NV、NX |^*^若 rm=111
+
+|insn:fcvt.wu.d[] |_rs1_、frm^*^ |_rd_ |NV、NX |^*^若 rm=111
+
+|insn:fcvt.d.w[] |_rs1_ |_rd_ | |
+
+|insn:fcvt.d.wu[] |_rs1_ |_rd_ | |
+
+|===
+
+[[norm:rvwmo_regs_rv64d_tbl]]
+.RV64D 标准扩展
+[%autowidth.stretch,float="center",align="center",cols="<,<,<,<,<",options="header"]
+|===
+
+| |源寄存器 |目的寄存器 |累积 CSR |
+
+|insn:fcvt.l.d[] |_rs1_、frm^*^ |_rd_ |NV、NX |^*^若 rm=111
+
+|insn:fcvt.lu.d[] |_rs1_、frm^*^ |_rd_ |NV、NX |^*^若 rm=111
+
+|insn:fmv.x.d[] |_rs1_ |_rd_ | |
+
+|insn:fcvt.d.l[] |_rs1_、frm^*^ |_rd_ |NX |^*^若 rm=111
+
+|insn:fcvt.d.lu[] |_rs1_、frm^*^ |_rd_ |NX |^*^若 rm=111
+
+|insn:fmv.d.x[] |_rs1_ |_rd_ | |
+
+|===

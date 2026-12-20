@@ -1,0 +1,8 @@
+[[ext:zve64f]]
+=== ext:zve64f[] 64 位整数和单精度浮点向量扩展
+
+本节介绍 ext:zve64f[]，即用于单精度浮点以及 64 位整数和定点类型的向量扩展。该扩展与当前已定义的所有基础 ISA 兼容。
+
+[#norm:Zve64f_dependent_Zve32f_Zve64x]##ext:zve64f[] 依赖于 ext:zve64x[] 和 ext:zve32f[] 扩展。##
+
+//

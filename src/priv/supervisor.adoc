@@ -1,0 +1,1173 @@
+[[supervisor]]
+== 监管级 ISA，版本 1.13
+
+本章介绍 RISC-V 监管级体系结构，该体系结构包含一个通用核心，可与各种监管级地址转换和保护方案配合使用。
+
+[NOTE]
+====
+为支持简洁的虚拟化设计，监管模式有意限制与底层物理硬件（如物理内存和设备中断）的交互。本着这一原则，某些监管级功能（包括定时器中断和处理器间中断请求）由实现特定的机制提供。在某些系统中，监管执行环境（SEE）按监管二进制接口（SBI）规定的方式提供这些功能。其他系统则通过其他某种实现定义的机制直接提供这些功能。
+====
+
+[[_supervisor_csrs]]
+=== 监管级 CSR
+
+提供了多个供监管级使用的 CSR。
+
+[NOTE]
+====
+监管级软件应当只查看监管级操作系统应当可见的 CSR 状态。具体而言，监管级软件可访问的 CSR 中不包含有关更高特权级（机器级或其他特权级）是否存在的信息。
+
+许多监管级 CSR 是对应机器模式 CSR 的子集，建议先阅读机器模式一章，以便理解监管级 CSR 的说明。
+====
+
+[[sstatus]]
+==== 监管状态（`sstatus`）寄存器
+
+[[norm:sstatus]]
+`sstatus` 寄存器是一个 SXLEN 位读写寄存器，当 SXLEN=32 时，其格式见 <<sstatusreg-rv32>>；当 SXLEN=64 时，其格式见 <<sstatusreg>>。`sstatus` 寄存器记录处理器当前的运行状态。
+
+[[sstatusreg-rv32]]
+.Supervisor-mode status (`sstatus`) register when SXLEN=32.
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits:  1, name: 'WPRI'},
+  {bits:  1, name: 'SIE'},
+  {bits:  3, name: 'WPRI'},
+  {bits:  1, name: 'SPIE'},
+  {bits:  1, name: 'UBE'},
+  {bits:  1, name: 'WPRI'},
+  {bits:  1, name: 'SPP'},
+  {bits:  2, name: 'VS[1:0]'},
+  {bits:  2, name: 'WPRI'},
+  {bits:  2, name: 'FS[1:0]'},
+  {bits:  2, name: 'XS[1:0]'},
+  {bits:  1, name: 'WPRI'},
+  {bits:  1, name: 'SUM'},
+  {bits:  1, name: 'MXR'},
+  {bits:  3, name: 'WPRI'},
+  {bits:  1, name: 'SPELP'},
+  {bits:  1, name: 'SDT'},
+  {bits:  6, name: 'WPRI'},
+  {bits:  1, name: 'SD'},
+], config:{lanes: 2, hspace:1024}}
+....
+
+[[sstatusreg]]
+.Supervisor-mode status (`sstatus`) register when SXLEN=64.
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits:  1, name: 'WPRI'},
+  {bits:  1, name: 'SIE'},
+  {bits:  3, name: 'WPRI'},
+  {bits:  1, name: 'SPIE'},
+  {bits:  1, name: 'UBE'},
+  {bits:  1, name: 'WPRI'},
+  {bits:  1, name: 'SPP'},
+  {bits:  2, name: 'VS[1:0]'},
+  {bits:  2, name: 'WPRI'},
+  {bits:  2, name: 'FS[1:0]'},
+  {bits:  2, name: 'XS[1:0]'},
+  {bits:  1, name: 'WPRI'},
+  {bits:  1, name: 'SUM'},
+  {bits:  1, name: 'MXR'},
+  {bits:  3, name: 'WPRI'},
+  {bits:  1, name: 'SPELP'},
+  {bits:  1, name: 'SDT'},
+  {bits:  7, name: 'WPRI'},
+  {bits:  2, name: 'UXL[1:0]'},
+  {bits: 29, name: 'WPRI'},
+  {bits:  1, name: 'SD'},
+], config:{lanes: 4, hspace:1024}}
+....
+
+[[norm:sstatus_spp]]
+SPP 位表示硬件线程在进入监管模式之前执行代码时所处的特权级。发生陷入时，若陷阱源自用户模式，则将 SPP 置为 0，否则置为 1。执行 SRET 指令（见 <<otherpriv>>）以从陷阱处理程序返回时，若 SPP 位为 0，则将特权级设置为用户模式；若 SPP 位为 1，则设置为监管模式；随后将 SPP 置为 0。
+
+[[norm:sstatus_sie]]
+SIE 位使能或禁用监管模式下的所有中断。SIE 清零时，监管模式下不会响应中断。硬件线程在用户模式下运行时，忽略 SIE 的值，监管级中断处于使能状态。监管级软件可使用 `sie` CSR 禁用各个中断源。
+
+[[norm:sstatus_spie]]
+SPIE 位表示陷入监管模式之前是否使能了监管级中断。陷阱进入监管模式时，将 SPIE 置为 SIE，并将 SIE 置为 0。执行 SRET 指令时，先将 SIE 置为 SPIE，再将 SPIE 置为 1。
+
+[#norm:sstatus_subset_mstatus]##`sstatus` 寄存器是 `mstatus` 寄存器的子集。##
+
+[NOTE]
+====
+在简单的实现中，读取或写入 `sstatus` 中的任何字段，都等同于读取或写入 `mstatus` 中的同名字段。
+====
+
+[[_base_isa_control_in_sstatus_register]]
+===== `sstatus` 寄存器中的基础 ISA 控制
+
+[[norm:sstatus_uxl]]
+UXL 字段控制 U 模式的 XLEN 值，该值称为 __UXLEN__，可与 S 模式的 XLEN 值（称为 __SXLEN__）不同。UXL 的编码与 `misa` 的 MXL 字段相同，见 <<norm:misa_mxl_enc>>。
+
+[[norm:sstatus_uxl_sz]]
+当 SXLEN=32 时，UXL 字段不存在，且 UXLEN=32。当 SXLEN=64 时，UXL 是一个 *WARL* 字段，用于对 UXLEN 的当前值进行编码。实现可将 UXL 设为只读字段，其值始终保证 UXLEN=SXLEN。
+
+[[norm:sstatus_uxl_behavior]]
+若 UXLEN≠SXLEN，在较窄模式下执行的指令应忽略源寄存器操作数中超出所配置 XLEN 范围的位，并应将结果符号扩展至实现支持的最宽 XLEN，以填满目标寄存器。
+
+[#norm:sstatus_uxl_addr_modulo]##若 UXLEN < SXLEN，用户模式的取指地址以及加载和存储有效地址均对 2^UXLEN^ 取模。##例如，当 UXLEN=32 且 SXLEN=64 时，用户模式访存将访问地址空间中最低的 4 GiB。
+
+[[norm:hint_sxlen]]
+有些 HINT 指令编码为整数运算指令，会将目标寄存器的当前值重新写入其中，例如 `c.addi x8, 0`。当 XLEN < SXLEN 且目标寄存器的 SXLEN..XLEN 位并非全都等于第 XLEN-1 位时，执行此类 HINT 后，目标寄存器的 SXLEN..XLEN 位是保持不变，还是将第 XLEN-1 位的值复制到这些位，由实现定义。
+
+NOTE: 这一定义允许实现省略某些 HINT 的寄存器写回，同时允许其以与其他整数运算指令相同的方式执行其他 HINT。
+该实现选择仅对 SXLEN > UXLEN 的 S 模式可见；对 U 模式不可见。
+
+[[sum]]
+===== `sstatus` 寄存器中的内存特权
+
+[[norm:sstatus_mxr]]
+MXR（使可执行页可读）位修改加载访问虚拟内存时的权限。MXR=0 时，只有从标记为可读的页（<<sv32pte>> 中 R=1）进行的加载才会成功。MXR=1 时，从标记为可读或可执行的页（R=1 或 X=1）进行的加载都会成功。基于页的虚拟内存未生效时，csr::[mxr] 不影响权限检查。
+
+[[norm:sstatus_sum]]
+SUM（允许监管模式访问用户内存）位修改 S 模式加载和存储访问虚拟内存时的权限。SUM=0 时，S 模式访问 U 模式可访问的页（<<sv32pte>> 中 U=1）会发生页错误。SUM=1 时，允许这些访问。基于页的虚拟内存未生效时，以及在 U 模式下执行时，SUM 均不起作用。请注意，无论 SUM 的状态如何，S 模式都不能执行用户页中的指令。
+
+[[norm:sstatus_sum_satp_mode]]
+若 `satp`.MODE 只读为 0，则 SUM 只读为 0。
+
+[NOTE]
+====
+SUM 机制防止监管级软件无意间访问用户内存。操作系统可在 SUM 清零的情况下执行大部分代码；少数需要访问用户内存的代码段可临时将 SUM 置位。
+
+SUM 机制并不赋予 S 模式软件在用户代码页中执行指令的权限。一般而言，在监管上下文中从用户内存执行指令的合理用例很少，在 POSIX 环境中则不存在。然而，若监管漏洞利用代码可存储在攻击者选择的虚拟地址处的用户缓冲区中，攻击者就能更容易地利用监管级软件中导致任意代码执行的缺陷。
+
+某些非 POSIX 单地址空间操作系统允许特定特权软件的一部分在监管模式下执行，而大多数程序在用户模式下运行，且所有程序共用同一地址空间。可通过将物理代码页以不同权限映射到多个虚拟地址来实现这种用例，还可借助指令页错误处理程序，引导监管级软件使用备用映射。
+====
+
+[[_endianness_control_in_sstatus_register]]
+===== `sstatus` 寄存器中的字节序控制
+
+[[norm:sstatus_ube]]
+UBE 位是一个 *WARL* 字段，用于控制 U 模式显式访存的字节序，该字节序可与 S 模式访存的字节序不同。实现可将 UBE 设为只读字段，使其始终指定与 S 模式相同的字节序。
+
+[#norm:sstatus_ube_endianness_op]##UBE 控制 U 模式的显式加载和存储访问采用小端序（UBE=0）还是大端序（UBE=1）。##
+
+[[norm:sstatus_ube_implicit]]
+UBE 对取指没有影响；取指属于__隐式__访存，始终采用小端序。
+
+[#norm:sstatus_ube_implicit_smode]##对监管级内存管理数据结构（如页表）的__隐式__访问，始终采用 S 模式的字节序，并忽略 UBE。##
+
+[NOTE]
+====
+标准 RISC-V ABI 预期仅支持纯小端序或纯大端序，不支持混合字节序。尽管如此，字节序控制的定义仍允许采用一种字节序的操作系统执行采用相反字节序的用户模式程序。
+====
+
+[[_previous_expected_landing_pad_elp_state_in_sstatus_register]]
+===== `sstatus` 寄存器中先前的预期着陆垫（ELP）状态
+
+[[norm:sstatus_spelp]]
+访问 Zicfilp 新增的 `SPELP` 字段时，若 `V=0`，访问的是 `mstatus` 的同名字段；若 `V=1`，访问的是 `vsstatus` 的同名字段。
+
+[[supv-double-trap]]
+===== `sstatus` 寄存器中的双重陷阱控制
+
+[[norm:sstatus_sdt]]
+S 模式禁用陷阱（`SDT`）位是 Ssdbltrp 扩展引入的 WARL 字段，用于处理低于 M 模式的特权模式中的双重陷阱（见 <<machine-double-trap>>）。
+
+[[norm:sstatus_sdt_sstatus_sie_overwrite]]
+当显式 CSR 写操作将 `SDT` 位置为 1 时，`SIE`（监管中断使能）位清零为 0。无论同一次写操作是否向 `SIE` 位写入了值以及写入何值，都会执行此清零。仅当同一次写操作将 `SDT` 位置为 0，或 `SDT` 位已经为 0 时，显式 CSR 写操作才能将 `SIE` 位置为 1。
+
+[#norm:sstatus_sdt_trap]##当陷阱将进入 S 模式时，若 `SDT` 位当前为 0，则将其置为 1，并按预期交付该陷阱。##
+[#norm:sstatus_sdt_unexpected_trap]##但是，若 `SDT` 已置为 1，则该陷阱为__意外陷阱__。##
+[#norm:sstatus_sdt_double_trap]##发生__意外陷阱__时，会向 M 模式交付双重陷阱异常。##
+[#norm:sstatus_sdt_double_trap_regs]##为交付此陷阱，硬件线程向各寄存器（`mcause` 和 `mtval2` 除外）写入信息，所写入的信息与该__意外陷阱__若进入 M 模式时本应写入的信息相同。##
+[#norm:sstatus_sdt_double_trap_mtval2]##随后，将 `mtval2` 寄存器设置为该__意外陷阱__原本会写入 `mcause` 寄存器的值。##
+[#norm:sstatus_sdt_double_trap_mcause]##将 `mcause` 寄存器设置为 16，即双重陷阱异常代码。##
+
+[[norm:sstatus_sdt_sret]]
+`SRET` 指令将 `SDT` 位置为 0。
+
+[NOTE]
+====
+陷阱处理程序保存了从陷阱恢复所需的状态（如 `scause`、`sepc` 和 `stval`）并具备可重入性后，应当将 `SDT` 位清零。
+
+通过 `SRET` 对 `SDT` 进行复位，可使陷阱处理程序检测尾部阶段可能发生的双重陷阱；在该阶段，处理程序会恢复关键状态，以便从陷阱返回。
+
+该规范的结果是，若关键错误情况由客户机页错误引起，则在双重陷阱交付到 M 模式时，`mtval2` 中将不提供 GPA。若 HS 模式软件在 `SDT` 为 1 时执行虚拟机监控器虚拟机加载或存储指令，且该指令引发客户机页错误，就会出现这种情况。在陷阱处理的这一阶段使用此类指令并不常见。不过，不记录 GPA 并无害处，因为必要时仍可通过遍历页表获得 GPA，只是需要额外处理。
+
+对于源自 VS 模式的双重陷阱，M 模式应当将陷入更新的 M 模式 CSR 值复制到 HS 模式 CSR，以将异常重定向到 HS 模式，并应当使用 `MRET` 在 `stvec` 中的地址处恢复执行。
+
+监管软件事件（SSE）是 SBI 的一项扩展，为监管级软件提供了一种机制，用于登记并处理来自 SBI 实现（如固件或虚拟机监控器）的系统事件。发生双重陷阱时，HS 模式和 M 模式可分别利用 SSE 机制调用 VS 模式或 S/HS 模式中的关键错误处理程序。此外，可将 SSE 协议的实现视为一种可选措施，以帮助从此类关键错误中恢复。
+====
+
+[[_supervisor_trap_vector_base_address_stvec_register]]
+==== 监管陷阱向量基地址（`stvec`）寄存器
+
+[[norm:stvec]]
+`stvec` 寄存器是一个 SXLEN 位读写寄存器，保存陷阱向量配置，该配置由向量基地址（BASE）和向量模式（MODE）组成。
+
+[[norm:stvec_img]]
+.Supervisor trap vector base address (`stvec`) register.
+include::images/bytefield/stvec.edn[]
+
+[[norm:stvec_op]]
+`stvec` 中的 BASE 字段是一个 *WARL* 字段，可保存任何有效的虚拟地址或物理地址，但须满足以下对齐约束：地址应 4 字节对齐，且 Direct 以外的 MODE 设置可能会对 BASE 字段中的值施加额外的对齐约束。
+[[norm:stvec_sz_base]]
+注意，该 CSR 仅包含 BASE 地址的第 XLEN-1 位至第 2 位。用作地址时，将低 2 位补零，得到一个 XLEN 位地址，该地址始终按 4 字节边界对齐。
+
+[[norm:stvec_mode_enc]]
+.`stvec` MODE 字段的编码
+[%autowidth,float="center",align="center",cols=">,^,<",options="header",]
+|===
+|值 |名称 |描述
+|0 +
+1 +
+{ge}2
+|Direct +
+Vectored
+|所有陷阱均将 `pc` 设置为 BASE。 +
+异步中断将 `pc` 设置为 BASE+4{times}cause。 +
+__保留__
+|===
+
+MODE 字段的编码见 <<norm:stvec_mode_enc>>。当 MODE=Direct 时，所有进入监管模式的陷阱都会将 `pc` 设置为 BASE 字段中的地址。当 MODE=Vectored 时，所有进入监管模式的同步异常都会将 `pc` 设置为 BASE 字段中的地址，而中断会将 `pc` 设置为 BASE 字段中的地址加上 4 倍中断原因编号所得的地址。例如，监管模式定时器中断（见 <<norm:scause_exccode_enc_tbl>>）会将 `pc` 设置为 BASE+`0x14`。设置 MODE=Vectored 可能会对 BASE 施加更严格的对齐约束。
+
+[[_supervisor_interrupt_sip_and_sie_registers]]
+==== 监管中断（`sip` 和 `sie`）寄存器
+
+[[norm:sip_sie]]
+`sip` 寄存器是一个 SXLEN 位读写寄存器，包含待处理中断的信息，而 `sie` 是相应的 SXLEN 位读写寄存器，包含中断使能位。中断原因编号 __i__（在 CSR `scause` 中报告，见 <<scause>>）对应 `sip` 和 `sie` 中的第 __i__ 位。15:0 位仅分配给标准中断原因，16 位及更高位则指定供平台使用。
+
+.Supervisor interrupt-pending register (`sip`).
+include::images/bytefield/sip.edn[]
+
+.Supervisor interrupt-enable register (`sie`).
+include::images/bytefield/sie.edn[]
+
+[[norm:sie_sip_supervisor_strap]]
+若同时满足以下 2 个条件，中断 __i__ 将陷入 S 模式：(a) 当前特权模式为 S 且 `sstatus` 寄存器中的 SIE 位已置位，或当前特权模式的特权低于 S 模式；并且 (b) `sip` 和 `sie` 中的第 __i__ 位均已置位。
+
+[[norm:sie_sip_strap_time_constraint]]
+从中断在 `sip` 中变为待处理或不再待处理之时起，应在有限时间内评估这些中断陷入条件；此外，在执行 SRET 指令之后，或显式写入这些中断陷入条件明确依赖的 CSR（包括 `sip`、`sie` 和 `sstatus`）之后，也应立即评估这些条件。
+
+[[norm:s_interrupt_priority]]
+陷入 S 模式的中断，其优先级高于陷入任何较低特权模式的中断。
+
+[#norm:sip_acc]##`sip` 寄存器的每个位均可为可写位或只读位。##[#norm:sip_op]##当 `sip` 中的第 __i__ 位可写时，可通过向该位写入 0 来清除中断 __i__ 的待处理状态。若中断 __i__ 可能进入待处理状态，但 `sip` 中的第 __i__ 位为只读，则实现应提供某种其他机制来清除该中断的待处理状态（这可能涉及调用执行环境）。##
+
+[#norm:sie_acc]##若相应中断可能进入待处理状态，则 `sie` 中的对应位应可写。`sie` 中不可写的位均只读为 0。##
+
+[[norm:sip_sie_bits_sz]]
+`sip` 和 `sie` 寄存器的标准部分（15:0 位）的格式分别如 <<sipreg-standard>> 和 <<siereg-standard>> 所示。
+
+[[sipreg-standard]]
+.Standard portion (bits 15:0) of `sip`.
+include::images/bytefield/sipreg-standard.edn[]
+
+[[siereg-standard]]
+.Standard portion (bits 15:0) of `sie`.
+include::images/bytefield/siereg-standard.edn[]
+
+
+[[norm:sip_seip_sie_seie]]
+`sip`.SEIP 和 `sie`.SEIE 位分别是监管级外部中断的中断待处理位和中断使能位。若实现该位，SEIP 在 `sip` 中为只读，由执行环境置位和清零，通常通过平台特定的中断控制器完成。
+
+[[norm:sip_stip_sie_stie]]
+`sip`.STIP 和 `sie`.STIE 位分别是监管级定时器中断的中断待处理位和中断使能位。若实现该位，STIP 在 `sip` 中为只读。未实现 Sstc 扩展时，STIP 由执行环境置位和清零。实现 Sstc 扩展时，STIP 反映由 `stimecmp` 产生的定时器中断信号。对于 `stimecmp` 产生的定时器中断，向 `stimecmp` 写入小于或等于 `time` 的值会将 `sip`.STIP 位置位，而向 `stimecmp` 写入大于 `time` 的值则会将其清零。
+
+[[norm:sip_ssip_sie_ssie]]
+`sip`.SSIP 和 `sie`.SSIE 位分别是监管级软件中断的中断待处理位和中断使能位。若实现该位，SSIP 在 `sip` 中可写，平台特定的中断控制器也可将其置为 1。
+
+[[norm:sip_sie_Sscofpmf]]
+若实现 Sscofpmf 扩展，`sip`.LCOFIP 和 `sie`.LCOFIE 位分别是本地计数器溢出中断的中断待处理位和中断使能位。
+LCOFIP 在 `sip` 中可读写，并反映是否因任一 `mhpmevent__n__`.OF 位置位而出现本地计数器溢出中断请求。
+若未实现 Sscofpmf 扩展，`sip`.LCOFIP 和 `sie`.LCOFIE 均只读为 0。
+
+[NOTE]
+====
+处理器间中断通过实现特定的方式发送给其他硬件线程，最终会使接收方硬件线程的 `sip` 寄存器中的 SSIP 位置位。
+====
+
+[#norm:std_super_intr_impl]##每种标准中断类型（SEI、STI、SSI 或 LCOFI）都可能未实现，此时相应的中断待处理位和中断使能位均只读为 0。##
+[#norm:sip_sie_warl]##`sip` 和 `sie` 中的所有位均为 *WARL* 字段。##可通过向 `sie` 的所有位写入 1，然后读回并查看哪些位保持为 1，来确定实现了哪些中断。
+
+[NOTE]
+====
+`sip` 和 `sie` 寄存器分别是 `mip` 和 `mie` 寄存器的子集。对 `sip`/`sie` 中任何已实现字段的读取，或对任何可写字段的写入，均等效于对 `mip`/`mie` 中同名字段的读取或写入。
+
+`sip` 和 `sie` 的第 3、7 和 11 位分别对应机器模式的软件中断、定时器中断和外部中断。由于大多数平台不会允许将这些中断从 M 模式委托给 S 模式，因此在 <<sipreg-standard>> 和 <<siereg-standard>> 中将其表示为 0。
+====
+
+[[norm:sip_sie_priority_bit_order]]
+多个同时发往监管模式的中断按以下优先级从高到低的顺序处理：SEI、SSI、STI、LCOFI。
+
+[[_supervisor_timers_and_performance_counters]]
+==== 监管级定时器和性能计数器
+
+监管级软件使用与用户模式软件相同的硬件性能监控机制，包括 `time`、`cycle` 和 `instret` CSR。实现宜提供修改这些计数器值的机制。
+
+[[norm:supervisor_timer_scheduling]]
+实现应提供一种根据实时计数器 `time` 调度定时器中断的机制。
+
+[[_counter_enable_scounteren_register]]
+==== 计数器使能（`scounteren`）寄存器
+
+.Counter-enable (`scounteren`) register
+include::images/bytefield/scounteren.edn[]
+
+[[norm:scounteren]]
+计数器使能（`scounteren`）CSR 是一个 32 位寄存器，用于控制 U 模式是否可访问硬件性能监控计数器。
+
+[[norm:scounteren_op]]
+当 `scounteren` 寄存器中的 CY、TM、IR 或 HPM__n__ 位清零时，在 U 模式下执行并试图读取 `cycle`、`time`、`instret` 或 `hpmcountern` 寄存器，将引发非法指令异常。当这些位中的某个位置位时，可访问相应的寄存器。
+
+[[norm:scounteren_acc]]
+应实现 `scounteren`。不过，其中任何位均可只读为 0，这表示在 U 模式下执行时，读取相应计数器将引发异常。因此，这些位实际上是 *WARL* 字段。
+
+[NOTE]
+====
+`mcounteren` 中某一位的设置不影响 `scounteren` 中相应位是否可写。但是，仅当 `scounteren` 和 `mcounteren` 中的对应位均置位时，U 模式才可访问相应计数器。
+====
+
+[[_supervisor_scratch_sscratch_register]]
+==== 监管暂存（`sscratch`）寄存器
+
+[#norm:sscratch]##`sscratch` CSR 是一个 SXLEN 位读写寄存器，专供监管级软件使用。##通常，硬件线程执行用户代码时，`sscratch` 用于保存指向该硬件线程本地监管上下文的指针。
+陷阱处理程序开始时，软件通常使用 CSRRW 指令交换 `sscratch` 与某个整数寄存器的值，从而获得一个初始工作寄存器。
+
+.Supervisor Scratch Register
+include::images/bytefield/sscratch.edn[]
+
+[[_supervisor_exception_program_counter_sepc_register]]
+==== 监管异常程序计数器（`sepc`）寄存器
+
+[[norm:sepc]]
+`sepc` 是一个 SXLEN 位读写 CSR，其格式见 <<epcreg>>。`sepc` 的最低位（`sepc[0]`）始终为 0。在仅支持 IALIGN=32 的实现上，低 2 位（`sepc[1:0]`）始终为 0。
+
+[[norm:sepc_op_mask_ialign32]]
+若实现允许 IALIGN 取 16 或 32（例如通过更改 CSR `misa`），则每当 IALIGN=32 时，读取操作都会屏蔽 `sepc[1]` 位，使其读为 0。SRET 指令的隐式读取也会执行此屏蔽。虽然受到屏蔽，但在 IALIGN=32 时，`sepc[1]` 仍可写。
+
+[[norm:sepc_acc_invalid_addr]]
+`sepc` 是一个 *WARL* 寄存器，应能保存所有有效的虚拟地址。它不必能保存所有可能的无效地址。在写入 `sepc` 之前，实现可将无效地址转换为 `sepc` 能保存的某个其他无效地址。
+
+[[norm:sepc_op_trap_write]]
+陷入 S 模式时，实现将被中断指令或遇到异常的指令的虚拟地址写入 `sepc`。除上述情况外，实现不会写入 `sepc`，但软件可显式写入该寄存器。
+
+[[epcreg]]
+.Supervisor exception program counter register.
+include::images/bytefield/epcreg.edn[]
+
+[[scause]]
+==== 监管级原因（`scause`）寄存器
+
+[[norm:scause]]
+`scause` CSR 是一个 SXLEN 位读写寄存器，格式如 <<scausereg>> 所示。陷入 S 模式时，实现会将指示导致陷阱事件的代码写入 `scause`。除上述情况外，实现不会写入 `scause`，但软件可显式写入该寄存器。
+
+[[norm:scause_interrupt]]
+若陷阱由中断引起，则将 `scause` 寄存器中的中断（Interrupt）位置位。异常代码（Exception Code）字段包含用于标识最近一次异常或中断的代码。<<norm:scause_exccode_enc_tbl>> 列出了当前监管级 ISA 的可能异常代码。[#norm:scause_exception_code_acc]##异常代码是一个 **WLRL** 字段。## [#norm:scause_exception_code_sz]##该字段应能保存值 0–31（即应实现位 4–0），但除此之外，仅保证能保存受支持的异常代码。##
+
+[[scausereg]]
+.Supervisor Cause (`scause`) register.
+include::images/bytefield/scausereg.edn[]
+
+[[norm:scause_exccode_enc_tbl]]
+.陷阱发生后监管级原因（`scause`）寄存器的值。同步异常的优先级由 <<norm:exc_priority>> 给出
+[%autowidth,float="center",align="center",cols=">,>,3",options="header"]
+|===
+|中断 |异常代码 |描述
+|1 +
+1 +
+1 +
+1 +
+1 +
+1 +
+1 +
+1 +
+1 +
+1
+|0 +
+1 +
+2-4 +
+5 +
+6-8 +
+9 +
+10-12 +
+13 +
+14-15 +
+{ge}16
+|__保留__ +
+监管级软件中断 +
+__保留__ +
+监管级定时器中断 +
+__保留__ +
+监管级外部中断 +
+__保留__ +
+计数器溢出中断 +
+__保留__ +
+__指定供平台使用__
+
+|0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0 +
+0
+|0 +
+1 +
+2 +
+3 +
+4 +
+5 +
+6 +
+7 +
+8 +
+9 +
+10-11 +
+12 +
+13 +
+14 +
+15 +
+16-17 +
+18 +
+19 +
+20-23 +
+24-31 +
+32-47 +
+48-63 +
+{ge}64
+|指令地址非对齐 +
+指令访问故障 +
+非法指令 +
+断点 +
+加载地址非对齐 +
+加载访问故障 +
+存储/AMO 地址非对齐 +
+存储/AMO 访问故障 +
+来自 U 模式的环境调用 +
+来自 S 模式的环境调用 +
+__保留__ +
+指令页错误 +
+加载页错误 +
+__保留__ +
+存储/AMO 页错误 +
+__保留__ +
+软件检查 +
+硬件错误 +
+__保留__ +
+__指定供自定义使用__ +
+__保留__ +
+__指定供自定义使用__ +
+__保留__
+|===
+
+[[_supervisor_trap_value_stval_register]]
+==== 监管级陷阱值（`stval`）寄存器
+
+[[norm:stval]]
+`stval` CSR 是一个 SXLEN 位读写寄存器，格式如 <<stvalreg>> 所示。陷入 S 模式时，实现会将异常特有的信息写入 `stval`，以协助软件处理陷阱。除上述情况外，实现不会写入 `stval`，但软件可显式写入该寄存器。硬件平台将规定哪些异常必须在 `stval` 中写入有效信息，哪些异常可无条件将其置零，以及哪些异常可根据导致异常的底层事件采取任一行为。
+
+[[norm:stval_op_faulting_addr]]
+若取指、加载或存储时发生断点、地址非对齐、访问故障、页错误或硬件错误异常，且写入 `stval` 的是非零值，则 `stval` 将保存导致故障的虚拟地址。
+
+[[norm:stval_op_breakpoint]]
+对于由 EBREAK 或 C.EBREAK 指令引发的断点异常，写入 `stval` 的值为 0 或该指令的虚拟地址。
+
+[[stvalreg]]
+.Supervisor Trap Value register.
+include::images/bytefield/stvalreg.edn[]
+
+[[norm:stval_op_load_store_fault]]
+若非对齐加载或存储引发访问故障、页错误或硬件错误异常，且写入 `stval` 的是非零值，则 `stval` 将保存此次访问中导致故障部分的虚拟地址。
+
+[[norm:stval_faulting_address_variable_instr]]
+在具有可变长度指令的硬件线程上，若发生指令访问故障、页错误或硬件错误异常，且写入 `stval` 的是非零值，则 `stval` 将保存该指令中导致故障部分的虚拟地址，而 `sepc` 将指向该指令的起始地址。
+
+[[norm:stval_op_illegal_instr]]
+`stval` 寄存器还可选择用于在非法指令异常时返回出错指令的位（`sepc` 指向内存中的出错指令）。若发生非法指令异常时写入 `stval` 的是非零值，则 `stval` 将保存下列各项中最短的一项：
+
+* 实际的出错指令
+* 出错指令的前 ILEN 位
+* 出错指令的前 SXLEN 位
+
+[[norm:stval_op_illegal_instr_format]]
+发生非法指令异常时，指令位经零扩展后载入 csr:stval[]。
+
+[[norm:stval_exception_info]]
+对于由软件检查异常引起的陷阱，`stval` 寄存器保存异常原因。定义的编码如下：
+
+* 0 - 未提供信息。
+* 2 - 着陆垫故障。由 Zicfilp 扩展定义（<<priv-forward>>）。
+* 3 - 影子栈故障。由 Zicfiss 扩展定义（<<priv-backward>>）。
+
+[[norm:stval_op_other_traps]]
+对于其他陷阱，`stval` 置为 0，但未来的标准可能重新定义其他陷阱下 `stval` 的设置方式。
+
+[#norm:stval_acc]##`stval` 是一个 **WARL** 寄存器，应能保存所有有效虚拟地址和值 0，但不必能保存所有可能的无效地址。## [#norm:stval_inv_addr_conv]##写入 `stval` 之前，实现可将无效地址转换为 `stval` 能保存的其他无效地址。## [#norm:stval_instr_bits_sz]##若实现了返回出错指令位的特性，`stval` 还应能保存所有小于 2^_N_^ 的值，其中：_N_ 取 SXLEN 和 ILEN 中的较小值。##
+
+[[sec:senvcfg]]
+==== 监管级环境配置（`senvcfg`）寄存器
+
+[[norm:senvcfg]]
+`senvcfg` CSR 是一个 SXLEN 位读写寄存器，格式如 <<senvcfg>> 所示，用于控制 U 模式执行环境的某些特性。
+
+[[senvcfg]]
+.Supervisor environment configuration register (`senvcfg`) for RV64.
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits:  1, name: 'FIOM'},
+  {bits:  1, name: 'WPRI'},
+  {bits:  1, name: 'LPE'},
+  {bits:  1, name: 'SSE'},
+  {bits:  2, name: 'CBIE'},
+  {bits:  1, name: 'CBCFE'},
+  {bits:  1, name: 'CBZE'},
+  {bits: 24, name: 'WPRI'},
+  {bits:  2, name: 'PMM'},
+  {bits: 30, name: 'WPRI'},
+], config:{lanes: 4, hspace:1024}}
+....
+
+.Supervisor environment configuration register (`senvcfg`) for RV32.
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits:  1, name: 'FIOM'},
+  {bits:  1, name: 'WPRI'},
+  {bits:  1, name: 'LPE'},
+  {bits:  1, name: 'SSE'},
+  {bits:  2, name: 'CBIE'},
+  {bits:  1, name: 'CBCFE'},
+  {bits:  1, name: 'CBZE'},
+  {bits: 24, name: 'WPRI'},
+], config:{lanes: 2, hspace:1024}}
+....
+
+[[norm:senvcfg_fiom]]
+若 `senvcfg` 中的 FIOM（I/O 屏障蕴含内存排序）位置为 1，则会修改在 U 模式下执行的 FENCE 指令，使设备 I/O 访问的排序要求也蕴含主存访问的排序要求。<<norm:senvcfg_fiom_fence_presuc_op>> 详述了 FIOM=1 时，U 模式下 FENCE 指令位 PI、PO、SI 和 SO 经修改后的解释。
+
+[[norm:senvcfg_fiom_op_atomic]]
+同样，对于 FIOM=1 的 U 模式，若访问按设备 I/O 排序区域的原子指令，其__aq__位、__rl__位或二者置位，则该指令的排序视同其同时访问设备 I/O 和内存。
+
+[[norm:senvcfg_fiom_acc]]
+若 `satp`.MODE 为只读零（始终为 Bare），实现可使 FIOM 成为只读零。
+
+[[norm:senvcfg_fiom_fence_presuc_op]]
+.FIOM=1 时 U 模式下 FENCE 前驱集和后继集经修改后的解释
+[%autowidth,float="center",align="center",cols="^,<",options="header"]
+|===
+|指令位 |置位时的含义
+|PI +
+PO
+|前驱设备输入和内存读（蕴含 PR） +
+前驱设备输出和内存写（蕴含 PW）
+|SI +
+SO
+|后继设备输入和内存读（蕴含 SR） +
+后继设备输出和内存写（蕴含 SW）
+|===
+
+[NOTE]
+====
+FIOM 位针对一种特定情形而设：为 U 模式模拟 I/O 设备，且同时满足以下两个条件：(a) 模拟设备有一个本应属于 I/O 空间的内存缓冲区，但实际上通过地址转换映射到了主存；(b) 多个物理硬件线程在 U 模式下访问此模拟设备。
+
+在 S 模式下运行且未借助 <<hypervisor>> 中虚拟机监控器扩展的虚拟机监控器，如果无法采用半虚拟化，可能需要为 U 模式模拟设备。若同一虚拟机监控器为虚拟机（VM）提供多个虚拟硬件线程，并将其一对一映射到真实硬件线程，则多个硬件线程可能并发访问该模拟设备，原因可能是：(a) VM 中的客户机 OS 将设备中断处理分配给一个硬件线程，而另一个硬件线程在中断处理程序之外也访问该设备；或 (b) 设备控制权（或部分控制权）正从一个硬件线程迁移到另一个硬件线程，例如为了在 VM 内实现中断负载均衡。对于此类情况，VM 内的客户机软件通常会照常使用互斥锁、处理器间中断或二者，正确协调多个硬件线程对（模拟）设备的访问，其中一部分工作是执行 I/O 屏障。但是，如果设备的部分“I/O”实际为主存而客户机并不知情，这些 I/O 屏障可能不够。设置 FIOM=1 后，这些屏障（以及 U 模式下执行的所有其他 I/O 屏障）也会将主存纳入其中。
+
+只要不使用主存来模拟本应属于 I/O 空间的设备内存缓冲区，软件便始终无须设置 FIOM。不过，这种做法通常需要使 U 模式对模拟缓冲区的所有访问都触发陷阱，可能会对性能产生显著影响。FIOM 提供的替代方案实现成本足够低，因此即使很少启用，我们也认为值得支持。
+====
+
+[#norm:senvcfg_cbze]##Zicboz 扩展在 `senvcfg` 中增加了 `CBZE`（缓存块清零指令使能）字段。## [#norm:senvcfg_cbze_op]##`CBZE` 字段控制缓存块清零指令（`CBO.ZERO`）在 U 模式下的执行。## [#norm:senvcfg_cbze_umode_op]##仅当该指令已允许在 S 模式下使用且 `CBZE` 置为 1 时，才可在 U 模式下执行 `CBO.ZERO`；否则，引发非法指令异常。## [#norm:senvcfg_cbze_rdonly0]##未实现 Zicboz 扩展时，`CBZE` 为只读零。##
+
+[#norm:senvcfg_cbcfe]##Zicbom 扩展在 `senvcfg` 中增加了 `CBCFE`（缓存块清理和冲刷指令使能）字段，用于控制 `CBO.CLEAN` 和 `CBO.FLUSH` 指令在 U 模式下的执行。## [#norm:senvcfg_cbcfe_umode_op]##仅当这些指令已允许在 S 模式下使用且 `CBCFE` 置为 1 时，才可在 U 模式下执行这些指令；否则，引发非法指令异常。## [#norm:senvcfg_cbcfe_rdonly0]##未实现 Zicbom 扩展时，`CBCFE` 为只读零。##
+
+[#norm:senvcfg_cbie]##Zicbom 扩展在 `senvcfg` 中增加了 `CBIE`（缓存块使无效指令使能）WARL 字段，用于控制 `CBO.INVAL` 指令在 U 模式下的执行。## [#norm:senvcfg_cbie_rsv]##编码 `0b10` 保留。## [#norm:senvcfg_cbie_rdonly0]##未实现 Zicbom 扩展时，`CBIE` 为只读零。## [#norm:senvcfg_cbie_umode_op]##仅当该指令已允许在 S 模式下使用且 `CBIE` 置为 `0b01` 或 `0b11` 时，才可在 U 模式下执行 `CBO.INVAL`；否则，引发非法指令异常。##
+
+[#norm:cbo-inval_s_mode_enabled_op]##若 `CBO.INVAL` 在 S 模式下被使能为执行冲刷操作，则在 U 模式下使能该指令后，它也会执行冲刷操作，即使 `CBIE` 置为 `0b11` 亦然。否则，该指令的行为取决于 `CBIE` 编码，具体如下：##
+
+* [#norm:cbo-inval_s_mode_flush_enc]##`0b01` -- 该指令正常执行，并完成冲刷操作。##
+* [#norm:cbo-inval_s_mode_inval_enc]##`0b11` -- 该指令正常执行，并完成使无效操作。##
+
+[[norm:senvcfg_pmm_ssnpm]]
+若实现了 Ssnpm 扩展，`PMM` 字段会根据 <<norm:senvcfg_pmm_enc>> 中的值，为其下一级的较低特权模式（U/VU）启用或禁用指针掩码（见 <<Zpm>>）。若未实现 Ssnpm，`PMM` 为只读零。在 RV32 中，`PMM` 字段为只读零。
+
+[[norm:senvcfg_pmm_immediate]]
+更改 `senvcfg.PMM` 会立即生效，无须执行 `SFENCE.VMA` 指令。
+
+[[norm:senvcfg_pmm_enc]]
+
+[%header, cols="25%,75%", options="header"]
+.`PMM` WARL 字段的合法值
+|===
+|值|描述
+|00|禁用指针掩码（PMLEN = 0）
+|01|保留
+|10|启用指针掩码，PMLEN = XLEN - 57（RV64 上 PMLEN = 7）
+|11|启用指针掩码，PMLEN = XLEN - 48（RV64 上 PMLEN = 16）
+|===
+
+[[norm:senvcfg_lpe_Zicfilp]]
+Zicfilp 扩展在 `senvcfg` 中增加了 `LPE` 字段。当 `LPE` 字段置为 1 时，在 VU/U 模式下启用 Zicfilp 扩展。当 `LPE` 字段为 0 时，不在 VU/U 模式下启用 Zicfilp 扩展，且以下规则适用于 VU/U 模式：
+
+* 硬件线程不更新 `ELP` 状态；该状态保持为 `NO_LP_EXPECTED`。
+* `LPAD` 指令按空操作执行。
+
+[[norm:senvcfg_sse_Zicfiss]]
+Zicfiss 扩展在 `senvcfg` 中增加了 `SSE` 字段。当 `SSE` 字段置为 1 时，在 VU/U 模式下激活 Zicfiss 扩展。当 `SSE` 字段为 0 时，Zicfiss 扩展在 VU/U 模式下保持未激活状态，并适用以下规则：
+
+* 32 位 Zicfiss 指令将恢复为 Zimop 定义的行为。
+* 16 位 Zicfiss 指令将恢复为 Zcmop 定义的行为。
+* 当 `menvcfg.SSE` 为 1 时，`SSAMOSWAP.W/D` 在 U 模式下引发非法指令异常，在 VU 模式下引发虚拟指令异常。
+
+[[satp]]
+==== 监管级地址转换与保护（`satp`）寄存器
+
+[[norm:satp]]
+`satp` CSR 是一个 SXLEN 位读写寄存器，SXLEN=32 和 SXLEN=64 时的格式分别如 <<rv32satp>> 和 <<rv64satp>> 所示，用于控制监管模式下的地址转换与保护。该寄存器保存根页表的物理页号（PPN），即根页表的监管级物理地址除以 4 KiB；还保存地址空间标识符（ASID）和 MODE 字段，前者便于按地址空间执行地址转换屏障，后者选择当前的地址转换方案。有关访问此寄存器的更多细节，见 <<virt-control>>。
+
+[[rv32satp]]
+.Supervisor address translation and protection (`satp`) register when SXLEN=32.
+include::images/bytefield/rv32satp.edn[]
+
+[NOTE]
+====
+在 `satp` 中保存 PPN 而非物理地址，使 RV32 能支持大于 4 GiB 的物理地址空间。
+
+`satp`.PPN 字段可能无法保存所有物理页号。某些平台标准可能限制 `satp`.PPN 可取的值，例如，要求与主存对应的所有物理页号均可表示。
+====
+
+[[rv64satp]]
+.Supervisor address translation and protection (`satp`) register when SXLEN=64, for MODE values Bare, Sv39, Sv48, and Sv57.
+include::images/bytefield/rv64satp.edn[]
+
+[NOTE]
+====
+我们将 ASID 和页表基址存放在同一个 CSR 中，以便上下文切换时能原子地更改这两个值。若非原子地更换二者，新的地址转换结果可能污染旧的虚拟地址空间，反之亦然。这种方法还略微降低了上下文切换的开销。
+====
+
+[#norm:satp_mode]##<<norm:satp_mode_enc>> 给出了 SXLEN=32 和 SXLEN=64 时 MODE 字段的编码。## [#norm:satp_mode_bare_op]##当 MODE=Bare 时，监管级虚拟地址等于监管级物理地址，除 <<pmp>> 所述的物理内存保护方案外，不再有其他内存保护。## 要选择 MODE=Bare，软件应将 `satp` 的其余字段写零（SXLEN=32 时为位 30–0，SXLEN=64 时为位 59–0）。 [#norm:satp_mode_bare_nonzero_unspec]##若在其余字段为非零位模式的情况下尝试选择 MODE=Bare，则其余字段的取值未规定，地址转换和保护行为也未规定。##
+
+[#norm:satp_bare_rsv_custom]##当 SXLEN=32 时，MODE=Bare 且 ASID[8:7]=3 所对应的 `satp` 编码指定供自定义使用，而 MODE=Bare 且 ASID[8:7]≠3 所对应的编码保留供未来标准使用。当 SXLEN=64 时，MODE=Bare 所对应的所有 `satp` 编码均保留供未来标准使用。##
+
+[NOTE]
+====
+本标准 1.11 版曾说明，MODE=Bare 时，`satp` 中的其余字段不起作用。将这些字段保留，有利于未来定义更多转换和保护模式，对 RV32 尤其如此，因为现有 MODE 字段的所有位模式均已分配。
+====
+
+[[svbare]]
+[#norm:svbare_satp_mode_bare]##若实现支持 Svbare 扩展，则 `satp` 寄存器的 MODE 字段应能保存值 Bare。##
+
+[[norm:satp_mode_sxlen32]]
+当 SXLEN=32 时，MODE 的唯一其他有效设置为 Sv32，即 <<sv32>> 所述的一种分页虚拟内存方案。
+
+[[norm:satp_mode_sxlen64]]
+当 SXLEN=64 时，定义了 3 种分页虚拟内存方案：Sv39、Sv48 和 Sv57，分别见 <<sv39>>、<<sv48>> 和 <<sv57>>。另一种方案 Sv64 将在本规范的后续版本中定义。其余 MODE 设置保留供未来使用，并可为 `satp` 中的其他字段定义不同的解释。
+
+[[norm:satp_mode_op_unsupported]]
+实现不必支持所有 MODE 设置。若向 `satp` 写入不受支持的 MODE，则整次写入不起作用；`satp` 中的字段均不改变。
+
+[#norm:asidlen]##ASID 的位数未规定，可为 0。## 已实现的 ASID 位数称为 __ASIDLEN__，可通过以下方法确定：向 ASID 字段的每一位写入 1，再读回 `satp` 中的值，查看 ASID 字段中哪些位保持为 1。[#norm:asid_lsb_first]##先实现 ASID 的最低有效位：即若 ASIDLEN > 0，则 ASID[ASIDLEN-1:0] 可写。## [#norm:asidmax]##ASIDLEN 的最大值称为 ASIDMAX，对于 Sv32 为 9，对于 Sv39、Sv48 和 Sv57 为 16。##
+
+<<<
+
+[[norm:satp_mode_enc]]
+.`satp` MODE 字段的编码
+[%autowidth,float="center",align="center",cols="^,^,<",options="header"]
+|===
+3+|SXLEN=32
+|值 |名称 |描述
+
+|0 |Bare |不进行转换或保护
+|1 |Sv32 |基于页的 32 位虚拟寻址（见 <<sv32>>）
+
+3+|*SXLEN=64*
+|值 |名称 |描述
+
+|0    |Bare |不进行转换或保护
+|1-7  |-    |__保留供标准使用__
+|8    |Sv39 |基于页的 39 位虚拟寻址（见 <<sv39>>）
+|9    |Sv48 |基于页的 48 位虚拟寻址（见 <<sv48>>）
+|10   |Sv57 |基于页的 57 位虚拟寻址（见 <<sv57>>）
+|11   |Sv64 |__保留供基于页的 64 位虚拟寻址使用__
+|12-13|-    |__保留供标准使用__
+|14-15|-    |__指定供自定义使用__
+|===
+
+
+[NOTE]
+====
+对于许多应用，页大小的选择会显著影响性能。较大的页可增大 TLB 覆盖范围，并放宽对虚拟索引、物理标记高速缓存的相联度限制。同时，大页会加剧内部碎片，浪费物理内存，并可能浪费高速缓存容量。
+
+经过反复斟酌，我们为 RV32 和 RV64 都选定了常规的 4 KiB 页大小。我们预计，这一决定将简化底层运行时软件和设备驱动程序的移植。现代操作系统对透明超级页的支持可缓解 TLB 覆盖范围问题。cite:[transparent-superpages] 此外，多级 TLB 层次结构为多级高速缓存层次结构映射地址空间，而前者的成本与后者相比相当低。
+====
+
+[[norm:satp_op_active]]
+当有效特权模式为 S 模式或 U 模式时，视为 `satp` CSR 处于__活动__状态。仅当 `satp` 处于活动状态时，地址转换算法才可开始使用给定的 `satp` 值。
+
+[NOTE]
+====
+在 `satp` 不再处于活动状态时，此前在 `satp` 活动期间开始的地址转换不必完成或终止，除非执行了与地址和 ASID 匹配的 SFENCE.VMA 指令。必须使用 SFENCE.VMA 指令，确保硬件线程后续隐式读取地址转换数据结构时，能观察到对这些结构的更新。
+====
+
+[#norm:satp_op_sfence_vma]##注意，写入 `satp` 不会对页表更新和后续地址转换施加任何排序约束，也不意味着会使任何地址转换缓存无效。## 若新地址空间的页表已被修改，或复用了 ASID，则可能需要在写入 `satp` 之后（某些情况下在写入之前）执行一条 SFENCE.VMA 指令（见 <<sfence.vma>>）。
+
+[NOTE]
+====
+在 ASID 空间足够大的前提下，不要求实现在写入 `satp` 时冲刷地址转换缓存，可降低上下文切换的开销。
+====
+
+[[stimecmp]]
+==== 监管级定时器（`stimecmp`）寄存器
+
+[#norm:stimecmp_stimecmph_sz_acc]##`stimecmp` CSR 是一个 64 位寄存器，在所有 RV32 和 RV64 系统上均具有 64 位精度。仅在 RV32 中，对 `stimecmp` CSR 的访问针对其低 32 位，而对 `stimecmph` CSR 的访问针对 `stimecmp` 的高 32 位。##
+
+[[norm:mip_sip_stip_op]]
+将 `time` 和 `stimecmp` 的值视为无符号整数，每当 `time` 中的值大于或等于 `stimecmp` 时，监管级定时器中断便进入待处理状态，`mip` 和 `sip` 寄存器中的 STIP 位会反映该状态。若比较结果发生变化，保证最终会反映到 STIP 中，但不一定立即反映。该中断将一直保持待处理状态，直至 `stimecmp` 大于 `time`，通常通过写入 `stimecmp` 实现。将依据标准的中断使能和委托规则响应该中断。
+
+[NOTE]
+====
+如果中断处理程序增大 `stimecmp` 后立即返回，则可能发生伪定时器中断，因为 STIP 在此期间可能尚未清零。编写所有软件时都需考虑这一事件的可能性，但大多数软件通常可认为这种事件极不可能发生。与轮询 STIP 直至其清零相比，容忍偶发的伪定时器中断几乎总能带来更好的性能。
+====
+
+[NOTE]
+====
+在由监管级执行环境（SEE）通过 SBI 函数调用提供定时器功能的系统中，该 SBI 调用将继续支持安排定时器中断的请求。SEE 只需使用 stimecmp，并按需更改其值。这样既能确保与使用此 SEE 功能的现有 S 模式软件保持兼容，又能让新的 S 模式软件直接利用 stimecmp。)
+====
+
+[[_supervisor_instructions]]
+=== 监管级指令
+
+除 <<otherpriv>> 中定义的 SRET 指令外，还提供了 1 条新的监管级指令。
+
+[[sfence.vma]]
+==== Supervisor Memory-Management Fence Instruction
+include::images/wavedrom/sfencevma.edn[]
+
+
+[#norm:sfence_vma_op]##监管级内存管理屏障指令 SFENCE.VMA 用于将内存中内存管理数据结构的更新与当前执行过程同步。指令执行会隐式读取和写入这些数据结构；但是，这些隐式引用通常不与显式加载和存储排序。##[#norm:sfence_vma_ordering]##执行 SFENCE.VMA 指令可保证，当前 RISC-V 硬件线程已经可见的任何先前存储，都排在该硬件线程后续指令对内存管理数据结构的某些隐式引用之前。SFENCE.VMA 具体排序的操作集合由 __rs1__ 和 __rs2__ 确定，如下所述。##[#norm:sfence_vma_invalidation]##SFENCE.VMA 还用于使与硬件线程关联的地址转换缓存中的表项无效（见 <<sv32algorithm>>）。##该指令行为的更多细节见 <<virt-control>> 和 <<pmp-vmem>>。
+
+[NOTE]
+====
+SFENCE.VMA 用于冲刷与地址转换相关的所有本地硬件缓存。它被定义为屏障而非 TLB 冲刷，以便更清晰地界定哪些指令受冲刷操作影响，并支持更多种类的动态缓存结构和内存管理方案。较高特权级也使用 SFENCE.VMA 来同步页表写入和地址转换硬件。
+====
+
+[#norm:sfence_vma_local_only]##SFENCE.VMA 仅对本地硬件线程关于内存管理数据结构的隐式引用进行排序。##
+
+[NOTE]
+====
+因此，修改内存管理数据结构后，需要分别通知其他硬件线程。一种方法是：1) 使用本地数据屏障，确保本地写入全局可见；2) 向其他线程发送处理器间中断；3) 在远程线程的中断处理程序中执行本地 SFENCE.VMA；最后 4) 向发起线程发回操作已完成的信号。当然，这就是 RISC-V 中与 TLB 远程失效对应的机制。
+====
+
+对于转换数据结构仅针对单个地址映射（即 1 个页或超级页）作了修改的常见情况，__rs1__ 可指定该映射内的一个虚拟地址，从而仅对该映射执行转换屏障操作。此外，对于转换数据结构仅针对单个地址空间标识符作了修改的常见情况，__rs2__ 可指定该地址空间。SFENCE.VMA 的行为取决于 __rs1__ 和 __rs2__，具体如下：
+
+
+* [#norm:sfence_vma_all_asid_va]##若 __rs1__=`x0` 且 __rs2__=`x0`，该屏障对所有地址空间中针对页表任意级别的所有读取和写入进行排序。该屏障还使所有地址空间中的全部地址转换缓存表项无效。##
+
+* [#norm:sfence_vma_asid_only]##若 __rs1__=`x0` 且 __rs2__{ne}``x0``，该屏障对针对页表任意级别的所有读取和写入进行排序，但仅针对整数寄存器 __rs2__ 标识的地址空间。对__全局__映射（见 <<translation>>）的访问不参与排序。该屏障还使与整数寄存器 __rs2__ 标识的地址空间匹配的所有地址转换缓存表项无效，但包含全局映射的表项除外。##
+
+* [#norm:sfence_vma_va_all_asid]##若 __rs1__{ne}``x0`` 且 __rs2__=`x0`，该屏障仅对所有地址空间中与 __rs1__ 中虚拟地址对应的叶页表项的读取和写入进行排序。该屏障还使所有地址空间中含有与 __rs1__ 中虚拟地址对应的叶页表项的全部地址转换缓存表项无效。##
+
+* [#norm:sfence_vma_va_asid]##若 __rs1__{ne}``x0`` 且 __rs2__{ne}``x0``，该屏障仅对整数寄存器 __rs2__ 标识的地址空间中与 __rs1__ 中虚拟地址对应的叶页表项的读取和写入进行排序。对全局映射的访问不参与排序。该屏障还使含有与 __rs1__ 中虚拟地址对应的叶页表项、且与整数寄存器 __rs2__ 标识的地址空间匹配的所有地址转换缓存表项无效，但包含全局映射的表项除外。##
+
+[[norm:sfence_vma_invalid_va]]
+若 __rs1__ 中保存的值不是有效虚拟地址，则 SFENCE.VMA 指令不起作用。此情况下不引发异常。
+
+[NOTE]
+====
+扩大屏障范围始终合法，例如，仅依据 __rs1__、__rs2__ 或二者中的部分位执行屏障操作，或者直接将所有 SFENCE.VMA 指令都视为 __rs1__=`x0`、__rs2__=`x0` 或二者同时成立。例如，较简单的实现可忽略 __rs1__ 中的虚拟地址和 __rs2__ 中的 ASID 值，始终执行全局屏障。选择在 __rs1__ 中保存无效虚拟地址时不引发异常，有助于实现此类简化。
+====
+
+[[norm:sfence_vma_rs2_bits]]
+当 __rs2__{ne}``x0`` 时，__rs2__ 中所保存值的 SXLEN-1:ASIDMAX 位保留供未来标准使用。在标准扩展定义其用途之前，软件宜将其清零，当前实现应忽略这些位。此外，若 ASIDLEN<ASIDMAX，实现应忽略 __rs2__ 中所保存值的 ASIDMAX-1:ASIDLEN 位。
+
+[[norm:sfence_vma_ordering_semantics]]
+隐式读取内存管理数据结构时，可返回自最近一次涵盖某地址的 SFENCE.VMA 以来，在任何时刻对该地址有效的任一转换结果。SFENCE.VMA 所蕴含的排序关系，并不会以能与标准 RVWMO 排序规则清晰衔接的方式，将内存管理数据结构的隐式读取和写入纳入全局内存顺序。具体而言，即使 SFENCE.VMA 将先前的显式访问排在后续的隐式访问之前，而这些隐式访问又排在与其关联的显式访问之前，SFENCE.VMA 也未必在全局内存顺序中将先前的显式访问排在后续的显式访问之前。此外，这些隐式加载相对于同一地址先前的加载或存储，也无须遵守通常的程序顺序语义。
+
+[NOTE]
+====
+本规范的一个推论是，实现可使用自最近一次涵盖某地址的 SFENCE.VMA 以来，在任何时刻对该地址有效的任一转换结果。
+
+例如，若修改了某个叶 PTE，而在访问其对应虚拟地址之前并未执行涵盖该地址的 SFENCE.VMA，则会使用新的转换结果，或自上次执行涵盖该地址的 SFENCE.VMA 以来的任一旧转换结果。具体从该集合中选择哪个转换结果无法预测，后续访问同一虚拟地址时可能选用该集合中不同的转换结果。但除此之外，此类访问的行为均有明确定义。
+
+即使某转换结果所用的虚拟地址宽度与 `satp`.MODE 当前规定的宽度不同，此性质仍然适用。对于给定的虚拟地址和 ASID，可能使用自上次涵盖该地址的 SFENCE.VMA 以来的任一转换结果，即使该转换结果使用了不同宽度的虚拟地址。同样，对于给定的虚拟地址，可能使用自上次涵盖该地址的 SFENCE.VMA 以来的任一全局转换结果，无论 ASID 和虚拟地址宽度为何。
+
+在传统的 TLB 设计中，例如，若在未先将原非叶 PTE 的有效位清零并执行 __rs1__=`x0` 的 SFENCE.VMA 的情况下，将页升级为超级页，则可能存在多个表项同时匹配一个地址。此情况下也有类似的说明：无法预测使用旧非叶 PTE 还是新叶 PTE，但除此之外，其行为均有明确定义。
+
+本规范的另一个推论是，用一组宽度小于 PTE 宽度的存储操作更新 PTE 通常并不安全，因为实现在任何时刻读取 PTE 都属于合法行为，包括仅有一部分存储操作已经生效时。
+
+***
+
+本规范允许缓存 V（有效）位已清零的 PTE。操作系统在编写时必须能够应对这种可能性，但也提醒实现者，主动缓存无效 PTE 会因产生额外页错误而降低性能。
+====
+
+[[norm:sfence_vma_implicit_access]]
+实现应仅隐式读取由 `satp` 寄存器当前内容所指向的转换数据结构，或由后续有效（V=1）的转换数据结构表项所指向的转换数据结构；并且应仅对指令执行产生的隐式访问引发异常，不应对推测执行的隐式访问引发异常。
+
+[#norm:sfence_vma_sum_mxr_effect]##对 `sstatus` 字段 SUM 和 MXR 的修改立即生效，无须执行 SFENCE.VMA 指令。##[#norm:sfence_vma_mode_effect]##将 `satp`.MODE 从 Bare 改为其他模式或从其他模式改为 Bare，同样立即生效，无须执行 SFENCE.VMA 指令。##[#norm:sfence_vma_asid_effect]##同样，对 `satp`.ASID 的修改也立即生效。##
+
+[NOTE]
+====
+以下常见情况通常需要执行 SFENCE.VMA 指令：
+
+* 软件回收 ASID（即使其与另一页表重新关联）时，需__先__将 `satp` 改为指向使用回收 ASID 的新页表，__再__执行 __rs1__=`x0` 且 __rs2__ 设为该回收 ASID 的 SFENCE.VMA。或者，软件可在 `satp` 中加载了不同 ASID 时执行同一条 SFENCE.VMA 指令，前提是下次向 `satp` 加载回收的 ASID 时，同时加载新页表。
+* 若实现不提供 ASID，或软件选择始终使用 ASID 0，则每次写入 `satp` 后，软件均需执行 __rs1__=`x0` 的 SFENCE.VMA。若未修改任何全局转换结果（常见情况），则需将 __rs2__ 设为一个非 `x0`、但其中数值为 0 的寄存器，以免冲刷全局转换结果。
+* 若软件修改了非叶 PTE，则需执行 __rs1__=`x0` 的 SFENCE.VMA。若遍历路径上的任一 PTE 的 G 位已置位，则 __rs2__ 必须为 `x0`；否则，__rs2__ 需设为正在修改其转换结果的 ASID。
+* 若软件修改了叶 PTE，则需执行 SFENCE.VMA，并将 __rs1__ 设为该页内的一个虚拟地址。若遍历路径上的任一 PTE 的 G 位已置位，则 __rs2__ 必须为 `x0`；否则，__rs2__ 需设为正在修改其转换结果的 ASID。
+* 对于提高叶 PTE 权限以及将无效 PTE 改为有效叶 PTE 这两种特殊情况，软件可选择延迟执行 SFENCE.VMA。修改 PTE 之后、执行 SFENCE.VMA 之前，将使用新权限或旧权限。在后一种情况下，可能发生页错误异常，此时需按前一项的规定执行 SFENCE.VMA。
+====
+
+[[norm:asid_hart_private]]
+若硬件线程使用地址转换缓存，该缓存应表现为该硬件线程私有。尤其是，ASID 的含义仅局限于本硬件线程；软件可选择在不同的硬件线程上使用相同的 ASID 来指代不同的地址空间。
+
+[NOTE]
+====
+未来扩展可能将 ASID 重新定义为在整个 SEE 内全局有效，从而支持共享转换缓存、以硬件支持广播 TLB 远程失效等方案。不过，随着操作系统采用新的 ASID 管理技术大幅缩小 TLB 远程失效的范围，我们预计本地 ASID 方案仍将因其简单性以及可能更好的可扩展性而具有吸引力。
+====
+
+[[norm:satp_mode_roz_sfence_illegal]]
+对于将 `satp`.MODE 实现为只读零（始终为 Bare）的实现，尝试执行 SFENCE.VMA 指令可能引发非法指令异常。
+
+启用或禁用指针掩码（见 <<Zpm>>）后无须执行 SFENCE.VMA，因为指针掩码仅作用于有效地址，不影响任何内存管理数据结构。
+
+[[sv32]]
+=== Sv32：基于页的 32 位虚拟内存系统
+
+将 Sv32 写入 `satp` 寄存器的 MODE 字段（见 <<satp>>）后，监管级采用 32 位分页虚拟内存系统。在此模式下，通过遍历基数树页表，将监管级虚拟地址和用户虚拟地址转换为监管级物理地址。SXLEN=32 时支持 Sv32，其设计包含足以支持现代 Unix 类操作系统的机制。
+
+[NOTE]
+====
+最初的 RISC-V 分页虚拟内存体系结构均设计为直接实现，以支持现有操作系统。我们将页表布局设计为支持硬件页表遍历器。软件 TLB 重填是高性能系统中的性能瓶颈，对于解耦的专用协处理器而言问题尤其突出。实现可选择使用机器模式陷阱处理程序完成软件 TLB 重填，以此作为 M 模式的扩展。
+
+***
+
+某些 ISA 在架构上暴露__虚拟索引、物理标记__缓存：若通过不同虚拟地址访问同一物理地址，除非这些虚拟地址位于同一缓存组，否则访问可能不具有一致性。这意味着本规范不允许在架构上暴露此类行为。
+====
+
+[[translation]]
+==== 寻址与内存保护
+
+Sv32 实现支持划分为 4 KiB 页的 32 位虚拟地址空间。Sv32 虚拟地址划分为虚拟页号（VPN）和页偏移，如 <<sv32va>> 所示。在 `satp` 寄存器的 MODE 字段中选择 Sv32 虚拟内存模式后，监管级虚拟地址通过 2 级页表转换为监管级物理地址。20 位 VPN 转换为[#norm:satp_ppn_Sv32_sz]##22 位物理页号（PPN）##，12 位页偏移则不经转换。随后，先由物理内存保护结构（<<pmp>>）检查所得的监管级物理地址，再将其直接转换为机器级物理地址。必要时，将监管级物理地址零扩展至实现所具有的物理地址位数。
+
+[NOTE]
+====
+例如，考虑一个支持 34 位物理地址的 RV32 系统。当 `satp`.MODE 的值为 Sv32 时，直接生成 34 位物理地址，因此无须零扩展。当 `satp`.MODE 的值为 Bare 时，32 位虚拟地址不作修改地转换为 32 位物理地址，随后将该物理地址零扩展为 34 位机器级物理地址。
+====
+[[sv32va]]
+.Sv32 virtual address.
+include::images/bytefield/sv32va.edn[]
+
+
+Sv32 页表由 2^10^ 个页表项（PTE）组成，每项 4 字节。页表大小恰好为 1 页，且必须始终按页边界对齐。根页表的物理页号存储在 `satp` 寄存器中。
+
+[[sv32pa]]
+.SV32 physical address.
+include::images/bytefield/sv32pa.edn[]
+
+[[sv32pte]]
+.Sv32 page table entry.
+include::images/bytefield/sv32pte.edn[]
+
+Sv32 的 PTE 格式见 <<sv32pte>>。V 位指示 PTE 是否有效；若 V 位为 0，PTE 中的其余所有位均可为任意值，软件可随意使用这些位。权限位 R、W 和 X 分别指示页是否可读、可写和可执行。三者全为 0 时，PTE 是指向下一级页表的指针；否则，它是叶 PTE。可写页还应标记为可读；与此相反的组合保留供未来使用。<<norm:pte_xwr_enc>> 汇总了权限位的编码。
+
+[[norm:pte_xwr_enc]]
+.PTE R/W/X 字段的编码
+[%autowidth,float="center",align="center",cols="^,^,^,<",options="header"]
+|===
+|X |W |R |含义
+|0 +
+0 +
+0 +
+0 +
+1 +
+1 +
+1 +
+1
+|0 +
+0 +
+1 +
+1 +
+0 +
+0 +
+1 +
+1
+|0 +
+1 +
+0 +
+1 +
+0 +
+1 +
+0 +
+1
+|指向下一级页表的指针 +
+只读页 +
+__保留供未来使用__ +
+读写页 +
+仅可执行页 +
+可读可执行页 +
+__保留供未来使用__ +
+可读可写可执行页
+|===
+
+[#norm:fetch_page_fault_no_x]##尝试从没有执行权限的页中取指，会引发取指页错误异常。##[#norm:load_page_fault_no_r]##尝试执行有效地址位于无读取权限页内的加载或加载保留指令，会引发加载页错误异常。##[#norm:store_page_fault_no_w]##尝试执行有效地址位于无写入权限页内的存储、条件存储、AMO 或缓存块清零指令，会引发存储页错误异常。##[#norm:cbm_page_fault]##缓存块管理指令所需的权限在 <<cmo>> 中定义；地址转换不允许任何访问时，该指令会引发存储页错误异常。##
+
+[NOTE]
+====
+AMO 永远不会引发加载页错误异常。由于不可读页也不可写，对不可读页执行 AMO 总会引发存储页错误异常。
+====
+
+[#norm:pte_u_op]##U 位指示用户模式能否访问该页。只有当 U=1 时，U 模式软件才可访问该页。若 `sstatus` 寄存器中的 SUM 位已置位，监管模式软件也可访问 U=1 的页。##但是，监管代码通常在 SUM 位已清零的状态下运行，此时监管代码访问用户模式页将引发页错误异常。[#norm:pte_u_no_s_exec]##无论 SUM 为何值，监管软件都不得在 U=1 的页上执行代码。##
+
+[NOTE]
+====
+另一种 PTE 格式本可为监管级和用户分别支持不同的权限。我们未采用此特性，因为它与 SUM 机制（见 <<sum>>）在很大程度上重复，并且需要更多 PTE 编码空间。
+====
+
+[#norm:pte_g_op]##G 位指定一个__全局__映射。全局映射存在于所有地址空间中。对于非叶 PTE，全局设置意味着页表后续各级中的所有映射均为全局映射。##需要注意，未将全局映射标记为全局只会降低性能；而将非全局映射标记为全局则是软件缺陷。切换到对同一地址范围采用不同非全局映射的地址空间后，可能会不可预测地使用其中任一映射。
+
+[NOTE]
+====
+全局映射无须在多个 ASID 的地址转换缓存中冗余地存储。此外，执行 __rs2__{ne}``x0`` 的 SFENCE.VMA 指令时，也无须从本地地址转换缓存中冲刷全局映射。
+====
+
+[#norm:pte_rsw_ignored]##RSW 字段保留给监管软件使用；实现应忽略此字段。##
+
+[#norm:pte_a_def]##每个叶 PTE 都包含访问位（A）和脏位（D）。A 位指示自上次 A 位清零以来，是否曾读取、写入该虚拟页或从该页取指。##[#norm:pte_d_def]##D 位指示自上次 D 位清零以来，是否曾写入该虚拟页。##
+
+定义了以下 2 种管理 A 位和 D 位的方案：
+
+[[svade]]
+* [#norm:Svade_access_ad_bit_clear]##__Svade__ 扩展：访问虚拟页且 A 位已清零，或者写入虚拟页且 D 位已清零时，引发页错误异常。##
+
+* 未实现 Svade 扩展时，采用以下方案。 +
+                                                                          +
+  访问虚拟页且 A 位已清零时，更新 PTE 以将 A 位置位。写入虚拟页且 D 位已清零时，更新 PTE 以将 D 位置位。使用 G 阶段地址转换且其模式不是 Bare 时，对 VS 级内存管理数据结构（如页表）的隐式访问，可能会访问或写入 G 阶段虚拟页。 +
+                                                                        +
+  使用两阶段地址转换时，一次显式访问可能导致 VS 阶段和 G 阶段的 PTE 都被更新。以下规则适用于显式或隐式内存访问引起的所有 PTE 更新。 +
+                                                                   +
+  PTE 更新相对于其他对该 PTE 的访问应具有原子性，并且应以原子方式执行该叶 PTE 的所有页表遍历检查，将这些检查作为条件更新 PTE 值的一部分，并在更新之前完成。可因推测执行而更新 A 位，即使关联的内存访问最终并未在架构上执行。但是，显式存储导致的 VS 阶段和 G 阶段 PTE 中 D 位的更新应精确（即非推测），且本地硬件线程应按程序顺序观察到这些更新。若 G 阶段 PTE 授予写权限，则隐式访问 VS 阶段 PTE 所导致的 G 阶段 PTE 中 D 位更新可以是非精确的（即允许推测）。 +
+                                                                        +
+  在全局内存顺序中，PTE 更新应排在引发该更新的内存访问之前，也应排在本地硬件线程对该虚拟页的任何后续显式内存访问之前。FENCE 指令为加载和存储提供的排序，以及原子指令的获取/释放位所提供的排序，也会对远程硬件线程所观察到的、与这些加载和存储相关联的 PTE 更新进行排序。 +
+                                                                        +
+  PTE 更新无须相对于引发该更新的内存访问具有原子性，在 PTE 更新与引发该更新的内存访问之间可能发生陷入。若发生陷入，A 位、D 位或二者可能已更新，但引发 PTE 更新的内存访问可能未发生。在 PTE 更新全局可见之前，硬件线程不得执行引发该更新的内存访问。 +
+                                                                        +
+  页表应位于具有硬件页表写访问能力和 __RsrvEventual__ PMA 的内存中。
+
+[#norm:pte_ad_scheme_uniform]##系统中的所有硬件线程均应采用彼此相同的 PTE 更新方案。##
+
+[NOTE]
+====
+对于排序在 FENCE 之后的内存访问，其导致的 PTE 更新本身不受该 FENCE 排序。
+
+较简单的实现可将页表项（PTE）更新排在所有后续显式内存访问之前，而无须确保将 PTE 更新精确地安排在对相关虚拟页的后续显式内存访问之前。
+
+本规范的早期版本要求 PTE A 位更新具有精确性，但允许因推测而更新 A 位可简化地址转换预取器的实现。系统软件通常将 A 位用作页替换策略的提示，但功能正确性并不要求其精确。另一方面，D 位更新仍需精确并按程序顺序执行，因为 D 位会影响页淘汰的功能正确性。
+
+当然，实现仍可仅按精确方式执行 A 位和 D 位的更新。
+
+在两种情况下，原子性要求都可确保其他插入的页表写入不会打断 PTE 更新；否则，这种打断可能会导致在已改作他用的 PTE 上、已回收并改作他用的内存上设置 A/D 位等问题。简单实现也可改为引发页错误异常。
+
+实现从不清零 A 位和 D 位。若监管软件不依赖 A 位、D 位或二者，例如，它不将内存页交换到二级存储，或这些页用于映射 I/O 空间，则建议始终在 PTE 中将这些位置为 1，以提高性能。
+====
+
+任何一级 PTE 都可以是叶 PTE，因此除 4 KiB 页外，Sv32 还支持 4 MiB __兆页__。兆页的虚拟地址和物理地址都必须按 4 MiB 边界对齐；物理地址未满足对齐要求时，引发页错误异常。
+
+对于非叶 PTE，D、A 和 U 位保留供未来标准使用。在标准扩展定义其用途之前，为保持前向兼容性，软件应将其清零。
+
+[[norm:lr_sc_rsrv_set_page]]
+对于同时实现基于页的虚拟内存和 ext:a[] 标准扩展的实现，LR/SC 保留集应完全位于单个基本物理页内（即自然对齐的 4 KiB 物理内存区域）。
+
+在某些实现中，非对齐的加载、存储和取指也可能拆分为多次访问，其中一些访问可能在页错误异常发生前已经成功。尤其是，即使非对齐存储的另一部分未通过异常检查，其中通过异常检查的部分也可能变为可见。宽度超过 XLEN 位的存储（例如 RV32D 中的 FSD 指令）也可能表现出相同行为，即使存储地址自然对齐。
+
+
+[[sv32algorithm]]
+==== 虚拟地址转换过程
+
+虚拟地址 _va_ 按如下步骤转换为物理地址 _pa_：
+
+. 令 _a_ 为 ``satp``.__ppn__×PAGESIZE，并令 __i__=LEVELS-1。（对于 Sv32，PAGESIZE=2^12^，LEVELS=2。）`satp` 寄存器应处于__活动__状态，即有效特权模式应为 S 模式或 U 模式。
+
+. 令 _pte_ 为地址 __a__+__va__.__vpn__[__i__]×PTESIZE 处 PTE 的值。（对于 Sv32，PTESIZE=4。）若访问 _pte_ 违反 PMA 或 PMP 检查，则触发与原始访问类型对应的访问错误异常。
+
+. 若 _pte_._v_=0，或 _pte_._r_=0 且 _pte_._w_=1，或 _pte_ 中任何保留供未来标准使用的位或编码处于置位状态，则停止并触发与原始访问类型对应的页错误异常。
+
+. 否则，该 PTE 有效。若 __pte__.__r__=1 或 __pte__.__x__=1，则转至步骤 5。否则，此 PTE 是指向下一级页表的指针。令 __i=i__-1。若 __i__<0，则停止并触发与原始访问类型对应的页错误异常。否则，令 __a__=__pte__.__ppn__×PAGESIZE 并转至步骤 2。
+
+. 已到达叶 PTE。若 _i>0_ 且 _pte_._ppn_[__i__-1:0] ≠ 0，则这是非对齐超级页；停止并触发与原始访问类型对应的页错误异常。
+
+. 根据当前特权模式以及 *mstatus* 寄存器中 SUM 和 MXR 字段的值，确定 _pte_._u_ 位是否允许所请求的内存访问。若不允许，则停止并触发与原始访问类型对应的页错误异常。
+
+. 根据影子栈内存保护规则，确定 _pte_._r_、_pte_._w_ 和 _pte_._x_ 位是否允许所请求的内存访问。若不允许，则停止并触发访问错误异常。
+
+. 确定 _pte_._r_、_pte_._w_ 和 _pte_._x_ 位是否允许所请求的内存访问。若不允许，则停止并触发与原始访问类型对应的页错误异常。
+
+. 若 _pte_._a_=0，或原始内存访问为存储且 _pte_._d_=0：
+
+* 若实现了 Svade 扩展，则停止并触发与原始访问类型对应的页错误异常。
+* 若向地址 __a__+__va.vpn__[__i__]×PTESIZE 处的 PTE 执行存储会违反 PMA 或 PMP 检查，则触发与原始访问类型对应的访问错误异常。
+* 以原子方式执行以下步骤：
+** 将 _pte_ 与地址 __a__+__va.vpn__[__i__]×PTESIZE 处 PTE 的值进行比较。
+** 若值匹配，则将 _pte_._a_ 置为 1；若原始内存访问为存储，还将 _pte_._d_ 置为 1。然后将 _pte_ 存储到地址 __a__+__va.vpn__[__i__]×PTESIZE 处的 PTE。
+** 若比较失败，则返回步骤 2。
+
+. 转换成功。转换后的物理地址如下：
+* _pa.pgoff_ = _va.pgoff_。
+* 若 _i_>0，则这是超级页转换，且 __pa.ppn__[__i__-1:0] = __va.vpn__[__i__-1:0]。
+* _pa.ppn_[LEVELS-1:__i__] = _pte_._ppn_[LEVELS-1:__i__]。
+
+本算法中对地址转换数据结构的所有隐式访问均按 PTESIZE 宽度执行。
+
+[NOTE]
+====
+例如，这意味着 Sv48 实现不得通过两次独立的 4{nbsp}B 读取，以非原子方式访问单个 8{nbsp}B PTE；实现执行的 A/D 位更新视为以原子方式更新整个 PTE，而不是只更新 A 位、D 位或二者（即使 PTE 值在其他方面保持不变）。
+====
+
+步骤 2 中隐式地址转换读取的结果可保存在只读、非一致的__地址转换缓存__中，但该缓存不得与其他硬件线程共享。地址转换缓存可包含任意数量的表项，包括同一地址和 ASID 对应的任意数量表项。若表项关联的 ASID 与步骤 1 中加载的 ASID 匹配，或该表项与__全局__映射相关联，则地址转换缓存中的表项可满足后续的步骤 2 读取。为确保隐式读取能观察到对相同内存位置的写入，应在这些写入之后执行 SFENCE.VMA 指令，以冲刷缓存中的相关转换信息。
+
+地址转换缓存不能用于步骤 9；访问位和脏位只能直接在内存中更新。
+[NOTE]
+====
+允许同一地址同时存在多个地址转换缓存表项。这反映了以下事实：在传统 TLB 层次结构中，多个表项可能匹配同一地址，例如，将页升级为超级页时，未先将原非叶 PTE 的有效位清零并执行 _rs1_=`x0` 的 SFENCE.VMA，或者某一层级并行存在多个 TLB。在这种情况下，正如在写入内存管理表和随后隐式读取同一地址之间未执行 SFENCE.VMA 的情况一样：无法预测会使用旧的非叶 PTE 还是新的叶 PTE，但其他行为均有明确定义。
+====
+
+只要 `satp` 处于活动状态（定义见 <<satp>>），实现也可随时针对任意虚拟地址推测执行地址转换算法。此类推测执行会预先填充地址转换缓存。
+
+地址转换算法的推测执行与非推测执行的行为相同，但推测执行不得设置 PTE 的脏位，不得触发异常；若自本次算法推测执行开始以来，该硬件线程执行的任一 SFENCE.VMA 指令会使某地址转换缓存表项失效，则推测执行不得创建该表项。
+
+[NOTE]
+====
+例如，无论非推测执行还是推测执行，转换算法均不得采用以下过程：开始执行并读取 2 级页表，在硬件线程执行 _rs1_=_rs2_=`x0` 的 SFENCE.VMA 期间暂停，随后恢复并继续使用现已陈旧的 2 级 PTE，因为后续隐式读取可能将陈旧 PTE 填入地址转换缓存。
+
+因此，在许多实现中，_rs1_=`x0` 的 SFENCE.VMA 指令会终止此前启动的所有地址转换算法推测执行（如适用，针对指定的 ASID），或者只是等待其完成（此时，SFENCE.VMA 将按需使所创建的地址转换缓存表项失效）。同样，__rs1__≠``x0`` 的 SFENCE.VMA 指令通常应确保此前启动的地址转换算法推测执行（如适用，针对指定的 ASID）不会创建用于映射叶 PTE 的新地址转换缓存表项，或者等待这些推测执行完成。
+
+实现可任意提前并以推测方式读取转换数据结构，其结果是：任何时候，执行该算法可达的所有页表项都可能装入地址转换缓存。
+
+尽管将页表置于非幂等内存中并不常见，但规范并未明确禁止这种做法。由于该算法只能访问从 `satp` 指示的根页表可达的页表，因此实现的页表遍历器会访问的地址范围完全由监管级软件控制。
+
+***
+
+对于物理地址较窄的实现，该算法不允许忽略 PPN 的高位。
+====
+
+[[sv39]]
+=== Sv39：基于页的 39 位虚拟内存系统
+
+[#norm:Sv39_sxlen_va_sz]##本节介绍一种用于 SXLEN=64 的简单分页虚拟内存系统，支持 39 位虚拟地址空间。##Sv39 的设计遵循 Sv32 的总体方案，本节仅详述两种方案之间的差异。
+
+[NOTE]
+====
+我们为 RV64 规定了多种虚拟内存系统，以缓解提供大地址空间与最大限度降低地址转换开销之间的矛盾。对于许多系统，39 位虚拟地址空间已足够，因此 Sv39 即可满足需求。Sv48 将虚拟地址空间扩展至 48 位，但也会增加页表占用的物理内存容量、页表遍历延迟，以及保存虚拟地址的硬件结构的大小。Sv57 则进一步增大虚拟地址空间、增加页表容量需求并延长转换延迟。
+====
+
+[[addressing-and-memory-protection]]
+==== 寻址与内存保护
+
+Sv39 实现支持划分为 4 KiB 页的 39 位虚拟地址空间。Sv39 地址的划分如 <<sv39va>> 所示。取指地址以及加载和存储的有效地址均为 64 位，[#norm:Sv39_va_signext]##其位 63–39 均应等于位 38，否则将发生页错误异常##。其中，[#norm:Sv39_vpn_sz]##27 位 VPN##通过[#norm:Sv39_levels]##3 级页表##转换为[#norm:satp_ppn_Sv39_sz]##44 位 PPN##，而[#norm:Sv39_page_offset_sz]##12 位页偏移不经转换##。
+
+[NOTE]
+====
+在较窄地址与较宽地址之间进行映射时，RISC-V 会将较窄的物理地址零扩展为较宽的地址。64 位虚拟地址与 Sv39 可用的 39 位地址空间之间的映射并非基于零扩展，而是遵循一种既定惯例：OS 可使用完整宽度（64 位）虚拟地址的 1 个或几个最高有效位，快速区分用户地址区域与监管地址区域。
+====
+
+[[sv39va]]
+.Sv39 virtual address.
+include::images/bytefield/sv39va.edn[]
+
+[[sv39pa]]
+.Sv39 physical address.
+include::images/bytefield/sv39pa.edn[]
+
+[[sv39pte]]
+.Sv39 page table entry.
+include::images/bytefield/sv39pte.edn[]
+
+[#norm:Sv39_pte_count_sz]##Sv39 页表包含 2^9^ 个页表项（PTE），每项 8 字节。##页表[#norm:Sv39_pt_sz]##大小恰好等于一个页##，且[#norm:Sv39_pt_align]##应始终与页边界对齐##。根页表的物理页号存储在 `satp` 寄存器的 PPN 字段中。
+
+Sv39 的 PTE 格式如 <<sv39pte>> 所示。位 9-0 的含义与 Sv32 相同。位 63 保留给 extlink:svnapot[] 扩展使用。[#norm:Sv39_pte_Svnapot_rsv]##若未实现 Svnapot，位 63 仍为保留位；为保持前向兼容性，软件应将其清零，否则会触发页错误异常##。位 62-61 保留给 extlink:svpbmt[] 扩展使用。[#norm:Sv39_pte_Svpbmt_rsv]##若未实现 Svpbmt，位 62-61 仍为保留位；为保持前向兼容性，软件应将其清零，否则会触发页错误异常##。位 60-54 保留供未来标准使用；在某个标准扩展定义其用途之前，[#norm:Sv39_pte_future_rsv]##为保持前向兼容性，软件应将其清零。若这些位中的任何一位置位，则会触发页错误异常##。
+
+[NOTE]
+====
+我们为一种可能的扩展保留了若干 PTE 位，该扩展允许跳过页表层级，从而改进对稀疏地址空间的支持，并减少内存占用和 TLB 重填延迟。这些保留位也可用于支持研究试验。代价是物理地址空间会缩小，但目前 56 位已足够。当 56 位不再足够时，可使用尚未分配的保留位来扩展物理地址空间。
+====
+
+[#norm:Sv39_leaf_any_level]##任一级别的 PTE 均可为叶 PTE##，因此，除 4 KiB 页外，Sv39 还支持[#norm:Sv39_page_sizes]##2 MiB 兆页和 1 GiB 吉页##，每种页[#norm:Sv39_superpage_align]##都应在虚拟地址和物理地址上按与其大小相等的边界对齐##。[#norm:Sv39_superpage_align_fault]##若物理地址未满足对齐要求，则触发页错误异常##。
+
+虚拟地址到物理地址的转换算法与 <<sv32algorithm>> 中的算法相同，但 LEVELS 等于 3，且[#norm:Sv39_ptesize]##PTESIZE 等于 8##。
+
+[[sv48]]
+=== Sv48：基于页的 48 位虚拟内存系统
+
+本节介绍一种用于[#norm:Sv48_sxlen]##SXLEN=64##的简单分页虚拟内存系统，支持[#norm:Sv48_va_sz]##48 位虚拟地址空间##。Sv48 面向 39 位虚拟地址空间不足的系统。其设计基本沿袭 Sv39，只是额外增加一级页表，因此本章仅详述两种方案之间的差异。
+
+[#norm:Sv48_requires_Sv39]##支持 Sv48 的实现还应支持 Sv39##。
+
+[NOTE]
+====
+支持 Sv48 的系统也能几乎不增加开销地支持 Sv39，因此应当这样做，以兼容假定采用 Sv39 的监管级软件。
+====
+
+[[addressing-and-memory-protection-1]]
+==== 寻址与内存保护
+
+Sv48 实现支持划分为 4 KiB 页的 48 位虚拟地址空间。Sv48 地址的划分如 <<sv48va>> 所示。取指地址以及加载和存储的有效地址均为 64 位，[#norm:Sv48_va_signext]##其位 63–48 均应等于位 47，否则将发生页错误异常##。其中，[#norm:Sv48_vpn_sz]##36 位 VPN##通过[#norm:Sv48_levels]##4 级页表##转换为[#norm:satp_ppn_Sv48_sz]##44 位 PPN##，而[#norm:Sv48_page_offset_sz]##12 位页偏移不经转换##。
+
+[[sv48va]]
+.Sv48 virtual address.
+include::images/bytefield/sv48va.edn[]
+
+[[sv48pa]]
+.Sv48 physical address.
+include::images/bytefield/sv48pa.edn[]
+
+[[sv48pte]]
+.Sv48 page table entry.
+include::images/bytefield/sv48pte.edn[]
+
+Sv48 的 PTE 格式如 <<sv48pte>> 所示。位 63-54 和 9-0 的含义与 Sv39 相同。[#norm:Sv48_leaf_any_level]##任一级别的 PTE 均可为叶 PTE##，因此，除 4 KiB 页外，Sv48 还支持[#norm:Sv48_page_sizes]##2 MiB 兆页、1 GiB 吉页和 512 GiB 太页##，每种页[#norm:Sv48_superpage_align]##都应在虚拟地址和物理地址上按与其大小相等的边界对齐##。[#norm:Sv48_superpage_align_fault]##若物理地址未满足对齐要求，则触发页错误异常##。
+
+
+虚拟地址到物理地址的转换算法与 <<sv32algorithm>> 中的算法相同，但 LEVELS 等于 4，且[#norm:Sv48_ptesize]##PTESIZE 等于 8##。
+
+[[sv57]]
+=== Sv57：基于页的 57 位虚拟内存系统
+
+[#norm:Sv57_sxlen_va_sz]##本节介绍一种为 RV64 系统设计的简单分页虚拟内存系统，支持 57 位虚拟地址空间。##Sv57 面向 48 位虚拟地址空间不足的系统。其设计基本沿袭 Sv48，只是额外增加一级页表，因此本章仅详述两种方案之间的差异。
+
+[#norm:Sv57_requires_Sv48]##支持 Sv57 的实现还应支持 Sv48##。
+
+[NOTE]
+====
+支持 Sv57 的系统也能几乎不增加开销地支持 Sv48，因此应当这样做，以兼容假定采用 Sv48 的监管级软件。
+====
+
+[[addressing-and-memory-protection-2]]
+==== 寻址与内存保护
+
+
+Sv57 实现支持划分为 4 KiB 页的 57 位虚拟地址空间。Sv57 地址的划分如 <<sv57va>> 所示。取指地址以及加载和存储的有效地址均为 64 位，[#norm:Sv57_va_signext]##其位 63–57 均应等于位 56，否则将发生页错误异常##。其中，[#norm:Sv57_vpn_sz]##45 位 VPN##通过[#norm:Sv57_levels]##5 级页表##转换为[#norm:satp_ppn_Sv57_sz]##44 位 PPN##，而[#norm:Sv57_page_offset_sz]##12 位页偏移不经转换##。
+
+[[sv57va]]
+.Sv57 virtual address.
+include::images/bytefield/sv57va.edn[]
+
+[[sv57pa]]
+.Sv57 physical address.
+include::images/bytefield/sv57pa.edn[]
+
+[[sv57pte]]
+.Sv57 page table entry.
+include::images/bytefield/sv57pte.edn[]
+
+Sv57 的 PTE 格式如 <<sv57pte>> 所示。位 63–54 和 9–0 的含义与 Sv39 相同。[#norm:Sv57_leaf_any_level]##任一级别的 PTE 均可为叶 PTE##，因此，除 4 KiB 页外，Sv57 还支持[#norm:Sv57_page_sizes]##2 MiB 兆页、1 GiB 吉页、512 GiB 太页和 256 TiB 拍页##，每种页[#norm:Sv57_superpage_align]##都应在虚拟地址和物理地址上按与其大小相等的边界对齐##。[#norm:Sv57_superpage_align_fault]##若物理地址未满足对齐要求，则触发页错误异常##。
+
+虚拟地址到物理地址的转换算法与 <<sv32algorithm>> 中的算法相同，但 LEVELS 等于 5，且[#norm:Sv57_ptesize]##PTESIZE 等于 8##。

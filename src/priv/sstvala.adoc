@@ -1,0 +1,8 @@
+[[sstvala]]
+=== Sstvala 陷阱值报告扩展，版本 1.0
+
+[[norm:Sstvala_stval_faulting_vaddr]]
+若实现 Sstvala 扩展，则对于加载、存储和取指的页错误、访问错误及非对齐异常，以及定义为向 stval 写入地址的断点异常（由执行 `EBREAK` 或 `C.EBREAK` 指令导致的断点异常除外），均应将出错的虚拟地址写入 `stval`。
+
+[[norm:Sstvala_stval_faulting_instruction]]
+对于虚拟指令异常和非法指令异常，应将导致异常的指令写入 `stval`。

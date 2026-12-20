@@ -1,0 +1,131 @@
+[[ext:zilsd]]
+=== 用于成对加载/存储指令的 ext:zilsd[] 扩展
+
+ext:zilsd[] 扩展为 RV32 提供成对加载/存储指令，复用现有 RV64 双字加载/存储指令编码。
+
+[#norm:Zilsd_reg_pairs]##存储指令的 `src` 操作数和加载指令的 `dest` 操作数均由对齐的 `x` 寄存器对保存，即寄存器编号应为偶数。##这些操作数使用非对齐（奇数编号）的寄存器属于__保留__用法。
+
+[#norm:Zilsd_bits_to_pair]##无论字节序如何，编号较低的寄存器保存低位，编号较高的寄存器保存高位##：例如，Zilsd 中操作数的位 31:0 可能保存在寄存器 `x14` 中，而该操作数的位 63:32 保存在 `x15` 中。
+
+ext:zilsd[] 扩展添加以下 RV32 专用指令：
+
+[[norm:Zilsd_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+|是
+|否
+|insn:ld[rd,offset(rs1)]
+|<<#insns-ld>>
+
+|是
+|否
+|insn:sd[rs2,offset(rs1)]
+|<<#insns-sd>>
+
+|===
+
+[#norm:Zilsd_align8_no_exc]##由于访问宽度为 64 位，只有有效地址为 8 的倍数时，访问才视为自然对齐。在这种情况下，保证这些指令不会引发地址非对齐异常。##[#norm:Zilsd_align8_atomic]##即使自然对齐，访存操作也可能不会以原子方式执行。##
+
+[#norm:Zilsd_align4_atomic]##若有效地址为 4 的倍数，则每次字访问均应以原子方式执行。##
+
+下表汇总了要求的行为：
+
+[%header]
+|===
+|对齐 |是否保证字访问原子执行 |是否可能触发非对齐陷阱
+|8{nbsp}B |是 |否
+|按 4{nbsp}B 对齐而非按 8{nbsp}B 对齐 |是 |是
+|其他 |否 | 是
+|===
+
+[#norm:Zilsd_ld_resume_trap]##为确保能够对加载指令进行可恢复的陷阱处理，若触发陷阱，基址寄存器应保持其原值。##寄存器对中的另一个寄存器的值可能已更新。对于栈指针相对指令，此要求适用于 x2；对于其他指令，则适用于 rs1。
+
+[NOTE]
+====
+若实现以原子方式执行双字加载访问，且寄存器堆支持对偶数/奇数寄存器对进行写回，则自然满足上述原子性要求。否则，实现需要延迟写回，直到能以原子方式执行写入，或者控制向各寄存器顺序写入的次序，以确保满足上述要求。
+====
+
+[[_use_of_x0_as_operand]]
+==== 将 x0 用作操作数
+
+[#norm:Zilsd_ld_x0]##目的寄存器为 `x0` 的 LD 指令按其他加载指令处理，但完全丢弃结果，并且不写入 x1。##
+
+[[norm:Zilsd_sd_x0]]
+若将 `x0` 用作 insn:sd[] 的 `src`，则整个 64 位操作数为零，即不访问寄存器 `x1`。
+
+[[_exception_handling]]
+==== 异常处理
+
+[#norm:Zilsd_rvwmo_exc_misaligned]##就 RVWMO 和异常处理而言，insn:ld[] 和 insn:sd[] 指令均视为非对齐加载和存储##，另有一项约束：[#norm:Zilsd_align4_two_4byte]##有效地址为 4 的倍数的 insn:ld[] 或 insn:sd[] 指令会产生两个 4 字节访存操作。##
+
+NOTE: 此定义允许 insn:ld[] 和 insn:sd[] 指令无论对齐情况如何，都恰好产生一次访存。若将有效地址按 4 字节对齐的指令分解为两个 32 位操作，则不约束这些操作的执行顺序，且保证每个操作均以原子方式执行。分解后的序列可以在执行中途响应中断。后续操作可能发生异常，使同一指令中先前操作的影响可见。
+
+NOTE: 除上述 4 字节约束外，软件不应对这些指令可能产生的访问次数或顺序作任何假设。例如，存储操作若发生中断，从中断处理程序返回后可能会覆写相同的字节。
+
+<<<
+
+[[_instructions_2]]
+==== 指令
+[#insns-ld,reftext="Load doubleword to register pair, 32-bit encoding"]
+===== insn:ld[]
+
+Synopsis::
+Load doubleword to even/odd register pair, 32-bit encoding
+
+Mnemonic::
+ld rd, offset(rs1)
+
+Encoding (RV32)::
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits: 7,  name: 0x3,    attr: ['LOAD'], type: 8},
+  {bits: 5,  name: 'rd', attr: ['dest, dest[0]=0'], type: 2},
+  {bits: 3,  name: 0x3, attr: ['width=D'], type: 8},
+  {bits: 5,  name: 'rs1', attr: ['base'], type: 4},
+  {bits: 12, name: 'imm[11:0]', attr: ['offset[11:0]'], type: 3},
+]}
+....
+
+说明::
+[[norm:Zilsd_ld_op]]
+将 64 位值加载到寄存器 `rd` 和 `rd+1`。有效地址通过将寄存器 rs1 与符号扩展后的 12 位偏移量相加获得。
+
+所属扩展：ext:zilsd[]
+
+<<<
+
+[#insns-sd,reftext="Store doubleword from register pair, 32-bit encoding"]
+===== insn:sd[]
+
+Synopsis::
+Store doubleword from even/odd register pair, 32-bit encoding
+
+Mnemonic::
+sd rs2, offset(rs1)
+
+Encoding (RV32)::
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits: 7,  name: 0x23,   attr: ['STORE'], type: 8},
+  {bits: 5,  name: 'imm[4:0]', attr: ['offset[4:0]'], type: 3},
+  {bits: 3,  name: 0x3, attr: ['width=D'], type: 8},
+  {bits: 5,  name: 'rs1', attr: ['base'], type: 4},
+  {bits: 5,  name: 'rs2', attr: ['src, src[0]=0'], type: 4},
+  {bits: 7,  name: 'imm[11:5]', attr: ['offset[11:5]'], type: 3},
+]}
+....
+
+说明::
+[[norm:Zilsd_sd_op]]
+存储寄存器 `rs2` 和 `rs2+1` 中的 64 位值。有效地址通过将寄存器 rs1 与符号扩展后的 12 位偏移量相加获得。
+
+所属扩展：ext:zilsd[]
+
+//

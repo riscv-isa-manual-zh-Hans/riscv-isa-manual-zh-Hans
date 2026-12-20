@@ -1,0 +1,140 @@
+[[core_debug]]
+== Sdext（ISA 扩展）
+
+本章介绍 Sdext ISA 扩展。要使外部调试正常工作，应实现该扩展；该扩展只有与外部调试结合使用时才有用。
+
+为支持调试而对 RISC-V 核心所作的修改保持在最低限度。其中包括一种特殊的执行模式（调试模式）和少量额外的 CSR。其余工作由 DM 负责。
+
+[[norm:Sdext_impl_all_nonoptional]]
+实现若要与本规范兼容，应实现本章所述的全部内容，明确列为可选的内容除外。
+
+[[norm:Sdext_no_Sdtrig_csr_illegal]]
+若实现了 Sdext 而未实现 Sdtrig，则访问任何 Sdtrig CSR 都应引发非法指令异常。
+
+[[debugmode]]
+=== 调试模式
+
+调试模式是一种特殊的处理器模式，仅在硬件线程因外部调试而暂停时使用。由于硬件线程处于暂停状态，正常指令流不会取得前向进展。本文未规定调试模式的实现方式。
+
+[#norm:Sdext_debug_mode_abstract_cmd]##因抽象命令而执行代码时，硬件线程保持在调试模式##，并适用以下规则：
+
+. [#norm:Sdext_debug_mode_inst_as_m]##除本列表提到的异常情形外，所有已实现指令的运行方式均与 M 模式下相同。##
+. [#norm:Sdext_debug_mode_m_priv]##所有操作均以机器模式权限执行，但可访问额外的调试模式 CSR；是否忽略 `mstatus` 中的 `mprv`，取决于 {dcsr-mprven}。## [#norm:Sdext_debug_mode_relaxedpriv]##将根据 {abstractcs-relaxedpriv} 采用完整权限检查或一组较宽松的权限检查。##
+. [#norm:Sdext_debug_mode_int_masked]##屏蔽所有中断（包括 NMI）。##
+. [#norm:Sdext_debug_mode_trap_ends_progbuf]##不会发生陷入，而是结束程序缓冲区的执行，硬件线程仍处于调试模式。由于没有陷入 M 模式，因此不会更新 `mstatus`、`mepc`、`mcause`、`mtval`、`mtval2` 和 `mtinst` 等寄存器。陷入其他模式时会更新的等价特权寄存器也同样如此。## [#norm:Sdext_debug_mode_trap_partial_update]##异常发生前，执行过程中可能更新的寄存器仍可更新。##例如，引发异常的向量加载/存储指令可部分更新目标寄存器，并相应地设置 `vstart`。
+. [#norm:Sdext_debug_mode_no_triggers]##触发器不进行匹配，也不会触发。##
+. 若 {dcsr-stopcount} 为 0，计数器继续计数；若为 1，计数器停止。
+. 若 {dcsr-stoptime} 为 0，`time` 继续更新；若为 1，`time` 不更新。离开调试模式后，它将与 `time` 重新同步。
+. [#norm:Sdext_debug_mode_stall_nop]##使硬件线程进入停顿状态的指令按 `nop` 执行，包括 `wfi`、`wrs.sto` 和 `wrs.nto`。##
+. [#norm:Sdext_debug_mode_priv_change_unspecified]##几乎所有会更改特权模式的指令，其行为均为 UNSPECIFIED，包括 `ecall`、`mret`、`sret` 和 `uret`。##（要更改特权模式，调试器可写入 {csr-dcsr} 中的 {dcsr-prv} 和 {dcsr-v}。）[#norm:Sdext_debug_mode_ebreak_ends_progbuf]##唯一例外是 `ebreak`，它在执行时结束程序缓冲区的执行。##
+. [#norm:Sdext_debug_mode_xfer_into_progbuf]##所有控制转移指令在其目标位于程序缓冲区内时，均可表现为非法指令。若其中一条这样的指令表现为非法指令，则所有此类指令都应表现为非法指令。##
+. [#norm:Sdext_debug_mode_xfer_out_of_progbuf]##所有控制转移指令在其目标位于程序缓冲区外时，均可表现为非法指令。若其中一条这样的指令表现为非法指令，则所有此类指令都应表现为非法指令。##
+. [#norm:Sdext_debug_mode_pc_dependent_illegal]##依赖于 PC 值的指令（例如 `auipc`）可表现为非法指令。##
+. [#norm:Sdext_debug_mode_Zicfilp_elp_lpad]##实现 Zicfilp 扩展时，`ELP` 状态为 `NO_LP_EXPECTED`，且任何指令都不会更新该状态。LPAD 指令按空操作执行。##
+. [#norm:Sdext_debug_mode_xlen]##有效 XLEN 为 DXLEN。##
+. [#norm:Sdext_debug_mode_forward_progress]##保证前向进展。##
+
+[NOTE]
+====
+当 {dcsr-mprven} 为 1 时，外部调试器可适当设置 MPRV 和 MPP，使硬件在访存时采用适当的字节序、地址转换、权限检查以及 PMP/PMA 检查（受 {abstractcs-relaxedpriv} 约束）。此外，在支持 34 位物理地址的 Sv32 硬件线程上，这也是访问全部物理内存的唯一方法。若硬件将 {dcsr-mprven} 硬连线为 0，则预期外部调试器需模拟 MPRV 的所有影响，包括影响访存的任何扩展所带来的影响。因此，建议将 {dcsr-mprven} 硬连线为 1。
+====
+
+[[_load_reservedstore_conditional_instructions]]
+=== 加载保留/条件存储指令
+
+[#norm:Sdext_lr_reservation_lost]##进入调试模式时或处于调试模式期间，`lr` 指令针对某内存地址登记的保留可能丢失。##这意味着，若在 `lr` 与 `sc` 指令对之间进入调试模式，可能无法取得前向进展。
+
+[NOTE]
+====
+调试用户必须注意这一行为。如果在 `lr` 与 `sc` 指令对之间设置了断点，或正在单步执行此类代码，`sc` 可能永远不会成功。幸运的是，通常情况下这类序列中的指令很少，调试此类代码的人会很快注意到保留未建立。此时的解决办法是在 `sc` 之后的第一条指令上设置断点，并运行至该断点。高层调试器可选择将这一过程自动化。
+====
+
+[[_wait_for_interrupt_instruction]]
+=== 等待中断指令
+
+[[norm:Sdext_wfi_halt]]
+若在执行 `wfi` 期间请求暂停，硬件线程应退出停顿状态，完成该指令的执行，然后进入调试模式。
+
+[[_wait_on_reservation_set_instructions_2]]
+=== 等待保留集指令
+
+[[norm:Sdext_wrs_halt]]
+若在执行 `wrs.sto` 或 `wrs.nto` 期间请求暂停，硬件线程应退出停顿状态，完成该指令的执行，然后进入调试模式。
+
+[[_single_step]]
+=== 单步执行
+
+[[stepbit]]
+==== Dcsr 中的 Step 位
+
+此方法仅供外部调试器使用，并且是单步执行的首选方式。
+
+外部调试器可在恢复运行前设置 {dcsr-step}，使已暂停的硬件线程执行一条指令或发生一次陷入，然后重新进入调试模式。[#norm:Sdext_step_any_resume]##若硬件线程恢复运行时 {dcsr-step} 已置位，则无论恢复运行的原因为何，它都会单步执行。##
+
+[[norm:Sdext_step_trap]]
+若执行该指令期间控制权转移到陷阱处理程序，则在 PC 改为陷阱处理程序的入口地址后立即重新进入调试模式，并更新相应的 `tval` 和 `cause` 寄存器。此时不会执行陷阱处理程序的任何指令；若原因是待处理中断，则可能完全不执行任何指令。
+
+[[norm:Sdext_step_trigger]]
+若执行该指令或为该指令取指导致 action=1 的触发器触发，则在该触发器触发后立即重新进入调试模式。此时，{dcsr-cause} 设为 2（触发器），而非 4（单步执行）。该指令是否执行取决于触发器的具体配置。
+
+[#norm:Sdext_step_deferred_fetch_exc_trigger]##若所执行的指令使 PC 变为某个地址，而从该地址取指会引发异常，则该异常要到下次恢复硬件线程运行时才会发生。同样，新地址处的触发器也要到硬件线程实际尝试执行该指令时才会触发。##
+
+[[norm:Sdext_step_stall_nop]]
+若正在单步越过的指令通常会使硬件线程停顿，则改为将该指令视为 `nop`。这包括 `wfi`、`wrs.sto` 和 `wrs.nto`。
+
+[[stepicount]]
+==== Icount 触发器
+
+本地调试器无法访问 {csr-dcsr}，但可将 {icount-count} 设为 1 来使用 {csr-icount} 触发器。
+
+这种方法确实存在一些限制：
+
+. 中断仍会照常触发。若调试器希望在单步执行期间禁用中断，应通过修改 `mstatus` 来禁用，并对读取 `mstatus` 的指令作特殊处理。
+. `wfi` 指令不作特殊处理，可能需要很长时间才能完成。
+
+该机制可简洁地支持多特权级系统，其中 OS 或调试存根在 M 模式下运行，被调试程序则在权限较低的模式下运行。仅支持 M 模式的系统也可使用 {csr-icount}，但 {icount-count} 应能对多条指令计数（具体数量取决于软件实现）。见 xref:nativestep[]。
+
+[[_reset]]
+=== 复位
+
+[[norm:Sdext_reset_halt]]
+当硬件线程退出复位时，若暂停信号（由调试模块中该硬件线程的暂停请求位驱动）或 {resethaltreq} 置有效，则硬件线程应在完成通常于首条指令执行前进行的初始化之后、执行任何指令之前进入调试模式。
+
+[[_halt]]
+=== 暂停
+
+硬件线程暂停时：
+
+. 更新 {dcsr-cause}。
+. 设置 {dcsr-prv} 和 {dcsr-v}，以反映当前的特权模式和虚拟化模式。
+. [#norm:Sdext_halt_Zicfilp_pelp]##若实现了 Zicfilp 扩展，则将 {dcsr-pelp} 设为当前 `ELP` 状态，并将 `ELP` 设为 `NO_LP_EXPECTED`。##
+. 将 {csr-dpc} 设为下一条待执行指令的地址。
+. [#norm:Sdext_halt_partial_exec]##若当前指令可部分执行，且需重新启动才能完成，则更新与此相关的状态。##例如，若在一条已部分执行的向量指令期间发生暂停，则更新 `vstart`，并将 {csr-dpc} 更新为该部分执行指令的地址。这与向量指令处理异常时的行为类似。
+. [#norm:Sdext_halt_enter_debug_mode]##硬件线程进入调试模式。##
+
+[[_resume]]
+=== 恢复运行
+
+硬件线程恢复运行时：
+
+. `pc` 改为 {csr-dpc} 中存储的值。
+. [#norm:Sdext_resume_prv_v]##当前特权模式和虚拟化模式改为由 {dcsr-prv} 和 {dcsr-v} 指定的模式。##
+. [#norm:Sdext_resume_Zicfilp_elp]##若在新的特权模式下使能了 Zicfilp 扩展，则将当前 `ELP` 状态改为 {dcsr-pelp} 指定的状态；否则将其设为 `NO_LP_EXPECTED`。将 {dcsr-pelp} 设为 `NO_LP_EXPECTED`。##
+. [#norm:Sdext_resume_mprv]##若新的特权模式权限低于 M 模式，则将 `mstatus` 中的 `MPRV` 清零。##
+. [#norm:Sdext_resume_Smdbltrp_mdt]##若实现了 Smdbltrp 扩展且新的特权模式不是 M，则将 `MDT` 位设为 0。##
+. [#norm:Sdext_resume_Ssdbltrp_sdt]##若实现了 Ssdbltrp 扩展且新的特权模式为 U、VS 或 VU，则将 `sstatus.SDT` 设为 0。此外，若新的特权模式为 VU，还将 `vsstatus.SDT` 设为 0。##
+. [#norm:Sdext_resume_exit_debug_mode]##硬件线程不再处于调试模式。##
+
+[[debreg]]
+=== 核心调试寄存器
+
+[#norm:Sdext_csr_per_hart_access]##对于每个可调试的硬件线程，都应实现其支持的核心调试寄存器。这些寄存器均为 CSR，可使用 RISC-V `csr` 操作码访问，也可选择使用抽象调试命令访问。##
+
+[#norm:Sdext_csr_unimp]##尝试访问未实现的核心调试寄存器会引发非法指令异常。##
+
+include::{debug-registers}core_registers.adoc[]
+
+[[virtreg]]
+=== 虚拟调试寄存器
+
+include::{debug-registers}sw_registers.adoc[]

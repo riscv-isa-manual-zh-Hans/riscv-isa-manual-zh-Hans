@@ -1,0 +1,10 @@
+
+[[_risc_v_privileged_instruction_set_listings]]
+== RISC-V 特权指令集列表
+
+本章给出 RISC-V 特权架构中定义的所有指令的指令集列表。
+
+非特权指令（包括 ECALL 和 EBREAK 指令）的指令集列表见 <<rv32-64g>>。
+
+.RISC-V Privileged Instructions
+include::images/bytefield/priv-instr-set.edn[]

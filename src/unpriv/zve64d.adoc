@@ -1,0 +1,12 @@
+[[ext:zve64d]]
+=== ext:zve64d[] 双精度浮点向量扩展
+
+本节介绍 ext:zve64d[]，即双精度浮点向量扩展。该扩展与当前已定义的所有基础 ISA 兼容。
+
+[#norm:Zve64d_dependent_Zve64f]##ext:zve64d[] 扩展依赖于 ext:zve64f[] 和 ext:d[] 扩展。##
+
+ext:zve64d[] 为 EEW=32 或 EEW=64 的浮点操作数实现所有向量浮点指令（<<sec-vector-float>>），包括加宽指令以及 FP32 与 FP64 之间的转换。支持 EEW=32 和 EEW=64 的向量单宽度浮点归约（<<sec-vector-float-reduce>>），同时还支持从 FP32 到 FP64 的加宽归约。
+
+[#norm:Zve64d_instr_perm]##ext:zve64d[] 为 EEW=32 或 EEW=64 的浮点操作数支持所有向量浮点置换指令（<<sec-vector-float-permute>>）。##
+
+//

@@ -1,0 +1,237 @@
+// Frozen from the RISC-V Debug Specification v1.0 (Ratified, 2025-02-21),
+// generated from xml/abstract_commands.xml in riscv/riscv-debug-spec. Do not regenerate;
+// edit this file directly if an erratum requires a change.
+[[ac-accessregister]]
+===== ((`Access Register`（访问寄存器）))
+
+此命令使调试器能够访问 CPU 寄存器，并允许其执行程序缓冲区。该命令按以下顺序执行操作：
+
+. 若 {accessregister-write} 已清零且 {accessregister-transfer} 已置位，则将 {accessregister-regno} 指定的寄存器中的数据复制到 `data` 的 `arg0` 区域，并产生在 M 模式下读取此寄存器时会出现的所有副作用。
+. 若 {accessregister-write} 已置位且 {accessregister-transfer} 已置位，则将 `data` 的 `arg0` 区域中的数据复制到 {accessregister-regno} 指定的寄存器，并产生在 M 模式下写入此寄存器时会出现的所有副作用。
+. 若 {accessregister-aarpostincrement} 和 {accessregister-transfer} 均已置位，则将 {accessregister-regno} 加 1。若 {accessregister-aarpostincrement} 已置位而 {accessregister-transfer} 已清零，也可将 {accessregister-regno} 加 1。
+. 若 {accessregister-postexec} 已置位，则执行程序缓冲区。
+
+若其中任何操作失败，则设置 {abstractcs-cmderr}，且不再执行其余步骤。实现可提前检测到即将发生的失败，并在执行到将导致失败的步骤之前使整个命令失败。若失败原因是所请求的寄存器在硬件线程中不存在，则应将 {abstractcs-cmderr} 设置为 3（异常）。
+
+调试模块应实现此命令，并且在选定的硬件线程已暂停时，应支持对所有 GPR 的读写访问。调试模块还可选择支持访问其他寄存器，或在硬件线程运行时访问寄存器。若组内一个寄存器可访问，则宜使该组的所有寄存器均可访问，但每个单独的寄存器（GPR 除外）在读取、写入和硬件线程暂停状态方面的支持情况可各不相同。
+
+如果 M 模式当前运行的代码也无法访问某些寄存器，则这些寄存器可能无法访问。（例如，当 `mstatus.FS` 为 0 时，可能无法访问 `fflags`。）在这种情况下，调试器负责更改状态，使寄存器可访问。若实现了抽象 CSR 访问，则宜能访问核心调试寄存器（xref:debreg[]）。
+
+[[tab:regno]]
+.抽象寄存器编号
+[%autowidth,align="center",float="center",cols="<,<",options="header"]
+|===
+| 编号 | 组说明
+| 0x0000 -- 0x0fff | CSR。可在此处通过 {csr-dpc} 访问“PC”。
+| 0x1000 -- 0x101f | GPR
+| 0x1020 -- 0x103f | 浮点寄存器
+| 0xc000 -- 0xffff | 为非标准扩展和内部使用保留
+|===
+
+[NOTE]
+====
+选择 {accessregister-aarsize} 的编码是为了与 {dm-sbcs} 中的 {sbcs-sbaccess} 匹配。
+====
+
+仅当读取寄存器时，此命令才会修改 `arg0`。其他 `data` 寄存器保持不变。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 34)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "24" "23" "22" "" "" "" "20" "" "" "" "19" "" "" "" "" "18" "" "" "17" "" "" "16" "" "15" "" "" "" "" "" "0"]})
+(draw-box (text "cmdtype" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 1})
+(draw-box (text "aarsize" {:font-size 20}) {:span 5})
+(draw-box (text "aarpostincrement" {:font-size 20}) {:span 7})
+(draw-box (text "postexec" {:font-size 20}) {:span 3})
+(draw-box (text "transfer" {:font-size 20}) {:span 3})
+(draw-box (text "write" {:font-size 20}) {:span 3})
+(draw-box (text "regno" {:font-size 20}) {:span 7})
+(draw-box "8" {:span 5 :borders {}})
+(draw-box "1" {:span 1 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "1" {:span 7 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "16" {:span 7 :borders {}})
+----
+[float="center",align="center",cols="<23,<61",options="header"]
+|===
+|字段 |说明
+|[[accessregister-cmdtype]] `((cmdtype))`
+a|该值为 0，表示访问寄存器命令。
+|[[accessregister-aarsize]] `((aarsize))`
+a|
+
+2（32 位）：访问寄存器的最低 32 位。
+
+
+3（64 位）：访问寄存器的最低 64 位。
+
+
+4（128 位）：访问寄存器的最低 128 位。
+
+若 {accessregister-aarsize} 指定的访问大小大于寄存器的实际大小，则访问应失败。若寄存器可访问，则应支持使用小于或等于该寄存器实际大小的 {accessregister-aarsize} 值进行读取。可支持不足整个寄存器宽度的写入，但此时高位的值如何变化未作规定。
+
+此字段控制 xref:tab:datareg[] 中所述的参数宽度。
+|[[accessregister-aarpostincrement]] `((aarpostincrement))`
+a|
+
+0（禁用）：无影响。应支持此变体。
+
+
+1（使能）：成功访问寄存器后，将 {accessregister-regno} 加 1。若递增后超过最高受支持值，则 {accessregister-regno} 的值未作规定。此变体为可选支持。当 {accessregister-transfer} 为 0 时是否执行递增，尚未定义。
+|[[accessregister-postexec]] `((postexec))`
+a|
+
+0（禁用）：无影响。应支持此变体；若 {abstractcs-progbufsize} 为 0，则此变体是唯一受支持的变体。
+
+
+1（使能）：执行传输（若有）后，恰好执行一次程序缓冲区中的程序。此变体为可选支持。
+|[[accessregister-transfer]] `((transfer))`
+a|
+
+0（禁用）：不执行 {accessregister-write} 指定的操作。
+
+
+1（使能）：执行 {accessregister-write} 指定的操作。
+
+利用此位可仅执行程序缓冲区，无须确保 {accessregister-aarsize} 或 {accessregister-regno} 中的值有效。
+|[[accessregister-write]] `((write))`
+a|当 {accessregister-transfer} 置位时：
+
+0（arg0）：将指定寄存器中的数据复制到 `data` 的 `arg0` 部分。
+
+
+1（寄存器）：将 `data` 的 `arg0` 部分中的数据复制到指定寄存器。
+|[[accessregister-regno]] `((regno))`
+a|要访问的寄存器编号，如 xref:tab:regno[] 所述。若此命令支持在未暂停的硬件线程上执行，则 {csr-dpc} 可用作 PC 的别名。
+|===
+
+[[ac-quickaccess]]
+===== ((`Quick Access`（快速访问）))
+
+按以下顺序执行操作：
+
+. 若硬件线程已暂停，则该命令将 {abstractcs-cmderr} 设置为“暂停/恢复运行”，并且不再继续。
+. 暂停该硬件线程。若硬件线程因其他原因（例如断点）而暂停，则该命令将 {abstractcs-cmderr} 设置为“暂停/恢复运行”，并且不再继续。
+. 执行程序缓冲区。若发生异常，则将 {abstractcs-cmderr} 设置为“异常”，结束程序缓冲区的执行，并使硬件线程进入已暂停状态，同时将 {dcsr-cause} 设置为 3。
+. 若程序缓冲区执行期间未发生异常，则恢复硬件线程运行。
+
+此命令为可选实现。
+
+此命令不操作 `data` 寄存器。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 24)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "24" "23" "" "" "" "" "" "0" "" "" "" "" "" "" "" "" "" "" "" ""]})
+(draw-box (text "cmdtype" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 7})
+(draw-box "" {:span 12 :borders {}})
+(draw-box "8" {:span 5 :borders {}})
+(draw-box "24" {:span 7 :borders {}})
+(draw-box "" {:span 12 :borders {}})
+----
+[float="center",align="center",cols="<23,<61",options="header"]
+|===
+|字段 |说明
+|[[quickaccess-cmdtype]] `((cmdtype))`
+a|该值为 1，表示快速访问命令。
+|===
+
+[[ac-accessmemory]]
+===== ((`Access Memory`（访问内存）))
+
+此命令使调试器能够执行内存访问，其内存视图和权限与在所选硬件线程上执行加载/存储时完全相同。这包括访问硬件线程本地的内存映射寄存器等。该命令按以下顺序执行操作：
+
+. 若 {accessmemory-write} 已清零，则将 `arg1` 指定的内存位置中的数据复制到 `data` 的 `arg0` 部分。
+. 若 {accessmemory-write} 已置位，则将 `data` 的 `arg0` 部分中的数据复制到 `arg1` 指定的内存位置。
+. 若 {accessmemory-aampostincrement} 已置位，则将 `arg1` 加 1。
+
+若其中任何操作失败，则设置 {abstractcs-cmderr}，且不再执行其余步骤。只有当运行 M 模式代码的硬件线程在尝试相同访问时也可能遇到同样的失败，此次访问才可失败。实现可提前检测到即将发生的失败，并在执行到将导致失败的步骤之前使整个命令失败。
+
+调试模块可选择实现此命令，并可在选定硬件线程处于运行中或已暂停状态时支持对内存位置的读写访问。若此命令支持在硬件线程运行时进行内存访问，则也应支持在硬件线程暂停时进行内存访问。
+
+[NOTE]
+====
+选择 {accessmemory-aamsize} 的编码是为了与 {dm-sbcs} 中的 {sbcs-sbaccess} 匹配。
+====
+
+仅当读取内存时，此命令才会修改 `arg0`。仅当 {accessmemory-aampostincrement} 置位时，才会修改 `arg1`。其他 `data` 寄存器保持不变。
+
+
+[bytefield]
+----
+(def row-height 45)
+(def row-header-fn nil)
+(def boxes-per-row 40)
+(draw-column-headers {:font-size 15 :height 17 :labels ["31" "" "" "" "24" "" "" "23" "" "" "22" "" "" "" "20" "" "" "" "19" "" "" "" "18" "" "17" "" "16" "" "15" "" "" "" "14" "13" "" "" "" "" "" "0"]})
+(draw-box (text "cmdtype" {:font-size 20}) {:span 5})
+(draw-box (text "aamvirtual" {:font-size 20}) {:span 5})
+(draw-box (text "aamsize" {:font-size 20}) {:span 5})
+(draw-box (text "aampostincrement" {:font-size 20}) {:span 7})
+(draw-box (text "0" {:font-size 20}) {:span 3})
+(draw-box (text "write" {:font-size 20}) {:span 3})
+(draw-box (text "target-specific" {:font-size 20}) {:span 5})
+(draw-box (text "0" {:font-size 20}) {:span 7})
+(draw-box "8" {:span 5 :borders {}})
+(draw-box "1" {:span 5 :borders {}})
+(draw-box "3" {:span 5 :borders {}})
+(draw-box "1" {:span 7 :borders {}})
+(draw-box "2" {:span 3 :borders {}})
+(draw-box "1" {:span 3 :borders {}})
+(draw-box "2" {:span 5 :borders {}})
+(draw-box "14" {:span 7 :borders {}})
+----
+[float="center",align="center",cols="<23,<61",options="header"]
+|===
+|字段 |说明
+|[[accessmemory-cmdtype]] `((cmdtype))`
+a|该值为 2，表示访问内存命令。
+|[[accessmemory-aamvirtual]] `((aamvirtual))`
+a|实现不必同时实现虚拟访问和物理访问，但应使不支持的访问失败。
+
+0（物理）：地址为物理地址（对于执行访问的硬件线程而言）。
+
+
+1（虚拟）：地址为虚拟地址，并按在 M 模式下且 `MPRV` 置位时的方式进行地址转换。
+
+在没有地址转换的系统（即虚拟地址等于物理地址）中，调试模块可选择允许将 {accessmemory-aamvirtual} 设置为 1；此时，其执行结果与清零 {accessmemory-aamvirtual} 后执行同一抽象命令的结果相同。
+|[[accessmemory-aamsize]] `((aamsize))`
+a|
+
+0（8 位）：访问内存位置的最低 8 位。
+
+
+1（16 位）：访问内存位置的最低 16 位。
+
+
+2（32 位）：访问内存位置的最低 32 位。
+
+
+3（64 位）：访问内存位置的最低 64 位。
+
+
+4（128 位）：访问内存位置的最低 128 位。
+|[[accessmemory-aampostincrement]] `((aampostincrement))`
+a|内存访问完成后，若此位为 1，则将 `arg1`（其中包含所使用的地址）增加 {accessmemory-aamsize} 编码的字节数。
+
+此变体为可选支持，但出于性能原因，强烈建议支持。
+|[[accessmemory-write]] `((write))`
+a|
+
+0（arg0）：将 `arg1` 指定的内存位置中的数据复制到 `arg0` 的低位。`arg0` 其余位的值未作规定。
+
+
+1（内存）：将 `arg0` 低位中的数据复制到 `arg1` 指定的内存位置。
+|[[accessmemory-target-specific]] `((target-specific))`
+a|这些位保留用于目标端特定用途。
+|===

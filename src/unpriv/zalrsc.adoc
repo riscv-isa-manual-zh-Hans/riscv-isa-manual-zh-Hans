@@ -1,0 +1,109 @@
+[[ext:zalrsc]]
+=== 用于加载保留/条件存储指令的 ext:zalrsc[] 扩展
+
+include::images/wavedrom/load-reserve-st-conditional.edn[]
+
+对单个内存字或双字执行的复杂原子内存操作，使用加载保留（insn:lr[]）和条件存储（insn:sc[]）指令完成。[#norm:lr-w_op]##insn:lr.w[] 从 __rs1__ 中的地址加载一个字，将符号扩展后的值放入 __rd__，并登记一个__保留集：__一组字节，其中包含所寻址字的所有字节。##[#norm:sc-w_success]##insn:sc.w[] 有条件地将 __rs2__ 中的字写入 __rs1__ 中的地址：仅当保留仍然有效且保留集包含正在写入的字节时，insn:sc.w[] 才成功。若 insn:sc.w[] 成功，该指令将 __rs2__ 中的字写入内存，并将 0 写入 __rd__。##[#norm:sc-w_failure]##若 insn:sc.w[] 失败，该指令不写入内存，并将非零值写入 __rd__。##[#norm:sc_retire_permission]##除非通过内存权限检查，否则 insn:sc.w[] 指令不应退休，##[#norm:sc_failed_side_effects]##但对于失败的 insn:sc.w[]，隐式地址转换和保护内存访问的任何副作用（例如设置页表项的 D 位）是否发生，均未作规定。##[#norm:sc_failed_as_store]##就内存保护而言，失败的 insn:sc.w[] 可按存储处理。##[#norm:sc_reservation_invalidate]##无论成功还是失败，执行 insn:sc.w[] 指令都会使本硬件线程持有的任何保留失效。##[#norm:lr_sc_rv64]##insn:lr.d[] 和 insn:sc.d[] 对双字执行类似操作，且仅在 RV64 上可用。对于 RV64，insn:lr.w[] 和 insn:sc.w[] 对写入 __rd__ 的值进行符号扩展。##
+
+[NOTE]
+====
+比较并交换（CAS）和 LR/SC 均可用于构建无锁数据结构。经过广泛讨论，我们选择 LR/SC，理由如下：1) CAS 存在 ABA 问题，而 LR/SC 会监视对该地址的所有写入，而非仅检查数据值是否变化，因此可避免该问题；2) CAS 还需要一种新的整数指令格式来支持 3 个源操作数（地址、比较值、交换值），并需要不同的内存系统消息格式，这会使微体系结构复杂化；3) 此外，为避免 ABA 问题，其他系统提供双宽 CAS（DW-CAS），允许在操作数据字的同时检测并递增计数器。这要求一条指令读取 5 个寄存器并写入 2 个寄存器，还需要一种消息长度更大的新内存系统消息类型，进一步增加实现复杂度；4) LR/SC 只需 1 次加载，而 CAS 需要 2 次（先在 CAS 指令前加载一次，获取用于推测计算的值；再由 CAS 指令进行第二次加载，以便在更新前检查值是否未变），因此能更高效地实现许多原语。
+
+LR/SC 相对于 CAS 的主要缺点是活锁；如下文所述，我们通过最终取得进展的架构保证，在某些情况下避免活锁。另一个担忧是，当前 x86 体系结构采用 DW-CAS，其影响是否会增加同步库及其他以 DW-CAS 为基本机器原语的软件的移植难度。一个可能的缓解因素是，x86 最近新增了事务内存指令，这可能会使系统不再使用 DW-CAS。
+
+更一般地说，人们希望获得多字原子原语，但其应采取何种形式仍存在相当大的争议，而且保证取得进展会增加系统复杂性。
+====
+
+[#norm:sc_failure_code]##值为 1 的失败代码表示未指定的失败。其余失败代码目前均保留。可移植软件宜仅假定失败代码为非零值。##
+
+[NOTE]
+====
+我们保留失败代码 1，用于表示“未指定”，这样简单实现便可利用 insn:slt[]/insn:sltu[] 指令所需的现有多路复用器返回该值。未来的 ISA 版本或扩展可能会定义更具体的失败代码。
+====
+
+[#norm:lr_sc_alignment]##对于 insn:lr[] 和 insn:sc[]，ext:zalrsc[] 扩展要求 __rs1__ 中保存的地址按操作数大小自然对齐（即__双字__按 8 字节对齐，__字__按 4 字节对齐）。若地址未自然对齐，将产生地址非对齐异常或访问错误异常。若不宜模拟非对齐访问，则对于除未对齐外本可完成的内存访问，可能产生访问错误异常。##
+[NOTE]
+====
+在大多数系统中，模拟非对齐的 insn:lr[]/insn:sc[] 序列并不现实。
+
+非对齐的 insn:lr[]/insn:sc[] 序列还可能同时访问多个保留集，而现有定义并未涵盖这种情况。
+====
+
+[#norm:lr_reservation_set_size]##实现在每次执行 insn:lr[] 时能登记任意大的保留集，前提是保留集包含所寻址数据字或双字的全部字节。##[#norm:sc_pairs_latest_lr]##insn:sc[] 只能与程序顺序中最近的 insn:lr[] 配对。##[#norm:sc_success_conditions]##只有在 insn:lr[] 和 insn:sc[] 之间未观察到其他硬件线程对保留集的存储操作发生，且程序顺序中该 insn:lr[] 与此 insn:sc[] 之间不存在其他 insn:sc[] 时，此 insn:sc[] 才可成功。##[#norm:sc_device_write_failure]##只有在 insn:lr[] 与 insn:sc[] 之间未观察到硬件线程之外的设备对 insn:lr[] 指令所访问字节的写入发生时，insn:sc[] 才可成功。##注意，该 insn:lr[] 可能具有不同的有效地址和数据大小，但已将 insn:sc[] 的地址纳入保留集。
+
+[NOTE]
+====
+按照此模型，在采用地址转换的系统中，若先前的 insn:lr[] 通过具有不同虚拟地址的地址别名保留了同一位置，则允许 insn:sc[] 成功；但若虚拟地址不同，也允许 insn:sc[] 失败。
+
+为了兼容既有设备和总线，仅当 RISC-V 硬件线程之外的设备所执行的写入与 insn:lr[] 访问的字节重叠时，才要求这些写入使保留失效。当这些写入访问保留集中的其他字节时，不要求其使保留失效。
+====
+
+[#norm:sc_addr_not_in_reservation_fail]##若地址不在程序顺序中最近一次 insn:lr[] 的保留集内，insn:sc[] 应失败。##[#norm:sc_other_hart_store_fail]##若观察到其他硬件线程对保留集的存储操作发生在 insn:lr[] 和 insn:sc[] 之间，则 insn:sc[] 应失败。##[#norm:sc_other_device_write_fail]##若观察到其他设备对 insn:lr[] 所访问字节的写入发生在 insn:lr[] 和 insn:sc[] 之间，则 insn:sc[] 应失败。##（若此类设备写入保留集，但未写入 insn:lr[] 所访问的字节，则 insn:sc[] 可能失败，也可能不失败。）[#norm:sc_intervening_sc_fail]##若在程序顺序中，insn:lr[] 与该 insn:sc[] 之间存在另一条 insn:sc[]（可访问任意地址），则该 insn:sc[] 应失败。##[#norm:lr_sc_atomicity_axiom]##<<rvwmo>> 中的原子性公理对成功的 insn:lr[]/insn:sc[] 序列的原子性要求作出了精确定义。##
+
+[NOTE]
+====
+平台应当提供确定保留集大小和形状的手段。
+
+平台规范可限制保留集的大小和形状。
+
+在下列情况下，应当使用一条针对内存中临时字的条件存储指令，强制使任何现有的加载保留失效：
+
+* 在抢占式上下文切换期间；以及
+* 必要时，在更改虚拟地址到物理地址的映射时，例如迁移可能包含活动保留的页时。
+
+硬件线程执行 insn:lr[] 或 insn:sc[] 时其保留会失效，这意味着硬件线程在任一时刻只能持有 1 个保留，而且在程序顺序中，insn:sc[] 只能与最近的 insn:lr[] 配对，insn:lr[] 只能与紧随其后的 insn:sc[] 配对。这是对 <<rvwmo>> 中原子性公理的一项限制，可确保软件在按此方式工作的预期常见实现上正确运行。
+====
+
+[#norm:sc_not_observable_before_lr]##其他 RISC-V 硬件线程绝不可能观察到 insn:sc[] 指令发生在建立保留的 insn:lr[] 指令之前。##
+
+[NOTE]
+====
+通过设置 insn:lr[] 指令的 __aq__ 位，可为 insn:lr[]/insn:sc[] 序列赋予获取语义。通过设置 insn:sc[] 指令的 __rl__ 位，可为 insn:lr[]/insn:sc[] 序列赋予释放语义。假设其他原子操作采用合适的映射，设置 insn:lr[] 指令的 __aq__ 位并设置 insn:sc[] 指令的 __rl__ 位，会使 insn:lr[]/insn:sc[] 序列符合 {cpp} `memory_order_seq_cst` 意义上的顺序一致性。此类序列并不充当屏障，不能对其前后的普通加载和存储指令排序。其他 {cpp} 原子操作的具体指令映射，或更强的顺序一致性形式，可能要求在 insn:lr[] 或 insn:sc[] 中的 1 条或 2 条指令上同时设置这两个位。
+
+若 insn:lr[] 和 insn:sc[] 上均未设置这两个位，则可能会观察到 insn:lr[]/insn:sc[] 序列发生在同一 RISC-V 硬件线程周围内存操作之前或之后。将 insn:lr[]/insn:sc[] 序列用于实现并行归约操作时，这种行为可能是合适的。
+====
+
+除非同时设置 __aq__ 位，否则软件不宜在 insn:lr[] 指令上设置 __rl__ 位；同样，除非同时设置 __rl__ 位，否则软件不宜在 insn:sc[] 指令上设置 __aq__ 位。不保证 insn:lr.rl[] 和 insn:sc.aq[] 指令比两位均清零的指令提供更强的排序，并且可能导致性能降低。
+
+[[sec:lrscseq]]
+==== 条件存储指令的最终成功
+
+ext:zalrsc[] 扩展定义了__受约束的 insn:lr[]/insn:sc[] 循环__，此类循环具有以下特性：
+
+* [#norm:constrained_lrsc_loop_size]##循环应仅由 insn:lr[]/insn:sc[] 序列以及失败时重试该序列的代码组成，且应至多包含 16 条在内存中顺序放置的指令。##
+* [#norm:constrained_lrsc_instruction_set]##insn:lr[]/insn:sc[] 序列以 insn:lr[] 指令开始，以 insn:sc[] 指令结束。在 insn:lr[] 与 insn:sc[] 指令之间执行的动态代码，只能包含 ext:i[] 或 ext:e[] 基础指令集中的指令，但不包括加载、存储、向后跳转、实际发生跳转的向后分支、insn:jalr[]、insn:fence[] 和 insn:system[] 指令。##
+[#norm:constrained_lrsc_compressed_allowed]##ext:c[]（因而也包括 ext:zca[]）和 ext:zcb[] 扩展中，上述 ext:i[] 或 ext:e[] 指令的压缩形式同样允许使用。##
+* [#norm:constrained_lrsc_retry_code]##用于重试失败的 insn:lr[]/insn:sc[] 序列的代码，可包含向后跳转、向后分支或二者，以重复执行该 insn:lr[]/insn:sc[] 序列；但除此之外，其约束与 insn:lr[] 和 insn:sc[] 之间的代码相同。##
+* [#norm:lrsc_eventuality_region]##insn:lr[] 和 insn:sc[] 的地址应位于具有__insn:lr[]/insn:sc[] 最终性__属性的内存区域内。执行环境负责说明哪些区域具有此属性。##
+* [#norm:lrsc_same_address_and_size]##insn:sc[] 应与同一硬件线程最近执行的 insn:lr[] 具有相同的有效地址和数据大小。##
+
+[#norm:unconstrained_lrsc_no_progress]##不在受约束的 insn:lr[]/insn:sc[] 循环内的 insn:lr[]/insn:sc[] 序列属于__不受约束__序列。不受约束的 insn:lr[]/insn:sc[] 序列可能在某些实现的某些尝试中成功，但在其他实现上可能永远不会成功。##
+
+[NOTE]
+====
+在基础 ISA 中，我们将 insn:lr[]/insn:sc[] 循环的长度限制为能容纳在 64 个连续指令字节内，以免对指令缓存和 TLB 的大小及相联度造成过度限制。同样，我们禁止在循环内使用其他加载和存储，以免简单实现对数据缓存相联度施加限制；这类实现在私有缓存中跟踪保留。对分支和跳转的限制则限制了可在该序列中花费的时间。我们还禁止浮点运算和整数乘除运算，以简化操作系统在缺乏相应硬件支持的实现上对这些指令的模拟。
+
+并不禁止软件使用不受约束的 insn:lr[]/insn:sc[] 序列，但可移植软件应检测序列反复失败的情况，然后回退到不依赖于不受约束的 insn:lr[]/insn:sc[] 序列的备用代码序列。实现可无条件使任何不受约束的 insn:lr[]/insn:sc[] 序列失败。
+====
+
+[#norm:constrained_lrsc_forward_progress_intro]##若硬件线程 __H__ 进入受约束的 insn:lr[]/insn:sc[] 循环，执行环境应保证最终发生以下事件之一##：
+
+* [#norm:constrained_lrsc_forward_progress_sc]##__H__ 或其他硬件线程成功执行一条 insn:sc[]，该指令写入 __H__ 的受约束 insn:lr[]/insn:sc[] 循环中 insn:lr[] 指令所对应的保留集。##
+* [#norm:constrained_lrsc_forward_progress_store_amo]##其他硬件线程向 __H__ 的受约束 insn:lr[]/insn:sc[] 循环中 insn:lr[] 指令所对应的保留集执行无条件存储或 AMO 指令，或者系统中的其他设备写入该保留集。##
+* [#norm:constrained_lrsc_forward_progress_branch]##__H__ 执行退出受约束的 insn:lr[]/insn:sc[] 循环的分支或跳转。##
+* [#norm:constrained_lrsc_forward_progress_trap]##__H__ 触发陷阱。##
+
+[NOTE]
+====
+请注意，这些定义允许实现偶尔因任何原因使 insn:sc[] 指令失败，前提是不违反上述保证。
+
+由于有最终性保证，若执行环境中的一些硬件线程正在执行受约束的 insn:lr[]/insn:sc[] 循环，且执行环境中没有其他硬件线程或设备对该保留集执行无条件存储或 AMO，则至少有 1 个硬件线程最终会退出其受约束的 insn:lr[]/insn:sc[] 循环。反之，若其他硬件线程或设备持续写入该保留集，则不保证会有硬件线程退出其 insn:lr[]/insn:sc[] 循环。
+
+加载和加载保留指令本身不会阻碍其他硬件线程的 insn:lr[]/insn:sc[] 序列取得进展。我们注意到，除其他含义外，这一约束还意味着，其他硬件线程（可能位于同一处理器核内）执行的加载和加载保留指令不能无限期地阻碍 insn:lr[]/insn:sc[] 取得进展。例如，由共享缓存的其他硬件线程造成的缓存逐出，不能无限期地阻碍 insn:lr[]/insn:sc[] 取得进展。通常，这意味着保留的跟踪独立于任何共享缓存的逐出。同样，硬件线程内部推测执行导致的缓存缺失，也不能无限期地阻碍 insn:lr[]/insn:sc[] 取得进展。
+
+这些定义允许 insn:sc[] 指令因实现原因而发生伪失败，前提是最终能取得进展。
+
+CAS 的一个优点是能保证会有硬件线程最终取得进展，而 insn:lr[]/insn:sc[] 原子序列在某些系统上可能无限期地活锁。为避免这一问题，我们为某些 insn:lr[]/insn:sc[] 序列增加了无活锁的架构保证。
+
+本规范的早期版本规定了更强的无饥饿保证。然而，较弱的无活锁保证足以实现 C11 和 {cpp}11 语言，而且在某些微体系结构风格中更容易提供。
+====

@@ -1,0 +1,95 @@
+[[encoderControl]]
+== 编码器控制
+
+控制跟踪编码器所需的字段在 <<chap:tci>> 的《RISC-V 跟踪控制接口规范》中定义，该规范旨在适用于所有 RISC-V 跟踪编码器，无论其采用何种编码协议。本节详细说明其中哪些字段适用于 E-Trace。为避免重复，此处不再给出这些字段的说明；仅在需要时提供 E-Trace 特有的背景信息或澄清。
+
+字段的组织和访问方式（例如基于数据包或内存映射）不在本章范围内。如果采用内存映射方式，宜使用《RISC-V 跟踪控制接口规范》中的<<register-map,寄存器映射>>。
+
+注意：在 E-Trace v2.0.0 规范及此前版本中（这些版本早于《RISC-V 跟踪控制接口规范》的制定），本节包含完整的字段定义。在此后的版本中，字段定义只是从 E-Trace 规范移到了《RISC-V 跟踪控制接口规范》，其含义没有任何变化。但是，为了制定适用范围更广且与协议无关的规范，在此过程中需要更改字段名称。
+
+E-Trace 字段的适用性分类如下：
+
+* N：不适用
+* M：必需
+* O：可选
+* MD：支持数据跟踪时必需
+* OD：数据跟踪可选
+
+[[sec:ctl-basic]]
+=== 基本控制
+
+以下字段控制基本编码行为。
+
+[[basic-control]]
+.基本控制
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段* | *适用性* | *E-Trace 特有说明*
+|*trTeActive* | M |
+|*trTeEnable* | M |
+|*trTeInstTracing* | M |
+|*trTeDataTracing* | MD |
+|*trTeInstTrigEnable* | O |
+|*trTeDataTrigEnable* | OD |
+|*trTeInstStallOrOverflow* | O |
+|*trTeDataStallOrOverflow* | OD |
+|*trTeInstStallEn* | O |
+|*trTeDataStallEn* | OD |
+|*trTeEmpty* | O | 若禁用跟踪时跟踪数据通路需要手动冲刷，则宜包含此字段。
+|*trTeDataDrop* | OD |
+|*trTeDataDropEn* | OD |
+|*trTeInhibitSrc* | O |
+|*trTeInstSyncMode* | M | 若采用硬编码，其值应为非零值。
+|*trTeInstSyncMax* | M | 可采用硬编码。
+|*trTeFormat* | M | 应设置为 0（表示 E-Trace 格式）。
+|*trTeVerMajor* | M |
+|*trTeVerMinor* | M |
+|*trTeCompType* | M |
+|*trTeProtocolMajor* | M | 应为 0，以表示此 E-Trace 协议版本（2.0.x）。
+|*trTeProtocolMinor* | M | 应为 0。
+|*trTeSrcID* | O |
+|*trTeSrcBits* | O |
+|===
+
+[[sec:ctl-modes]]
+=== 可选模式
+
+有关本节所述模式的详细信息，见 <<optional>>。
+
+[[optional-modes]]
+.可选模式和运行时可配置模式
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段* | *适用性* | *E-Trace 特有说明*
+|*trTeInstNoAddrDiff* | O |
+|*trTeInstNoTrapAddr* | O |
+|*trTeInstEnSequentialJump* | O |
+|*trTeInstEnImplicitReturn* | O |
+|*trTeInstEnBranchPrediction* | O |
+|*trTeInstJumpTargetCache* | O |
+|*trTeDataNoValue* | OD |
+|*trTeDataNoAddr* | OD |
+|*trTeDataAddrCompress* | OD |
+|*trTeContext* | N | 硬编码为 0。
+|*trTeInstMode* | N | 硬编码为 7。
+|*trTeInstImplicitReturnMode* | N | 硬编码为 0。
+|*trTeInstEnRepeatedHistory* | N | 硬编码为 0。
+|*trTeInstEnAllJumps* | N | 硬编码为 0。
+|*trTeInstExtendAddrMSB* | N | 硬编码为 0。
+|===
+
+[[sec:ctl-filter]]
+=== 过滤
+
+有关本节所述过滤功能的详细信息，见 <<ch:filtering>>。
+
+[[trace-filtering]]
+.跟踪过滤选择
+|===
+|*字段* | *适用性* | *E-Trace 特有说明*
+|*trTeInstFilters* | O |
+|*trTeDataFilters* | OD |
+|*trTeFilter...* | O |
+|*trTeComp...* | O |
+|*trTeTrig...* | N | 硬编码为 0。
+|===

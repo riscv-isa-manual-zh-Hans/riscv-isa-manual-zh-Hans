@@ -1,0 +1,111 @@
+[[ext:zihintntl]]
+=== 用于非时间局部性提示的 ext:zihintntl[] 扩展
+
+insn:ntl[] 指令均为 HINT，用于表明紧跟其后的指令（以下称“目标指令”）所执行的显式内存访问表现出较差的时间局部性。[#norm:ntl_target_definition]##insn:ntl[] 指令不改变架构状态，也不改变目标指令在架构上可见的效果。##共提供 4 种变体：
+
+[#norm:ntl-p1_op]##insn:ntl.p1[] 指令表示目标指令在内存层次结构中最内层私有缓存的容量范围内不呈现时间局部性。##[#norm:ntl-p1_enc]##insn:ntl.p1[] 编码为 insn:add[x0,x0,x2]。##
+
+[#norm:ntl-pall_op]##insn:ntl.pall[] 指令表示目标指令在内存层次结构中任何一级私有缓存的容量范围内均不呈现时间局部性。##[#norm:ntl-pall_enc]##insn:ntl.pall[] 编码为 insn:add[x0,x0,x3]。##
+
+[#norm:ntl-s1_op]##insn:ntl.s1[] 指令表示目标指令在内存层次结构中最内层共享缓存的容量范围内不呈现时间局部性。##[#norm:ntl-s1_enc]##insn:ntl.s1[] 编码为 insn:add[x0,x0,x4]。##
+
+[#norm:ntl-all_op]##insn:ntl.all[] 指令表示目标指令在内存层次结构中任何一级缓存的容量范围内均不呈现时间局部性。##[#norm:ntl-all_enc]##insn:ntl.all[] 编码为 insn:add[x0,x0,x5]。##
+
+[NOTE]
+====
+在流式处理数据或遍历大型数据结构时，可使用 insn:ntl[] 指令避免缓存污染，也可使用这些指令降低生产者与消费者交互的延迟。
+
+微架构可能利用 insn:ntl[] 指令为缓存替换策略提供依据、决定分配到哪个缓存，或完全避免缓存分配。例如，insn:ntl.p1[] 可能表示实现不应在私有 L1 缓存中分配缓存行，而应在 L2 缓存（无论私有还是共享）中分配。在另一种实现中，insn:ntl.p1[] 可能会在 L1 缓存中分配缓存行，但将其置为最近最少使用状态。
+
+insn:ntl.all[] 通常会告知实现不要在缓存层次结构的任何位置进行分配。对于不存在可利用时间局部性的访问，程序员应当使用 insn:ntl.all[]。
+
+与所有 HINT 一样，实现可随意忽略这些指令。因此，尽管这些指令按基于缓存的内存层次结构来描述，但并不要求实现提供缓存。
+
+某些实现可能对部分内存访问采用这些 HINT，而对其他访问不采用。例如，通过在 L1 缓存中以独占状态获取缓存行来实现 LR/SC 的实现，可能忽略 LR 和 SC 上的 insn:ntl[] 指令，但对 AMO 以及普通加载和存储采用 insn:ntl[] 指令。
+====
+
+<<ntl-portable>> 列出了若干软件用例，以及__可移植__软件（即未针对任何特定实现的内存层次结构进行调优的软件）在每种用例下推荐使用的 insn:ntl[] 变体。
+
+[[ntl-portable]]
+.可移植软件在各种场景下推荐使用的 insn:ntl[] 变体
+[%autowidth,float="center",align="center",cols="<,<",options="header",]
+|===
+|场景 |推荐的 insn:ntl[] 变体
+|访问大小介于 qty:64[KiB] 和 qty:256[KiB] 之间的工作集 |insn:ntl.p1[]
+|访问大小介于 qty:256[KiB] 和 qty:1[MiB] 之间的工作集 |insn:ntl.pall[]
+|访问大小大于 qty:1[MiB] 的工作集 |insn:ntl.s1[]
+|不存在可利用时间局部性的访问（例如流式访问） |insn:ntl.all[]
+|访问存在竞争的同步变量 |insn:ntl.pall[]
+|===
+
+[NOTE]
+====
+<<ntl-portable>> 中列出的工作集大小并非用于约束实现者对缓存容量的决策。缓存容量显然会因实现而异，因此软件编写者只能将这些工作集大小作为大致参考。
+====
+
+<<ntl>> 列出了若干内存层次结构示例，并建议了各 insn:ntl[] 变体到各缓存级别的映射方式。该表还建议，针对实现调优的软件为避免在特定缓存级别进行分配，宜使用哪种 insn:ntl[] 变体。例如，对于具有私有 L1 和共享 L2 的系统，建议用 insn:ntl.p1[] 和 insn:ntl.pall[] 表示 L1 无法利用时间局部性，并用 insn:ntl.s1[] 和 insn:ntl.all[] 表示 L2 无法利用时间局部性。此外，针对此类系统调优的软件宜使用 insn:ntl.p1[] 表示不存在可由 L1 利用的时间局部性，或宜使用 insn:ntl.all[] 表示不存在可由 L2 利用的时间局部性。
+
+[#norm:ntl_compressed_variants]##若提供 ext:c[] 或 ext:zca[] 扩展，则也提供这些 HINT 的压缩变体：insn:c.ntl.p1[] 编码为 insn:c.add[x0,x2]；insn:c.ntl.pall[] 编码为 insn:c.add[x0,x3]；insn:c.ntl.s1[] 编码为 insn:c.add[x0,x4]；insn:c.ntl.all[] 编码为 insn:c.add[x0,x5]。##
+
+[#norm:ntl_range]##除 ext:zicbom[] 扩展中的缓存管理指令外，insn:ntl[] 指令会影响所有访存指令。##
+
+[NOTE]
+====
+截至本文撰写时，此规则没有其他例外，因此，insn:ntl[] 指令会影响基础 ISA 以及 ext:a[]、ext:f[]、ext:d[]、ext:q[]、ext:c[] 和 ext:v[] 标准扩展中定义的所有访存指令，还会影响 <<hypervisor>> 中虚拟机监控器扩展定义的访存指令。
+
+insn:ntl[] 指令可影响 ext:zicbom[] 扩展以外的缓存管理操作。例如，insn:ntl.pall[] 后紧跟 insn:cbo.zero[]，可能表示应在 L3 中分配该缓存行并清零，但不在 L1 或 L2 中分配。
+====
+
+<<<
+
+[[ntl]]
+[%autowidth,float="center",align="center",cols="<,^,^,^,^,^,^,^,^",options="header"]
+.insn:ntl[] 变体与各种内存层次结构的映射
+|===
+| 内存层次结构 4+| insn:ntl[] 变体到实际缓存级别的 +
+推荐映射 4+| 用于显式缓存管理的 +
+推荐 insn:ntl[] 变体
+|
+|P1 |PALL |S1 |ALL
+|L1 |L2 |L3 |L4/L5
+ 9+^| 常见场景
+| 无缓存 4+|-- 4+|无
+|仅私有 L1 |L1 |L1 |L1 |L1| ALL |-- |-- |--
+|私有 L1；共享 L2 |L1  |L1  |L2  |L2 |P1|ALL|--|--
+|私有 L1；共享 L2/L3 |L1 | L1 | L2 | L3 |P1  |S1   |ALL |--
+|私有 L1/L2 |L1  |L2  |L2  |L2 | P1  |ALL  |-- |--
+|私有 L1/L2；共享 L3 |L1 | L2 | L3 | L3 | P1 | PALL| ALL |--
+|私有 L1/L2；共享 L3/L4 | L1 | L2|  L3 | L4 | P1 | PALL | S1 | ALL
+ 9+^| 非常见场景
+|私有 L1/L2/L3；共享 L4 | L1 | L3 |L4 |L4 |P1 |P1 |PALL |ALL
+|私有 L1；共享 L2/L3/L4 |L1 | L1 |L2 |L4 |P1 |S1 |ALL |ALL
+|私有 L1/L2；共享 L3/L4/L5  |L1 | L2 | L3 | L5 |P1 | PALL |S1 |ALL
+|私有 L1/L2/L3；共享 L4/L5  |L1 |L3 |L4 |L5 |P1 |P1 |PALL |ALL
+|===
+
+[#norm:ntl_Zicbop_prefetch_outer]##当 insn:ntl[] 指令作用于 ext:zicbop[] 扩展中的预取提示时，该指令表示应将缓存行预取到比 insn:ntl[] 所指定级别更__靠外__的缓存中。##
+
+[NOTE]
+====
+例如，在具有私有 L1 和共享 L2 的系统中，insn:ntl.p1[] 后紧跟 insn:prefetch.r[]，可能按读意图将数据预取到 L2 中。
+
+若要将数据预取到最内层缓存，请勿在预取指令前添加 insn:ntl[] 指令。
+
+在某些系统中，insn:ntl.all[] 后紧跟一条预取指令，可能会将数据预取到内存控制器内部的缓存或预取缓冲区中。
+====
+
+软件不宜在 insn:ntl[] 指令后紧跟一条不显式访问内存的指令。不遵循此建议可能降低性能，但除此之外不会产生架构上可见的影响。
+
+[#norm:ntl_trap_behavior]##若目标指令触发陷阱，实现不宜将 insn:ntl[] 应用于陷阱处理程序的第一条指令，而宜在这种情况下忽略该 HINT。##
+
+[NOTE]
+====
+若在执行 insn:ntl[] 指令与其目标指令之间发生中断，通常会从目标指令恢复执行。不重新执行 insn:ntl[] 指令并不会改变程序的语义。
+
+某些实现可能倾向于等看到目标指令后再处理 insn:ntl[] 指令（例如，以便将 insn:ntl[] 与其所作用的内存访问融合）。这类实现可能更倾向于在 insn:ntl[] 之前响应中断，而不是在 insn:ntl[] 与内存访问之间响应中断。
+====
+
+[NOTE]
+====
+由于 insn:ntl[] 指令编码为 insn:add[] 指令，因此可在 LR/SC 循环中使用，而不会使前向进度保证失效。不过，在 LR/SC 循环中使用其他加载和存储__确实会__使前向进度保证失效，因此，在这类循环中使用 insn:ntl[] 的唯一理由就是将其应用于 LR 或 SC。
+====

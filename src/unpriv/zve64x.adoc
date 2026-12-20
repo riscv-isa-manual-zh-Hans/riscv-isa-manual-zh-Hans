@@ -1,0 +1,28 @@
+[[ext:zve64x]]
+=== ext:zve64x[] 64 位整数向量扩展
+
+本节介绍 ext:zve64x[]，即用于 8 位、16 位、32 位和 64 位整数及定点类型的向量扩展。该扩展与当前已定义的所有基础 ISA 兼容。
+
+[#norm:Zve32f_Zve64x_dependent_Zve32x]##ext:zve64x[] 依赖于 ext:zve32x[] 扩展。##
+
+ext:zve64x[] 支持 EEW 为 8、16、32 和 64。
+
+ext:zve64x[] 支持向量配置指令（<<sec-vector-config>>）。
+
+[#norm:Zve_nsupport_eew64_xlen32]##ext:zve64x[] 支持所有向量加载和存储指令（<<sec-vector-memory>>），但当 XLEN=32 时，不支持索引值采用 EEW=64。##
+
+[#norm:Zve64_eew64_nsupport_vmulh]##ext:zve64x[] 支持所有向量整数指令（<<sec-vector-integer>>），但 EEW=64 时不包括返回乘积高半部分的 insn:vmulh[] 整数乘法变体（insn:vmulh.vv[]、insn:vmulh.vx[]、insn:vmulhu.vv[]、insn:vmulhu.vx[]、insn:vmulhsu.vv[]、insn:vmulhsu.vx[]）。##
+
+NOTE: EEW 较大时，生成乘积的高位字可能需要大量额外的门电路。
+
+[#norm:Zve64_eew64_nsupport_vsmul]##ext:zve64x[] 支持所有向量定点算术指令（<<sec-vector-fixed-point>>），但 EEW=64 时不包括 insn:vsmul.vv[] 和 insn:vsmul.vx[]。##
+
+NOTE: 与 insn:vmulh[] 一样，insn:vsmul[] 需要大量附加逻辑，而 64 位定点乘法相对较少使用。
+
+ext:zve64x[] 支持所有向量整数单宽度和加宽归约操作（<<sec-vector-integer-reduce>>、<<sec-vector-integer-reduce-widen>>）。
+
+ext:zve64x[] 支持所有向量掩码指令（<<sec-vector-mask>>）。
+
+ext:zve64x[] 支持所有向量整数置换指令（<<sec-vector-integer-permute>>）。
+
+//

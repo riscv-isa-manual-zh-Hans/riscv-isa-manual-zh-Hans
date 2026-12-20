@@ -1,0 +1,28 @@
+[[ext:zcd]]
+=== 用于双精度浮点压缩指令的 ext:zcd[] 扩展
+
+ext:zcd[] 扩展增加了压缩的双精度浮点加载和存储指令。
+ext:zcd[] 扩展依赖 extlink:zca[] 和 ext:d[] 扩展。
+
+[NOTE]
+====
+在按 ILP32D 和 LP64D 调用约定编译的程序中，双精度加载和存储占静态指令的相当大比例，这在很大程度上源于被调用者保存寄存器的溢出和填充。
+====
+
+[[_stack_pointer_based_loads_and_stores_3]]
+==== 基于栈指针的加载和存储
+
+[#norm:c-fldsp_op]##insn:c.fldsp[] 是 RV32DC/RV64DC 专用指令，从内存中加载双精度浮点值并写入浮点寄存器 __rd__。该指令将经__零__扩展的偏移量乘以 8，再与栈指针 `x2` 相加，得到有效地址。它展开为 insn:fld[rd,offset(x2)]。##
+
+[#norm:c-fsdsp_op]##insn:c.fsdsp[] 是 RV32DC/RV64DC 专用指令，将浮点寄存器 __rs2__ 中的双精度浮点值存储到内存。该指令将经__零__扩展的偏移量乘以 8，再与栈指针 `x2` 相加，得到有效地址。它展开为 insn:fsd[rs2,offset(x2)]。##
+
+[[_register_based_loads_and_stores_3]]
+==== 基于寄存器的加载和存储
+
+这些指令按 <<norm:Zcf_Zcd_fp_regs_tbl>> 所述编码其数据源或目的地。
+
+[#norm:c-fld_op]##insn:c.fld[] 是 RV32DC/RV64DC 专用指令，从内存中加载双精度浮点值并写入浮点寄存器 `_rd′_`。该指令将经__零__扩展的偏移量乘以 8，再与寄存器 `_rs1′_` 中的基址相加，得到有效地址。它展开为 insn:fld[rd′,offset(rs1′)]。##
+
+[#norm:c-fsd_op]##insn:c.fsd[] 是 RV32DC/RV64DC 专用指令，将浮点寄存器 `_rs2′_` 中的双精度浮点值存储到内存。该指令将经__零__扩展的偏移量乘以 8，再与寄存器 `_rs1′_` 中的基址相加，得到有效地址。它展开为 insn:fsd[rs2′,offset(rs1′)]。##
+
+//

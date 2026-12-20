@@ -1,0 +1,12 @@
+[[ext:svadu]]
+=== ext:svadu[] A/D 位硬件更新扩展
+
+Svadu 扩展增加了对 PTE A/D 位硬件更新的支持和相关 CSR 控制。
+
+[#norm:Svadu_hw_update_a_d_bits]##若实现 Svadu 扩展，则 `menvcfg`.ADUE 字段可写。##
+[#norm:Svadu_hypervisor_adue_writable]##若还实现虚拟机监控器扩展，则 `henvcfg`.ADUE 字段也可写。##
+这些字段的定义见 <<sec:menvcfg>> 和 <<sec:henvcfg>>。
+
+<<translation>> 定义了 A/D 位硬件更新的语义。
+[#norm:Svadu_disabled_hw_update_falls_back_to_Svade]##禁用 A/D 位硬件更新时，改为由 Svade 扩展生效；该扩展规定，需要设置 A/D 位时应触发异常。##
+Svade 扩展也定义于 <<translation>>。

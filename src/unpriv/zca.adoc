@@ -1,0 +1,510 @@
+[[ext:zca]]
+=== 用于整数压缩指令的 ext:zca[] 扩展
+
+压缩扩展采用一种简单的压缩方案，在满足下列任一条件时，为常见的 32 位 RISC-V 指令提供更短的 16 位版本：
+
+* 立即数或地址偏移较小；
+* 某个寄存器是零寄存器（`x0`）、ABI 链接寄存器（`x1`）或 ABI 栈指针（`x2`）；
+* 目的寄存器与第一个源寄存器相同；
+* 使用的寄存器是最常用的 8 个寄存器。
+
+ext:zca[] 扩展与所有其他标准指令扩展兼容。[#norm:Zca_align16]##ext:zca[] 扩展允许 16 位指令与 32 位指令自由混用，后者现在可从任意 16 位边界开始，即 IALIGN=16。##[#norm:Zca_no_misaligned]##加入 ext:zca[] 扩展后，任何指令均不能触发指令地址非对齐异常。##
+
+[NOTE]
+====
+取消对原有 32 位指令的 32 位对齐约束，可显著提高代码密度。
+====
+
+XLEN=32 和 XLEN=64 的压缩指令编码大多相同，但如 <<rvc-instr-table0>> 所示，少数操作码会依基础 ISA 的不同而用于不同用途。例如，XLEN=64 变体需要额外的操作码来压缩 64 位整数值的加载和存储，而 XLEN=32 专用的 extlink:zcf[] 扩展使用相同的操作码来压缩单精度浮点值的加载和存储。若实现了 ext:c[] 扩展，则在同时实现相关标准浮点扩展（ext:f[]、ext:d[] 或二者）时，应提供相应的压缩浮点加载和存储指令。此外，XLEN=32 变体包含一条压缩的跳转并链接指令，用于压缩短程子程序调用，而同一操作码在 XLEN=64 中用于压缩 ADDIW。
+
+[NOTE]
+====
+双精度加载和存储在静态指令和动态指令中都占很大比例，这正是提供 extlink:zcd[] 扩展的动因。
+
+对于按 LP64D 和 ILP32D 调用约定编译的程序，单精度加载和存储对静态或动态压缩的贡献并不显著。然而，对于仅提供硬件单精度浮点单元、且程序采用 ILP32F 调用约定的微控制器，其单精度加载和存储的使用频率，至少与 LP64D 和 ILP32D 中双精度加载和存储的使用频率相当——这正是要在 XLEN=32 专用的 extlink:zcf[] 扩展中为这些指令提供压缩支持的动因。
+
+[[c-jal-rv32-rationale]]
+微控制器的小型二进制程序更可能使用短程子程序调用，因此，仅在 ext:zca[] 的 XLEN=32 变体中包含 insn:c.jal[]。
+
+尽管针对不同基础 ISA 将操作码重用于不同用途会增加一些文档复杂性，但即使对于支持多种基础 ISA 的设计，其对实现复杂性的影响也很小。压缩浮点加载和存储变体与较宽的整数加载和存储指令采用相同的指令格式及相同的寄存器指定符。
+====
+
+ext:zca[] 的设计约束是：每条 ext:zca[] 指令都展开为基础 ISA 中的一条 32 位指令。采用这一约束有 2 个主要优点：
+
+* 硬件设计只需在译码期间展开 ext:zca[] 指令，从而简化验证，并将对现有微体系结构的修改降至最低。
+
+* 编译器可以不考虑 ext:zca[] 扩展，而将代码压缩交由汇编器和链接器完成，但能够感知压缩的编译器通常可产生更好的结果。
+
+[NOTE]
+====
+设计 ext:zca[] 扩展时，我们认为，在 ext:zca[] 指令与基础指令之间采用简单的一一映射可在多方面降低复杂性，其收益远超过采用密度略高的编码可能带来的收益；后者会增加仅由 ext:zca[] 扩展支持的额外指令，或允许在一条 ext:zca[] 指令中编码多条基础指令。
+
+此后，又定义了 ext:zcmp[] 和 ext:zcmt[] 扩展，它们以上述复杂性为代价进一步减小程序代码大小。
+====
+
+需要注意，ext:zca[] 扩展并非设计为独立的 ISA，其设计用途是与基础 ISA 配合使用。
+
+[NOTE]
+====
+长期以来，人们一直使用变长指令集来提高代码密度。例如，20 世纪 50 年代末研制的 IBM Stretch cite:[stretch] 采用包含 32 位和 64 位指令的 ISA，其中一些 32 位指令是完整 64 位指令的压缩版本。Stretch 还采用了限制某些较短指令格式可寻址寄存器集合的做法，其短分支指令只能引用变址寄存器之一。后来的 IBM 360 体系结构 cite:[ibm360] 支持一种简单的变长指令编码，指令格式可为 16 位、32 位或 48 位。
+
+1963 年，CDC 推出了由 Cray 设计的 CDC 6600 cite:[cdc6600]。它是 RISC 体系结构的先驱，采用寄存器丰富的加载-存储体系结构，指令长度有 15 位和 30 位两种。后来的 Cray-1 设计采用了非常相似的指令格式，指令长度为 16 位和 32 位。
+
+20 世纪 80 年代最初的 RISC ISA 都重视性能甚于代码大小。这对工作站环境而言是合理的，但对嵌入式系统则不然。因此，ARM 和 MIPS 随后都推出了相应 ISA 的版本，以另一种 16 位宽指令集替代标准的 32 位宽指令，从而减小程序代码大小。这些压缩 RISC ISA 相较于各自的原版将代码大小减少了约 25%～30%，生成的代码比 80x86 的代码小得多。这一结果令一些人大感意外，因为他们直觉认为，变长 CISC ISA 生成的代码应当比仅提供 16 位和 32 位格式的 RISC ISA 更小。
+
+由于最初的 RISC ISA 没有预留足够的操作码空间来容纳这些计划外的压缩指令，因此只能将其开发为全新的完整 ISA。这意味着编译器需要为独立的压缩 ISA 使用不同的代码生成器。第一批压缩 RISC ISA 扩展（如 ARM Thumb 和 MIPS16）仅采用固定的 16 位指令长度，虽然显著减少了静态代码大小，却增加了动态指令条数，因而性能低于原来采用固定 32 位指令长度的版本。这促成了第二代压缩 RISC ISA 设计的诞生，它们混用 16 位和 32 位指令长度（如 ARM Thumb2、microMIPS、PowerPC VLE），使性能与纯 32 位指令相近，同时显著节省代码空间。遗憾的是，这些不同代际的压缩 ISA 彼此不兼容，也与原始的非压缩 ISA 不兼容，显著增加了文档、实现和软件工具支持的复杂性。
+
+在常用的 64 位 ISA 中，目前只有 PowerPC 和 microMIPS 支持压缩指令格式。鉴于静态代码大小和动态取指带宽都是重要指标，移动平台上最流行的 64 位 ISA（ARM v8）竟然不包含压缩指令格式，令人惊讶。尽管在较大系统中，静态代码大小并非主要问题，但在运行商业工作负载的服务器中，取指带宽可能成为主要瓶颈，因为这类工作负载通常具有很大的指令工作集。
+
+在总结 25 年经验的基础上，RISC-V 从设计之初就支持压缩指令，为基础 ISA 预留了足够的操作码空间，以便在其之上添加压缩扩展（以及许多其他扩展）。ext:zca[] 的设计理念是减少嵌入式应用的代码大小，__同时__通过减少指令缓存缺失来提高所有应用的性能和能效。Waterman 表明，静态指令位数可减少 25%～30%，指令缓存缺失可减少 20%～25%，其性能效果大致相当于将指令缓存容量加倍。cite:[waterman-ms]
+====
+
+[[_compressed_instruction_formats]]
+==== 压缩指令格式
+((((压缩指令, 格式))))
+<<norm:Zca_formats_tbl>> 列出了 9 种压缩指令格式。CR、CI 和 CSS 可使用 32 个 RVI 寄存器中的任意一个，但[#norm:Zca_regs8]##CIW、CL、CS、CA 和 CB 只能使用其中 8 个。<<registers>> 列出了这些常用寄存器，它们对应寄存器 `x8` 至 `x15`。##请注意，加载和存储指令另有专门版本，以栈指针作为基址寄存器，因为栈保存和恢复操作十分普遍；这些版本采用 CI 和 CSS 格式，因而可访问全部 32 个数据寄存器。CIW 为 insn:addi4spn[] 指令提供 8 位立即数。
+
+[NOTE]
+====
+RISC-V ABI 已作修改，使常用寄存器映射到寄存器 `x8` 至 `x15`。这样，寄存器编号既连续又自然对齐，从而简化解压缩译码器；同时，这也与仅有 16 个整数寄存器的 RV32E 和 RV64E 基础 ISA 兼容。
+====
+
+((((寄存器源指定符, C 扩展))))
+这些格式的设计使所有指令中两个源寄存器指定符的位都保持在相同位置，而目的寄存器字段的位置可以变化。当存在完整的 5 位目的寄存器指定符时，其位置与 32 位 RISC-V 编码中的相同。对立即数进行符号扩展时，一律从第 12 位开始扩展。与基础规范一样，立即数字段的位次经过打乱，以减少所需的立即数多路选择器数量。
+
+[NOTE]
+====
+指令格式中的立即数字段并未按顺序排列，而是经过打散，以便让尽可能多的位在每条指令中都处于相同位置，从而简化实现。
+====
+
+许多 ext:zca[] 指令不允许使用值为零的立即数，且 `x0` 不是有效的 5 位寄存器指定符。这些限制腾出了编码空间，可供其他所需操作数位数更少的指令使用。
+
+[[norm:Zca_formats_tbl]]
+.Compressed 16-bit ext:zca[] instruction formats
+//[%header]
+[float="center",align="center",cols="1a, 2a",frame="none",grid="none"]
+|===
+|
+[%autowidth,float="right",align="right",cols="^,^",frame="none",grid="none",options="noheader"]
+!===
+!格式 ! 含义
+!CR ! 寄存器
+!CI ! 立即数
+!CSS ! 栈相对存储
+!CIW ! 宽立即数
+!CL ! 加载
+!CS ! 存储
+!CA ! 算术运算
+!CB ! 分支/算术运算
+!CJ ! 跳转
+!===
+|
+[float="left",align="left",cols="1,1,1,1,1,1,1",options="noheader"]
+!===
+^!15 14 13 ^!12 ^!11 10 ^!9 8 7 ^!6 5 ^!4 3 2 ^!1 0
+2+^!funct4 2+^!rd/rs1 2+^!rs2 ^!  op
+^!funct3 ^!imm 2+^!rd/rs1  2+^!imm ^!  op
+^!funct3 3+^!imm  2+^!rs2 ^!  op
+^!funct3 4+^!imm ^!rd{prime} ^! op
+^!funct3 2+^!imm ^!rs1{prime} ^!imm ^!rd{prime} ^! op
+^!funct3 2+^!imm ^!rs1{prime} ^! imm ^!rs2{prime} ^! op
+3+^!funct6 ^!rd{prime}/rs1{prime} ^!funct2 ^!rs2{prime} ^! op
+^!funct3 2+^!offset ^!rd{prime}/rs1{prime} 2+^!offset ^! op
+^!funct3 5+^!jump target ^! op
+!===
+|===
+
+[[registers]]
+.Registers specified by the three-bit _rs1_{prime}, _rs2_{prime}, and _rd_{prime} fields of the CIW, CL, CS, CA, and CB formats.
+//[cols="20%,10%,10%,10%,10%,10%,10%,10%,10%"]
+[float="center",align="center",cols="1a, 1a",frame="none",grid="none"]
+|===
+|
+[%autowidth,cols="<",frame="none",grid="none",options="noheader"]
+!===
+!ext:zca[] 寄存器编号
+!整数寄存器编号
+!整数寄存器 ABI 名称
+!===
+|
+
+[%autowidth,cols="^,^,^,^,^,^,^,^",options="noheader"]
+!===
+!`000` !`001` !`010` !`011` !`100` !`101` !`110` !`111`
+!`x8` !`x9` !`x10` !`x11` !`x12` !`x13` !`x14`!`x15`
+!`s0` !`s1` !`a0` !`a1` !`a2` !`a3` !`a4`!`a5`
+!===
+|===
+
+
+[[_load_and_store_instructions_2]]
+==== 加载和存储指令
+
+为扩大 16 位指令的寻址范围，数据传输指令使用零扩展的立即数，并按数据的字节大小进行缩放：字 ×4，双字 ×8。
+
+ext:zca[] 提供两种加载和存储变体。一种以 ABI 栈指针 `x2` 作为基址，可指定任意数据寄存器；另一种可引用 8 个基址寄存器之一和 8 个数据寄存器之一。
+
+[[_stack_pointer_based_loads_and_stores]]
+===== 基于栈指针的加载和存储
+
+include::images/wavedrom/c-sp-load-store.edn[]
+[[c-sp-load-store]]
+//.Stack-Pointer-Based Loads and Stores--these instructions use the CI format.
+
+这些指令采用 CI 格式。
+
+[#norm:c-lwsp_op]##insn:c.lwsp[] 将内存中的一个 32 位值加载到寄存器 __rd__ 中。它将经__零__扩展的偏移量乘以 4，再与栈指针 `x2` 相加，得到有效地址。该指令展开为 insn:lw[rd,offset(x2)]。##[#norm:c-lwsp_rsv]##insn:c.lwsp[] 仅在 __rd__≠`x0` 时有效；__rd__=`x0` 的编码点保留。##
+
+[#norm:c-ldsp_op]##insn:c.ldsp[] 是 XLEN=64 专用指令，将内存中的一个 64 位值加载到寄存器 __rd__ 中。它将零扩展后的偏移量乘以 8，再与栈指针 `x2` 相加，得到有效地址。该指令展开为 insn:ld[rd,offset(x2)]。##[#norm:c-ldsp_rsv]##insn:c.ldsp[] 仅在 __rd__≠`x0` 时有效；__rd__=`x0` 的编码点保留。##
+
+include::images/wavedrom/c-sp-load-store-css.edn[]
+[[c-sp-load-store-css]]
+//.Stack-Pointer-Based Loads and Stores--these instructions use the CSS format.
+
+这些指令采用 CSS 格式。
+
+[#norm:c-swsp_op]##insn:c.swsp[] 将寄存器 __rs2__ 中的 32 位值存入内存。它将经__零__扩展的偏移量乘以 4，再与栈指针 `x2` 相加，得到有效地址。该指令展开为 insn:sw[rs2,offset(x2)]。##
+
+[#norm:c-sdsp_op]##insn:c.sdsp[] 是 XLEN=64 专用指令，将寄存器 __rs2__ 中的 64 位值存入内存。它将经__零__扩展的偏移量乘以 8，再与栈指针 `x2` 相加，得到有效地址。该指令展开为 insn:sd[rs2,offset(x2)]。##
+
+[NOTE]
+====
+函数入口和出口处的寄存器保存/恢复代码在静态代码大小中占相当大比例。ext:zca[] 中基于栈指针的压缩加载和存储可有效将保存/恢复代码的静态大小缩小至原来的一半，同时通过减少动态指令带宽来提高性能。
+
+其他 ISA 常用多重加载和多重存储指令进一步减小保存/恢复代码的大小。我们曾考虑在 RISC-V 中采用这类指令，但注意到其存在以下缺点：
+
+* 这些指令使处理器实现复杂化。
+* 对于虚拟内存系统，某些数据访问的目标可能驻留在物理内存中，而另一些可能不驻留，这需要为已部分执行的指令提供一种新的重启机制。
+* 与 ext:zca[] 的其他指令不同，基础 ISA 中没有与多重加载和多重存储等效的指令。
+* 与 ext:zca[] 的其他指令不同，编译器需要感知这些多重加载和多重存储指令，既要按预期顺序分配寄存器，又要连续且按正确顺序调度这些加载和存储，从而最大限度地提高汇编器或链接器检测出这些指令、并用等效的多重加载或多重存储压缩指令将其替换的可能性。
+* 简单的微体系结构实现会限制如何在多重加载和多重存储指令前后调度其他指令，可能造成性能损失。
+* 对连续寄存器分配的需求可能与 CIW、CL、CS、CA 和 CB 格式所选用的寄存器相冲突。
+
+此外，可通过软件获得大部分收益：将函数序言和尾声代码替换为对公共函数序言和尾声代码的子程序调用。cite:[waterman-phd] 第 5.6 节介绍了这一技术。
+
+尽管我们不采用多重加载和多重存储指令的理由仍然成立，但减小程序代码大小的压力巨大，即使以性能和微体系结构复杂性为代价也在所不惜，因此后来又定义了 ext:zcmp[] 扩展，可将大多数函数序言和尾声分别压缩为 2 字节。
+====
+
+[[_register_based_loads_and_stores]]
+===== 基于寄存器的加载和存储
+
+[[reg-based-ldnstr]]
+include::images/wavedrom/reg-based-ldnstr.edn[]
+//.Compressed, register-based load and stores--these instructions use the CL format.
+(((压缩指令, 基于寄存器的加载和存储)))
+这些指令采用 CL 格式。
+
+[#norm:c-lw_op]##insn:c.lw[] 将内存中的一个 32 位值加载到寄存器 `_rd′_` 中。它将经__零__扩展的偏移量乘以 4，再与寄存器 `_rs1′_` 中的基址相加，得到有效地址。该指令展开为 insn:lw[rd′,offset(rs1′)]。##
+
+[#norm:c-ld_op]##insn:c.ld[] 是 XLEN=64 专用指令，将内存中的一个 64 位值加载到寄存器 `_rd′_` 中。它将经__零__扩展的偏移量乘以 8，再与寄存器 `_rs1′_` 中的基址相加，得到有效地址。该指令展开为 insn:ld[rd′,offset(rs1′)]。##
+
+[[c-cs-format-ls]]
+include::images/wavedrom/c-cs-format-ls.edn[]
+//.Compressed, CS format load and store--these instructions use the CS format.
+(((压缩指令, CS 格式的加载和存储)))
+这些指令采用 CS 格式。
+
+[#norm:c-sw_op]##insn:c.sw[] 将寄存器 `_rs2′_` 中的 32 位值存入内存。它将经__零__扩展的偏移量乘以 4，再与寄存器 `_rs1′_` 中的基址相加，得到有效地址。该指令展开为 insn:sw[rs2′,offset(rs1′)]。##
+
+[#norm:c-sd_op]##insn:c.sd[] 是 XLEN=64 专用指令，将寄存器 `_rs2′_` 中的 64 位值存入内存。它将经__零__扩展的偏移量乘以 8，再与寄存器 `_rs1′_` 中的基址相加，得到有效地址。该指令展开为 insn:sd[rs2′,offset(rs1′)]。##
+
+[[_control_transfer_instructions_2]]
+==== 控制转移指令
+
+ext:zca[] 提供无条件跳转指令和条件分支指令。[#norm:Zca_offsets_mul2]##与基础 RVI 指令一样，所有 ext:zca[] 控制转移指令的偏移量均为 2 字节的整数倍。##
+
+[[c-cj-format-ls]]
+include::images/wavedrom/c-cj-format-ls.edn[]
+//.Compressed, CJ format load and store--these instructions use the CJ format.
+(((压缩指令, CJ 格式的加载和存储)))
+这些指令采用 CJ 格式。
+
+[#norm:c-j_op]##insn:c.j[] 执行无条件控制转移。偏移量经符号扩展后加到 `pc` 上，形成跳转目标地址。因此，insn:c.j[] 的目标地址可位于 {pm}2 KiB 的范围内。该指令展开为 insn:jal[x0,offset]。##
+
+[#norm:c-jal_op]##insn:c.jal[] 是 XLEN=32 专用指令，执行与 insn:c.j[] 相同的操作，但还会将跳转之后那条指令的地址（`pc+2`）写入链接寄存器 `x1`。该指令展开为 insn:jal[x1,offset]。##（参见 <<c-jal-rv32-rationale, 仅支持 XLEN=32 的原因>>。）
+
+[[c-cr-format-ls]]
+include::images/wavedrom/c-cr-format-ls.edn[]
+//.Compressed, CR format load and store--these instructions use the CR format.
+(((压缩指令, CR 格式的加载和存储)))
+这些指令采用 CR 格式。
+
+[#norm:c-jr_op]##insn:c.jr[]（寄存器跳转）执行无条件控制转移，跳转到寄存器 __rs1__ 中的地址。该指令展开为 insn:jalr[x0,0(rs1)]。##[#norm:c-jr_rsv]##insn:c.jr[] 仅在 __rs1__≠`x0` 时有效；__rs1__=`x0` 的编码点保留。##
+
+[#norm:c-jalr_op]##insn:c.jalr[]（寄存器跳转并链接）执行与 insn:c.jr[] 相同的操作，但还会将跳转之后那条指令的地址（`pc`+2）写入链接寄存器 `x1`。该指令展开为 insn:jalr[x1,0(rs1)]。##[#norm:c-jalr_ebreak]##insn:c.jalr[] 仅在 __rs1__≠`x0` 时有效；__rs1__=`x0` 的编码点对应 insn:c.ebreak[] 指令。##
+
+[NOTE]
+====
+严格地说，insn:c.jalr[] 并不能精确展开为一条基础 RVI 指令，因为与 PC 相加形成链接地址的值是 2，而基础 ISA 中为 4；但在基础微体系结构中同时支持 2 字节和 4 字节这两种偏移量只需极小的改动。
+====
+
+[[c-cb-format-ls]]
+include::images/wavedrom/c-cb-format-ls.edn[]
+//.Compressed, CB format load and store--these instructions use the CB format.
+(((压缩指令, CB 格式的加载和存储)))
+这些指令采用 CB 格式。
+
+[#norm:c-beqz_op]##insn:c.beqz[] 执行条件控制转移。偏移量经符号扩展后加到 `pc` 上，形成分支目标地址。因此，其目标地址可位于 {pm}256 B 的范围内。寄存器 __rs1′__ 中的值为零时，insn:c.beqz[] 进行分支跳转。该指令展开为 insn:beq[rs1′,x0,offset`]。##
+
+[#norm:c-bnez_op]##insn:c.bnez[] 的定义与之类似，但当 __rs1′__ 中含有非零值时才进行分支跳转。该指令展开为 insn:bne[rs1′,x0,offset`]。##
+
+[[_integer_computational_instructions_3]]
+==== 整数计算指令
+
+ext:zca[] 提供若干用于整数算术运算和常量生成的指令。
+
+[[_integer_constant_generation_instructions]]
+===== 整数常量生成指令
+
+这两条常量生成指令均采用 CI 指令格式，并可指定任意整数寄存器作为目的寄存器。
+
+[[c-integer-const-gen]]
+include::images/wavedrom/c-integer-const-gen.edn[]
+//.Integer constant generation format.
+(((压缩指令, 整数常量生成)))
+
+[#norm:c-li_op]##insn:c.li[] 将经符号扩展的 6 位立即数 __imm__ 加载到寄存器 __rd__ 中。该指令展开为 insn:addi[rd,x0,imm]。##[#norm:c-li_hint]##__rd__=`x0` 的 insn:c.li[] 编码点为 HINT。##
+
+[#norm:c-lui_op]##insn:c.lui[] 将非零 6 位立即数字段加载到目的寄存器的第 17～12 位，将低 12 位清零，并将第 17 位符号扩展到目的寄存器的所有更高位。该指令展开为 insn:lui[rd,imm]。##[#norm:c-lui_rsv]##insn:c.lui[] 仅在 __rd__≠`x2` 且立即数不为零时有效。__imm__=0 的编码点保留。__rd__=`x2` 且 __imm__≠0 的编码点对应 insn:c.addi16sp[] 指令。##[#norm:c-lui_hint]##__rd__=`x0` 且 __imm__≠0 的编码点为 HINT。##
+
+[[_integer_register_immediate_operations]]
+===== 整数寄存器-立即数操作
+
+这些整数寄存器-立即数操作采用 CI 格式编码，对整数寄存器和 6 位立即数执行运算。
+
+[[c-integer-register-immediate]]
+include::images/wavedrom/c-int-reg-immed.edn[]
+//.Integer register-immediate format.
+(((压缩指令, 整数寄存器-立即数)))
+[#norm:c-addi_op]##insn:c.addi[] 将经符号扩展的非零 6 位立即数与寄存器 __rd__ 中的值相加，再将结果写入 __rd__。该指令展开为 insn:addi[rd,rd,imm]。##[#norm:c-addi_hint]##__rd__≠0 且 __imm__=0 的编码点为 HINT。##[#norm:c-addi_nop]##__rd__=`x0` 的编码点编码 insn:c.nop[] 指令，其中 __imm__≠0 的编码点为 HINT。##
+
+
+[#norm:c-addiw_op]##insn:c.addiw[] 是 XLEN=64 专用指令，执行相同的计算，但产生 32 位结果，然后将结果符号扩展到 64 位。该指令展开为 insn:addiw[rd,rd,imm]。insn:c.addiw[] 的立即数可为零，此时对应 insn:sext.w[rd]。##[#norm:c-addiw_rsv]##insn:c.addiw[] 仅在 __rd__≠`x0` 时有效；__rd__=`x0` 的编码点保留。##
+
+[#norm:c-addi16sp_op]##insn:c.addi16sp[]（栈指针加立即数）与 insn:c.lui[] 共用操作码，但目的字段为 `x2`。insn:c.addi16sp[] 将经符号扩展的非零 6 位立即数加到栈指针（`sp=x2`）的值上，其中立即数经过缩放，用于表示 [-512, 496] 范围内 16 的整数倍。insn:c.addi16sp[] 用于在函数序言和尾声中调整栈指针。该指令展开为 insn:addi[x2,x2,nzimm]。##[#norm:c-addi16sp_rsv]##insn:c.addi16sp[] 仅在 __nzimm__≠0 时有效；__nzimm__=0 的编码点保留。##
+
+[NOTE]
+====
+在标准 RISC-V 调用约定中，栈指针 `sp` 始终按 16 字节对齐。
+====
+
+[[c-ciw]]
+include::images/wavedrom/c-ciw.edn[]
+//.CIW format.
+(((压缩指令, CIW)))
+[#norm:c-addi4spn_op]##insn:c.addi4spn[]（栈指针加立即数，非破坏性）是一条 CIW 格式指令，将经__零__扩展的非零立即数乘以 4，加到栈指针 `x2` 上，并将结果写入 `rd′`。该指令用于生成指向栈上分配变量的指针，并展开为 insn:addi[rd′,x2,nzuimm]。##[#norm:c-addi4spn_rsv]##insn:c.addi4spn[] 仅在 __nzuimm__≠0 时有效；__nzuimm__=0 的编码点保留。##
+
+[[c-ci]]
+include::images/wavedrom/c-ci.edn[]
+//.CI format.
+(((压缩指令, CI)))
+[#norm:c-slli_op]##insn:c.slli[] 是一条 CI 格式指令，对寄存器 __rd__ 中的值进行逻辑左移，然后将结果写入 __rd__。移位量编码在 __shamt__ 字段中。该指令展开为 insn:slli[rd,rd,shamt]。##
+
+[#norm:c-slli_hint]##insn:c.slli[] 中 __shamt__=0 或 __rd__=`x0` 的编码点为 HINT。##
+
+[#norm:c-slli_shamt5]##对于 XLEN=32，__shamt[5]__ 应为零；__shamt[5]__=1 的编码点指定用于自定义扩展。##
+
+[[c-srli-srai]]
+
+include::images/wavedrom/c-srli-srai.edn[]
+//.C-SRLI-SRAI format.
+(((压缩指令, C.SRLI, C.SRAI)))
+[#norm:c-srli_op]##insn:c.srli[] 是一条 CB 格式指令，对寄存器 __rd′__ 中的值进行逻辑右移，然后将结果写入 __rd′__。移位量编码在 __shamt__ 字段中。该指令展开为 insn:srli[rd′,rd′,shamt]。##
+
+[#norm:c-srli_hint]##insn:c.srli[] 中 __shamt__=0 的编码点为 HINT。##
+
+[#norm:c-srli_shamt5]##对于 XLEN=32，__shamt[5]__ 应为零；__shamt[5]__=1 的编码点指定用于自定义扩展。##
+
+[#norm:c-srai_op]##insn:c.srai[] 的定义与 insn:c.srli[] 类似，但执行算术右移。该指令展开为 insn:srai[rd′,rd′,shamt]。##
+
+[NOTE]
+====
+左移通常比右移更频繁，因为左移经常用于缩放地址值。因此，分配给右移的编码空间较少，并将其置于所有其他立即数都进行符号扩展的编码象限中。
+====
+[[c-andi]]
+include::images/wavedrom/c-andi.edn[]
+//.C.ANDI format
+(((压缩指令, C.ANDI)))
+[#norm:c-andi_op]##insn:c.andi[] 是一条 CB 格式指令，将寄存器 __rd′__ 中的值与经符号扩展的 6 位立即数进行按位与运算，然后将结果写入 __rd′__。该指令展开为 insn:andi[rd′,rd′,imm]。##
+
+[[_integer_register_register_operations_2]]
+===== 整数寄存器-寄存器操作
+
+[[c-cr]]
+include::images/wavedrom/c-int-reg-to-reg-cr-format.edn[]
+//C.CR format
+((((压缩指令. C.CR))))
+这些指令使用 CR 格式。
+
+[#norm:c-mv_op]##insn:c.mv[] 将寄存器 __rs2__ 中的值复制到寄存器 __rd__。该指令展开为 insn:add[rd,x0,rs2]。##
+[#norm:c-mv_jr]##仅当 __rs2__≠`x0` 时，insn:c.mv[] 才有效；__rs2__=`x0` 的编码点对应 insn:c.jr[] 指令。##
+[#norm:c-mv_hint]##__rs2__≠`x0` 且 __rd__=`x0` 的编码点为 HINT。##
+
+[NOTE]
+====
+insn:c.mv[] 展开后的指令不同于规范的 insn:mv[] 伪指令，后者改用 insn:addi[]。对 insn:mv[] 进行特殊处理的实现（例如使用寄存器重命名硬件）可能会发现，以增加少量硬件开销为代价，将 insn:c.mv[] 展开为 insn:mv[] 而非 insn:add[] 更为方便。
+====
+
+[#norm:c-add_op]##insn:c.add[] 将寄存器 __rd__ 和 __rs2__ 中的值相加，并将结果写入寄存器 __rd__。该指令展开为 insn:add[rd,rd,rs2]。##
+[#norm:c-add_val]##仅当 __rs2__≠`x0` 时，insn:c.add[] 才有效；__rs2__=`x0` 的编码点对应 insn:c.jalr[] 和 insn:c.ebreak[] 指令。##
+[#norm:c-add_hint]##__rs2__≠`x0` 且 __rd__=`x0` 的编码点为 HINT。##
+
+[[c-ca]]
+include::images/wavedrom/c-int-reg-to-reg-ca-format.edn[]
+//C.CA format
+((((压缩指令. C.CA))))
+这些指令使用 CA 格式。
+
+[#norm:c-and_op]##insn:c.and[] 对寄存器 __rd′__ 和 __rs2′__ 中的值进行按位与（`AND`）运算，然后将结果写入寄存器 __rd′__。该指令展开为 insn:and[rd′,rd′,rs2′]。##
+
+[#norm:c-or_op]##insn:c.or[] 对寄存器 __rd′__ 和 __rs2′__ 中的值进行按位或（`OR`）运算，然后将结果写入寄存器 __rd′__。该指令展开为 insn:or[rd′,rd′, rs2′]。##
+
+[#norm:c-xor_op]##insn:c.xor[] 对寄存器 __rd′__ 和 __rs2′__ 中的值进行按位异或（`XOR`）运算，然后将结果写入寄存器 __rd′__。该指令展开为 insn:xor[rd′,rd′,rs2′]。##
+
+[#norm:c-sub_op]##insn:c.sub[] 用寄存器 __rd′__ 中的值减去寄存器 __rs2′__ 中的值，然后将结果写入寄存器 __rd′__。该指令展开为 insn:sub[rd′,rd′,rs2′]。##
+
+[#norm:c-addw_op]##insn:c.addw[] 是仅适用于 XLEN=64 的指令，将寄存器 __rd′__ 和 __rs2′__ 中的值相加，对和低 32 位进行符号扩展，然后将结果写入寄存器 __rd′__。该指令展开为 insn:addw[rd′,rd′,rs2′]。##
+
+[#norm:c-subw_op]##insn:c.subw[] 是仅适用于 XLEN=64 的指令，用寄存器 __rd′__ 中的值减去寄存器 __rs2′__ 中的值，对差的低 32 位进行符号扩展，然后将结果写入寄存器 __rd′__。该指令展开为 insn:subw[rd′,rd′,rs2′]。##
+
+[NOTE]
+====
+这 6 条指令各自带来的节省并不多，但占用的编码空间较少，实现也很直接；作为一组，它们能显著提升静态和动态压缩效果。
+====
+
+[[_defined_illegal_instruction]]
+===== 已定义的非法指令
+
+[[c-def-illegal-inst]]
+include::images/wavedrom/c-def-illegal-inst.edn[]
+((((压缩指令. C.DIINST))))
+[#norm:Zca_illegal]##所有位均为 0 的 16 位指令永久保留为非法指令。##
+
+[NOTE]
+====
+将全零指令保留为非法指令，有助于在试图执行已清零或不存在的内存区域时触发陷阱。任何非标准扩展都不应重新定义全零值。同样，将所有位均为 1 的指令（在 RISC-V 可变长度编码方案中对应很长的指令）保留为非法指令，以捕获不存在内存区域中常见的另一种值。
+====
+
+[[_nop_instruction]]
+===== NOP 指令
+
+[[c-nop-instr]]
+include::images/wavedrom/c-nop-instr.edn[]
+((((压缩指令. C.NOPINSTR))))
+[#norm:c-nop_op]##insn:c.nop[] 是一条 CI 格式指令，除推进 `pc` 和递增任何适用的性能计数器外，不改变任何用户可见状态。insn:c.nop[] 展开为 insn:nop[]。##
+[#norm:c-nop_hint]##__imm__≠0 的 insn:c.nop[] 编码点用于编码 HINT。##
+
+[[insn:c.ebreak]]
+===== 断点指令
+
+include::images/wavedrom/c-breakpoint-instr.edn[]
+((((压缩指令. C.BREAKPOINTINSTR))))
+[#norm:c-ebreak_op]##调试器能使用 insn:c.ebreak[] 指令（该指令展开为 insn:ebreak[]），使控制返回调试环境。insn:c.ebreak[] 与 insn:c.add[] 指令共享操作码，但 __rd__ 和 __rs2__ 均为零，因此也能使用 `CR` 格式。##
+
+[[_usage_of_compressed_instructions_in_insnlrinsnsc_sequences]]
+==== 压缩指令在 insn:lr[]/insn:sc[] 序列中的用法
+
+在支持 ext:zca[] 扩展的实现上，对于按 <<sec:lrscseq>> 所述允许用在受限 insn:lr[]/insn:sc[] 序列内的指令，其压缩形式也允许用在受限 insn:lr[]/insn:sc[] 序列内。
+
+[NOTE]
+====
+这意味着，任何声称同时支持 extlink:a[] 和 ext:zca[] 扩展的实现都应确保，包含有效 ext:zca[] 指令的 insn:lr[]/insn:sc[] 序列最终能够完成。
+====
+
+[[rvc-hints]]
+==== HINT 指令
+
+[#norm:Zca_hints]##ext:zca[] 的部分编码空间保留用于微体系结构 HINT。与 RV32I 基础 ISA 中的 HINT（见 <<rv32i-hints>>）一样，这些指令除推进 `pc` 和递增任何适用的性能计数器外，不修改任何架构状态。在忽略 HINT 的实现上，HINT 按空操作执行。##
+
+ext:zca[] HINT 编码为不修改架构状态的计算指令，要么是因为 __rd__=`x0`（例如 insn:c.add[x0,t0]），要么是因为写入 __rd__ 的只是其自身值的副本（例如 insn:c.addi[t0,0]）。
+
+[NOTE]
+====
+选择这种 HINT 编码方式，是为了让简单实现能完全忽略 HINT，而将 HINT 作为普通的计算指令执行；该指令恰好不会改变架构状态。
+====
+
+ext:zca[] HINT 不一定展开为对应的 RVI HINT。例如，insn:c.add[x0,a0] 编码的 HINT 可能与 insn:add[x0,x0,a0] 编码的 HINT 不同。
+
+[NOTE]
+====
+不要求 ext:zca[] HINT 展开为 RVI HINT 的主要原因是，HINT 不太可能像其所基于的计算指令那样压缩。此外，将 ext:zca[] 和 RVI 的 HINT 映射解耦，可把稀缺的 ext:zca[] HINT 空间分配给最常用的 HINT，尤其是适合宏操作融合的 HINT。
+====
+
+<<norm:Zca_hints_tbl>> 列出了所有 ext:zca[] HINT 编码点。对于 XLEN=32，HINT 空间的 78% 保留用于标准 HINT。其余 HINT 空间指定用于自定义 HINT；该子空间中将永远不会定义标准 HINT。
+
+[[norm:Zca_hints_tbl]]
+.ext:zca[] HINT 指令
+[cols="<,<,>,<",options="header",]
+|===
+|指令 |约束 |编码点 |用途
+
+|insn:c.nop[] |_imm_≠0 |63 .6+.^|__保留供未来标准使用__
+
+|insn:c.addi[] | _rd_≠`x0`，_imm_=0 |31
+
+|insn:c.li[] | _rd_=`x0` |64
+
+|insn:c.lui[] | _rd_=`x0`，_imm_≠0 |63
+
+|insn:c.mv[] | _rd_=`x0`，_rs2_≠`x0` |31
+
+|insn:c.add[] | _rd_=`x0`，_rs2_≠`x0`，_rs2_≠`x2-x5` | 27
+
+|insn:c.add[] | _rd_=`x0`，_rs2_=`x2-x5` |4|(rs2=x2) insn:c.ntl.p1[] (rs2=x3) insn:c.ntl.pall[] (rs2=x4) insn:c.ntl.s1[] (rs2=x5) insn:c.ntl.all[]
+
+|insn:c.slli[] |_rd_=`x0` 或 _shamt_=0 |63 (RV32), 95 (RV64)  .3+.^|__指定用于自定义用途__
+
+|insn:c.srli[] | _shamt_=0 |8
+
+|insn:c.srai[] | _shamt_=0 |8
+|===
+
+[[_extzca_instruction_set_listings]]
+==== ext:zca[] 指令集列表
+
+<<norm:Zca_opcode_map_tbl>> 给出了压缩扩展主要操作码的映射。表中每一行对应编码空间的一个象限。最低有效 2 位均置位的最后一个象限，对应宽度大于 16 位的指令，包括基础 ISA 中的指令。若干指令仅对特定操作数有效；操作数无效时，相应编码会标记为 __RES__，表示该操作码保留供未来标准扩展使用；标记为 __Custom__，表示该操作码指定用于自定义扩展；或标记为 __HINT__，表示该操作码保留用于微体系结构 HINT（见 <<rvc-hints>>）。
+
+<<<
+
+[[norm:Zca_opcode_map_tbl]]
+.ext:zca[] 操作码映射
+[%autowidth,float="center",align="center",cols=">,^,^,^,^,^,^,^,^,^,<"]
+|===
+2+>|inst[15:13] +
+inst[1:0] ^.^s|000 ^.^s|001 ^.^s|010 ^.^s|011 ^.^s|100 ^.^s|101 ^.^s|110 ^.^s|111 |
+
+2+>.^|00 .^|ADDI4SPN ^.^|FLD +
+FLD ^.^| LW ^.^| FLW +
+LD ^.^| __保留__ ^.^| FSD +
+FSD ^.^| SW ^.^| FSW +
+SD
+^.^| RV32 +
+RV64
+
+2+>.^|01 ^.^|ADDI ^.^|JAL +
+ADDIW ^.^|LI ^.^|LUI/ADDI16SP ^.^|MISC-ALU ^.^|J ^.^|BEQZ ^.^|BNEZ ^.^|RV32 +
+RV64
+
+2+>.^|10 ^.^|SLLI ^.^|FLDSP +
+FLDSP ^.^|LWSP ^.^|FLWSP +
+LDSP ^.^|J[AL]R/MV/ADD ^.^|FSDSP +
+FSDSP ^.^|SWSP ^.^|FSWSP +
+SDSP ^.^|RV32 +
+RV64
+
+2+>.^|11 9+^|>16b
+|===
+
+<<rvc-instr-table0>>、<<rvc-instr-table1>> 和 <<rvc-instr-table2>> 列出了 ext:zca[] 指令。
+
+[[rvc-instr-table0]]
+.ext:zca[] Instruction listing, Quadrant 0
+include::images/bytefield/rvc-instr-quad0.edn[]
+
+[[rvc-instr-table1]]
+.ext:zca[] Instruction listing, Quadrant 1
+include::images/bytefield/rvc-instr-quad1.edn[]
+
+[[rvc-instr-table2]]
+.ext:zca[] Instruction listing, Quadrant 2
+include::images/bytefield/rvc-instr-quad2.edn[]

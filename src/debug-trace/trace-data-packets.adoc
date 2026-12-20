@@ -1,0 +1,359 @@
+[[dataTracePackets]]
+== 数据跟踪编码器输出数据包
+
+应能将数据跟踪数据包与指令跟踪数据包区分开来，具体区分方式取决于跟踪传输基础设施。可采用多种方式：一种方式是使用不同的 ID 发出指令跟踪和数据跟踪（例如，使用 ATB 传输时采用不同的 *ATID* 值）。或者，可在数据包封装中使用一个附加字段（Siemens 使用 2 位 *msg_type* 字段来区分来自同一源的不同跟踪类型）。
+
+默认情况下，所有数据跟踪数据包均同时包含地址和数据。不过，为尽量减少跟踪带宽，可通过运行时配置选项不包含地址或数据。例如，若过滤器配置为仅跟踪特定的数据访问地址，则无需在跟踪中报告地址。或者，用户可能只想知道访问了哪些位置，而不关心数据值。地址或数据是否省略的信息不编码在数据包本身中，因为该信息不会动态变化，对其进行编码会降低编码效率。宜在格式 3、子格式 3 的支持数据包中报告运行时配置（见 <<sec:format33>>）。以下各节给出了所有 3 种情形的示例。
+
+如 <<sec:DataInterfaceRequirements>> 所述，RISC-V 硬件线程与编码器之间支持 2 种不同的信令协议：“统一”（_unified_）和“分离”（_split_）。相应地，定义了统一和分离两类跟踪数据包。
+
+[NOTE]
+====
+在下列表格中，“clog2”是“ceiling of log2”的缩写。
+====
+
+[[sec:data-loadstore]]
+=== 加载与存储
+
+[[sec:loadstore-format]]
+==== format 字段
+
+数据跟踪数据包的类型通过 *format* 字段区分。若仅支持统一加载和存储，此字段宽 2 位；否则宽 3 位。
+
+统一加载与分离加载的请求阶段共用同一个编码，因为编码器仅支持其中一种，具体由可发现参数指示。
+
+与自身大小对齐的数据访问（例如，与 32 位字边界对齐的 32 位加载）预计十分常见。在这种情况下，不报告地址中冗余的最低有效位可提高编码效率。
+
+.含地址和数据的统一加载或存储数据包格式
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段名* | *位数* | *描述*
+|*format* | 2 或 3 | 事务类型： +
+000：统一加载或分离加载地址，地址对齐 +
+001：统一加载或分离加载地址，地址非对齐 +
+010：存储，地址对齐 +
+011：存储，地址非对齐 +
+（其他编码选择其他数据包格式）
+|*size* | max(1, clog2(clog2( _data_width_p_/8 + 1))) | 传输大小为 2^*size*^ 字节
+|*diff* | 2 | 00：完整地址和数据（同步） +
+01：差分地址，XOR 压缩数据 +
+10：差分地址，完整数据 +
+11：差分地址，差分数据
+|*data_len* | *size* | 数据字节数为 *data_len* + 1
+|*data* | 8 * (*data_len* + 1) | 数据
+|*address* | _daddress_width_p_ | 若格式为非对齐，则为字节地址；否则将其左移 *size* 位以恢复字节地址
+|===
+
+.仅含地址的统一加载或存储数据包格式
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段名* | *位数* | *描述*
+|*format* | 2 或 3 | 事务类型 +
+000：统一加载或分离加载地址，地址对齐 +
+001：统一加载或分离加载地址，地址非对齐 +
+010：存储，地址对齐 +
+011：存储，地址非对齐 +
+（其他编码选择其他数据包格式）
+|*size* | max(1, clog2(clog2( _data_width_p_/8 + 1))) | 传输大小为 2^*size*^ 字节
+|*diff* | 1 | 0：完整地址（同步） +
+1：差分地址
+|*address* | _daddress_width_p_ | 若格式为非对齐，则为字节地址；否则将其左移 *size* 位以恢复字节地址
+|===
+
+[[tab:te_datadx0y2]]
+.仅含数据的统一加载或存储数据包格式
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段名* | *位数* | *描述*
+|*format* | 2 或 3 | 事务类型 +
+000：统一加载或分离加载地址，地址对齐 +
+001：统一加载或分离加载地址，地址非对齐 +
+010：存储，地址对齐 +
+011：存储，地址非对齐 +
+（其他编码选择其他数据包格式）
+|*size* | max(1, clog2(clog2( _data_width_p_/8 + 1))) | 传输大小为 2^*size*^ 字节
+|*diff* | 1 或 2 | 00：完整数据（同步） +
+01：压缩数据（若为 2 位字段，则采用 XOR） +
+10：保留 +
+11：差分数据
+|*data* | _data_width_p_ | 数据
+|===
+
+.分离加载的数据包格式 - 仅含地址
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段名* | *位数* | *描述*
+|*format* | 3 | 事务类型 +
+000：统一加载或分离加载地址，地址对齐 +
+001：统一加载或分离加载地址，地址非对齐 +
+（其他编码选择其他数据包格式）
+|*size* | max(1, clog2(clog2( _data_width_p_/8 + 1))) | 传输大小为 2^*size*^ 字节
+|*lrid* | _lrid_width_p_ | 加载请求 ID
+|*diff* | 1 | 0：完整地址（同步） +
+1：差分地址
+|*address* | _daddress_width_p_ | 若格式为非对齐，则为字节地址；否则将其左移 *size* 位以恢复字节地址
+|===
+
+.分离加载的数据包格式 - 仅含数据
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段名* | *位数* | *描述*
+|*format* | 3 | 事务类型 +
+100：分离加载数据 +
+（其他编码选择其他数据包格式）
+|*size* | max(1, clog2(clog2( _data_width_p_/8 + 1))) | 传输大小为 2^*size*^ 字节
+|*lrid* | _lrid_width_p_ | 加载请求 ID
+|*resp* | 2 | 00：错误（无数据） +
+01：XOR 压缩数据 +
+10：完整数据 +
+11：差分数据
+|*data* | _data_width_p_ | 数据
+|===
+
+[[sec:loadstore-size]]
+==== size 字段
+
+若最大大小为 64 位（_data_width_p_ < 128），此字段宽 2 位；若更宽，则宽 3 位。
+
+[[sec:loadstore-diff]]
+==== diff 字段
+
+与指令跟踪相比，数据跟踪的压缩选项较为有限。在同步指令跟踪数据包之后，针对给定访问大小的第一个数据跟踪数据包应包含完整（未编码）的数据访问地址。此后，可采用差分方式报告地址（即本次数据访问的地址减去上一次相同大小数据访问的地址）。
+
+同样，在同步指令跟踪数据包之后，针对给定访问大小的第一个数据跟踪数据包应包含完整（未编码）的数据值。此后，可根据哪种方式能得到最高效的表示，选择对数据编码或不编码。实现者可选择提供 XOR 压缩或差分压缩中的一种，或同时提供两种。XOR 压缩实现起来更简单，且无需对大数值执行减法。
+
+若仅提供一种数据压缩类型，则对于 <<tab:te_datadx0y2>>，*diff* 字段可宽 1 位，而非 2 位。
+
+[[sec:loadstore-datalen]]
+==== data_len 字段
+
+无论数据采用何种压缩方式，值全部相同的高位字节都不必包含在数据包中；解码器可通过从接收到的最高有效位进行符号扩展，重建完整位宽的值。若 *data* 不是数据包中的最后一个字段，则由此字段指示 *data* 的宽度。
+
+[[sec:data-atomic]]
+=== 原子操作
+
+[[sec:atomic-size]]
+==== size 字段
+
+严格来说，*size* 可以只有 1 位，因为目前的原子操作不是 32 位就是 64 位。按照常规加载和存储的方式定义该字段，可为未来支持更小原子操作的扩展（专有扩展或其他扩展）预留空间。
+
+.含地址和数据的统一原子操作数据包格式
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段名* | *位数* | *描述*
+|*format* | 3 | 事务类型 +
+110：统一原子操作或分离原子操作地址 +
+（其他编码表示其他数据包格式）
+|*subtype* | 3 | 原子操作子类型 +
+000：交换 +
+001：ADD +
+010：AND +
+011：OR +
+100：XOR +
+101：MAX +
+110：MIN +
+111：保留
+|*size* | max(1, clog2(clog2( _data_width_p_/8 + 1))) | 传输大小为 2^*size*^ 字节
+|*diff* | 2 | 00：完整地址和数据（同步） +
+01：差分地址，XOR 压缩数据 +
+10：差分地址，完整数据 +
+11：差分地址，差分数据
+|*op_len* | *size* | 操作数字节数为 *op_len* + 1
+|*operand* | 8 * (*op_len* + 1) | 操作数。执行运算前的 rs2 值
+|*data_len* | *size* | 数据字节数为 *data_len* + 1
+|*data* | 8 * (*data_len* + 1) | 数据
+|*address* | _daddress_width_p_ | 地址，已对齐并根据 size 编码
+|===
+
+.仅含地址的统一原子操作数据包格式
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段名* | *位数* | *描述*
+|*format* | 3 | 事务类型 +
+110：统一原子操作或分离原子操作地址 +
+（其他编码表示其他数据包格式）
+|*subtype* | 3 | 原子操作子类型 +
+000：交换 +
+001：ADD +
+010：AND +
+011：OR +
+100：XOR +
+101：MAX +
+110：MIN +
+111：条件存储失败
+|*size* | max(1, clog2(clog2( _data_width_p_/8 + 1))) | 传输大小为 2^*size*^ 字节
+|*diff* | 1 | 0：完整地址 +
+1：差分地址
+|*address* | _daddress_width_p_ | 地址，已对齐并根据 size 编码
+|===
+
+.仅含数据的统一原子操作数据包格式
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段名* | *位数* | *描述*
+|*format* | 3 | 事务类型 +
+110：统一原子操作或分离原子操作地址 +
+（其他编码表示其他数据包格式）
+|*subtype* | 3 | 原子操作子类型 +
+000：交换 +
+001：ADD +
+010：AND +
+011：OR +
+100：XOR +
+101：MAX +
+110：MIN +
+111：保留
+|*size* | max(1, clog2(clog2( _data_width_p_/8 + 1))) | 传输大小为 2^*size*^ 字节
+|*diff* | 1 或 2 | 00：完整数据（同步） +
+01：压缩数据（若为 2 位字段，则采用 XOR） +
+10：保留 +
+11：差分数据
+|*op_len* | *size* | 操作数字节数为 *op_len* + 1
+|*operand* | 8 * (*op_len* + 1) | 操作数。执行运算前的 rs2 值
+|*data* | _data_width_p_ | 数据
+|===
+
+[[sec:atomic-diff]]
+==== diff 字段
+
+见 <<sec:loadstore-diff>>。
+
+[[sec:atomic-operand]]
+==== operand 字段
+
+原子操作的操作数值。该值不采用压缩编码，但值全部相同的高位字节不必包含在数据包中；解码器可通过从接收到的最高有效位进行符号扩展，重建完整位宽的值；见 <<sec:atomic-datalen>>。
+
+[[sec:atomic-datalen]]
+==== data_len 和 op_len 字段
+
+分别为 *data* 和 *operand* 字段的宽度。见 *<<sec:loadstore-datalen>>*。
+
+.仅含操作数的分离原子操作数据包格式
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段名* | *位数* | *描述*
+|*format* | 3 | 事务类型 +
+110：统一原子操作或分离原子操作地址 +
+（其他编码表示其他数据包格式）
+|*subtype* | 3 | 原子操作子类型 +
+000：交换 +
+001：ADD +
+010：AND +
+011：OR +
+100：XOR +
+101：MAX +
+110：MIN +
+111：保留
+|*size* | max(1, clog2(clog2( _data_width_p_/8 + 1))) | 传输大小为 2^*size*^ 字节
+|*lrid* | _lrid_width_p_ | 加载请求 ID
+|*diff* | 1 或 2 | 00：完整地址和数据（同步） +
+01：差分地址，XOR 压缩数据 +
+10：差分地址，完整数据 +
+11：差分地址，差分数据
+|*op_len* | *size* | 操作数字节数为 *op_len* + 1
+|*operand* | 8 * (*op_len* + 1) | 操作数。执行运算前的 rs2 值
+|*address* | _daddress_width_p_ |地址，已对齐并根据 size 编码
+|===
+
+.仅含数据的分离原子加载数据包格式
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段名* | *位数* | *描述*
+|*format* | 3 | 事务类型 +
+110：分离原子操作数据；其他编码表示其他数据包格式
+|*lrid* | _lrid_width_p_ | 加载请求 ID
+|*resp* | 2 | 00：错误（无数据） +
+01：XOR 压缩数据 +
+10：完整数据 +
+11：差分数据
+|*data_len* | *size* | 操作数的字节数为 _data_len + 1_。若 resp 指示错误，则不包含此字段（对 *resp* 的最高有效位进行符号扩展）
+|*data* | 8 * (*data_len* + 1) | 数据。若 resp 指示错误，则不包含此字段（对 *resp* 的最高有效位进行符号扩展）
+|===
+
+
+[[sec:data-csr]]
+=== CSR
+
+.含地址、数据和操作数的统一 CSR 数据包格式
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段名* | *位数* | *描述*
+|*format* | 3 | 事务类型 +
+101：CSR +
+（其他编码表示其他数据包格式）
+|*subtype* | 2 | CSR 子类型 +
+00：RW +
+01：RS +
+10：RC +
+11：保留
+|*diff* | 1 或 2 | 00：完整数据（同步） +
+01：压缩数据（若为 2 位字段，则采用 XOR） +
+10：保留 +
+11：差分数据
+|*data_len* | 2 或 3 | 数据字节数为 *data_len* + 1
+|*data* | 8 * (*data_len* 1) | 数据
+|*addr_msbs* | 6 | 地址[11:6]
+|*op_len* | 2 或 3 | 操作数字节数为 *op_len* + 1
+|*operand* | 8 * (*op_len* + 1) | 操作数。执行运算前的 rs1 值
+|*addr_lsbs* | 6 | 地址[5:0]
+|===
+
+[[sec:csr-diff]]
+==== diff 字段
+
+见 <<sec:loadstore-diff>>。
+
+[[sec:csr-operand]]
+==== operand 字段
+
+见 <<sec:atomic-operand>>。
+
+[[sec:csr-datalen]]
+==== data_len 和 op_len 字段
+
+硬件线程的 CSR 为 32 位时宽 2 位，为 64 位时宽 3 位。分别为 *data* 和 *operand* 字段的宽度。见 <<sec:loadstore-datalen>>。
+
+[[sec:csr-addr]]
+==== addr 字段
+
+地址分为两部分，最后输出 6 个最低有效位，因为这些位更有可能在压缩时被省略。
+
+.含地址和只读数据的统一 CSR 数据包格式（由 addr[11:10] = 11 确定）
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段名* | *位数* | *描述*
+|*format* | 3 | 事务类型 +
+101：CSR +
+其他编码表示其他数据包格式
+|*subtype* | 2 | CSR 子类型 +
+00：RW +
+01：RS +
+10：RC +
+11：保留
+|*diff* | 1 或 2 | 00：完整数据（同步） +
+01：压缩数据（若为 2 位字段，则采用 XOR） +
+10：保留 +
+11：差分数据
+|*data_len* | 2 或 3 | 数据字节数为 *data_len* + 1
+|*data* | 8 * (*data_len* + 1) | 数据
+|*addr_msbs* | 6 | 地址[11:6]
+|*addr_lsbs* | 6 | 地址[5:0]
+|===
+
+.仅含地址的统一 CSR 数据包格式
+[%autowidth,align="center",float="center",cols="<,<,<",options="header"]
+|===
+| *字段名* | *位数* | *描述*
+|*format* | 3 | 事务类型 +
+101：CSR +
+其他编码表示其他数据包格式
+|*subtype* | 3 | CSR 子类型 +
+00：RW +
+01：RS +
+10：RC +
+11：保留
+|*diff* | 0 或 1 | 0：完整地址 +
+1：差分地址
+|*addr_msbs* | 6 | 地址[11:6]
+|*addr_lsbs* | 6 | 地址[5:0]
+|===

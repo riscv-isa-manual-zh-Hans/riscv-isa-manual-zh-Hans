@@ -1,0 +1,5 @@
+[[sscounterenw]]
+=== Sscounterenw 计数器使能可写性扩展，版本 1.0
+
+[[norm:Sscounterenw_hpmcounter_scounteren]]
+若实现 Sscounterenw 扩展，则对于任何并非只读为零的 `hpmcounter`，`scounteren` 中的对应位均应可写。

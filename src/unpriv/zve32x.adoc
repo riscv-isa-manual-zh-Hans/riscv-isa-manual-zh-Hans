@@ -1,0 +1,30 @@
+[[ext:zve32x]]
+=== ext:zve32x[] 32 位整数向量扩展
+
+本节介绍 ext:zve32x[]，即用于 8 位、16 位和 32 位整数及定点类型的向量扩展。[#norm:Zve_xlen]##ext:zve32x[] 与当前已定义的所有基础 ISA 兼容。##
+
+ext:zve32x[] 扩展要求 VLEN 大于或等于 ELEN。
+
+[#norm:Zve_precise_traps]##ext:zve32x[] 扩展支持精确陷阱。##
+
+NOTE: 目前没有处理非精确陷阱的标准机制，因此标准扩展应提供精确陷阱。
+
+[#norm:Zve_eew]##ext:zve32x[] 支持 EEW 为 8、16 和 32。##
+
+ext:zve32x[] 支持向量配置指令（<<sec-vector-config>>）。
+
+ext:zve32x[] 支持所有向量加载和存储指令（<<sec-vector-memory>>）。
+
+ext:zve32x[] 支持所有向量整数指令（<<sec-vector-integer>>）。
+
+ext:zve32x[] 支持所有向量定点算术指令（<<sec-vector-fixed-point>>）。
+
+ext:zve32x[] 支持所有向量整数单宽度和加宽归约操作（<<sec-vector-integer-reduce>>、<<sec-vector-integer-reduce-widen>>）。
+
+ext:zve32x[] 支持所有向量掩码指令（<<sec-vector-mask>>）。
+
+[#norm:Zve32x_Zve64x_nsupport_freg]##ext:zve32x[] 支持所有向量整数置换指令（<<sec-vector-integer-permute>>）。##
+
+[#norm:Zve32x_dependent_Zicsr]##ext:zve32x[] 扩展依赖于 ext:zicsr[] 扩展。##
+
+//

@@ -1,0 +1,6 @@
+[[ext:zbkc]]
+=== ext:zbkc[] 密码学无进位乘法扩展
+
+无进位乘法是 GF(2) 上多项式环中的乘法。[#norm:Zbkc_insns]##本扩展是 ext:zbc[] 扩展的子集，仅提供 insn:clmul[] 和 insn:clmulh[]。##这两条指令是高效实现 GHASH 操作所必需的关键指令，而 GHASH 是 AES-GCM 认证加密方案等某些密码工作负载中的关键操作。有关这两条指令的更多细节，见 ext:zbc[]。
+
+//

@@ -1,0 +1,9 @@
+[appendix]
+[[app:code-examples]]
+== RISC-V 汇编代码示例
+
+本附录包含各种 RISC-V 扩展的代码示例，其中包括库例程的实现，这些实现预期能在多种 RISC-V 实现上高效运行。
+
+include::atomics-examples.adoc[]
+include::bitmanip-examples.adoc[]
+include::vector-examples.adoc[]

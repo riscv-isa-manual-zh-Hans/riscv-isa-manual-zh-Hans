@@ -1,0 +1,132 @@
+[[ext:zfbfmin]]
+=== 用于 BF16 转换的 ext:zfbfmin[] 扩展
+
+本扩展提供实现 BF16 格式标量支持所需的最小指令集。由于可在 BF16 值与 FP32 值之间进行转换，该扩展使 BF16 能用作交换格式。
+
+本扩展依赖于 ext:f[] 扩展。
+
+本扩展包含 6 条指令：下文定义的 insn:fcvt.bf16.s[] 和 insn:fcvt.s.bf16[] 指令，以及 extlink:zfh[] 中定义的 insn:flh[]、insn:fsh[]、insn:fmv.x.h[] 和 insn:fmv.h.x[] 指令。
+
+[NOTE]
+====
+虽然转换指令通常涵盖所有受支持的格式，但在这些扩展中，由于面向特定用例，我们仅支持 BF16 与 FP32 之间的转换。这些扩展旨在支持将 BF16 值用作 FP32 值的低精度版本的情形；在这种情形下，使用 BF16 可使存储、带宽和计算方面均获得 2 倍优势。在此用例中，通常将 BF16 值彼此相乘，并累加到 FP32 总和中。这些总和通常先转换为 BF16，再用作后续输入。对 BF16 值的运算可在 CPU 或松散耦合的协处理器上执行。
+
+后续扩展可能支持原生 BF16 算术运算。此类扩展可添加更多转换指令，使所有受支持的格式均可与 BF16 相互转换。
+====
+
+[NOTE]
+====
+BF16 加、减、乘、除和平方根运算可通过以下方式忠实模拟：将 BF16 操作数转换为单精度，使用单精度算术执行运算，然后转换回 BF16。使用此方法执行 BF16 融合乘加时，对于 RNE 和 RMM 舍入模式，某些输入的结果可能相差 1 ulp。
+
+
+可以模拟 BF16 与比 FP32 更宽的格式之间的转换。要合成从 BF16 进行的精确扩宽转换，可先转换为 FP32，再从 FP32 转换为目标精度。要合成缩窄到 BF16 的转换，可先通过一系列减半步骤转换为 FP32，再从 FP32 转换为 BF16。与上述融合乘加指令一样，对于 RNE 和 RMM 舍入模式，这种将值转换为 BF16 的方法在某些输入下可能产生 1 ulp 的误差。
+====
+
+[[_bf16_number_format]]
+==== BF16 数值格式
+
+BF16 位::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'frac'},
+{bits: 8, name: 'expo'},
+{bits: 1, name: 'S'},
+]}
+....
+
+虽然 BF16 不是 IEEE 754 __标准__ 格式，但它是 IEEE 754-2008 定义的有效浮点格式，基数为 2，有效数位数为 8，最大指数为 127。
+
+[[norm:bf16_subnorm]]
+本章定义的 BF16 计算指令支持 IEEE 754-2008 的所有特性，包括所有舍入模式、非规格化输入和输出、上溢和下溢以及默认异常处理。微小性在舍入后检测。
+
+[[norm:bf16_canonical_nan]]
+(((NaN, canonical, bfloat16)))
+对于 BF16，规范 NaN 对应的编码模式为 `0x7fc0`。
+
+BF16 值保存在 `f` 寄存器中时采用 NaN 装箱，如 <<nanboxing>> 所述。
+
+[[_insnfcvt_bf16_s]]
+==== insn:fcvt.bf16.s[]
+
+Synopsis::
+Convert FP32 value to a BF16 value
+
+Mnemonic::
+insn:fcvt.bf16.s[rd,rs1]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: '1010011', attr: ['OP-FP']},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 'rm'},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: '01000', attr: ['bf16.s']},
+{bits: 2, name: '10', attr: ['h']},
+{bits: 5, name: '01000', attr: 'fcvt'},
+]}
+....
+
+[NOTE]
+====
+.编码
+虽然此指令的助记符与其他 RISC-V 浮点转换指令一致，但其位 24:20 采用了新编码。
+
+`BF16.S` 和 `H` 用于表示源为 FP32、目标为 BF16。
+====
+
+说明::
+[[norm:fcvt-bf16-s_op]]
+将 FP32 值缩窄转换为 BF16 值。按照 RM 字段指定的模式进行舍入。
+
+本指令与其他浮点到浮点的缩窄转换指令类似。
+
+异常：上溢、下溢、不精确、无效操作
+
+[[_insnfcvt_s_bf16]]
+==== insn:fcvt.s.bf16[]
+
+Synopsis::
+Convert BF16 value to an FP32 value
+
+Mnemonic::
+insn:fcvt.s.bf16[rd,rs1]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: '1010011', attr: ['OP-FP']},
+{bits: 5, name: 'rd'},
+{bits: 3, name: 'rm'},
+{bits: 5, name: 'rs1'},
+{bits: 5, name: '00110', attr: ['bf16']},
+{bits: 2, name: '00', attr: ['s']},
+{bits: 5, name: '01000', attr: 'fcvt'},
+]}
+....
+
+[NOTE]
+====
+.编码
+虽然本指令的助记符与其他 RISC-V 浮点转换指令一致，但位 24:20 使用了新编码，以指示源为 BF16。
+====
+
+说明::
+[[norm:fcvt-s-bf16_op]]
+将 BF16 值转换为 FP32 值。该转换是精确的。
+
+本指令与其他浮点到浮点的扩宽转换指令类似。
+
+[NOTE]
+====
+如果输入为规格化数或无穷大，则将 BF16 编码值左移 16 位，并将最低 16 位写为 0。
+
+将结果的高 `FLEN`-32 位全部写为 1，以对其进行 NaN 装箱。
+====
+
+异常：无效操作
+
+//

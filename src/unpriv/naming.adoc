@@ -1,0 +1,232 @@
+[appendix]
+[[app:naming]]
+== ISA 扩展命名约定
+
+本章介绍 RISC-V ISA 扩展命名方案，该方案用于简要描述硬件实现中包含的指令集合，或应用程序二进制接口（ABI）使用的指令集合。
+[NOTE]
+====
+RISC-V ISA 旨在支持各种各样的实现及各种实验性指令集扩展。我们发现，有条理的命名方案可简化软件工具和文档。
+====
+
+:sectnums!:
+[discrete]
+[[_case_sensitivity]]
+=== 大小写敏感性
+:sectnums:
+
+
+ISA 名称不区分大小写。
+
+:sectnums!:
+[discrete]
+[[_base_integer_isa]]
+=== 基本整数 ISA
+:sectnums:
+
+RISC-V ISA 名称以 RV32I、RV32E、RV64I 或 RV64E 开头，表示基本整数 ISA。
+
+:sectnums!:
+[discrete]
+[[_instruction_set_extension_names]]
+=== 指令集扩展名称
+:sectnums:
+
+标准 ISA 扩展的名称由单个字母组成。例如，整数基本指令集的前 4 个标准扩展为：用于整数乘法和除法的 ext:m[]、用于原子内存指令的 ext:a[]、用于单精度浮点指令的 ext:f[]，以及用于双精度浮点指令的 ext:d[]。将基本整数前缀与所包含扩展的名称拼接起来，即可简要描述任何 RISC-V 指令集变体，例如 RV64IMAFD。
+
+我们还定义了缩写 ext:g[]，用于表示 IMAFDZicsr_Zifencei 基本指令集和扩展，因为该缩写旨在代表我们的标准通用 ISA。
+
+RISC-V ISA 的标准扩展还使用其他保留字母：ext:q[] 用于四精度浮点，ext:c[] 用于 16 位压缩指令格式，等等。
+
+某些 ISA 扩展依赖于其他扩展。例如，ext:d[] 依赖于 ext:f[]，而 ext:f[] 依赖于 ext:zicsr[]。这些依赖关系可隐含在 ISA 名称中。例如，RV32IF 等价于 RV32IFZicsr，RV32ID 等价于 RV32IFD 和 RV32IFDZicsr。
+
+:sectnums!:
+[discrete]
+[[_underscores]]
+=== 下划线
+:sectnums:
+
+可使用下划线 `_` 分隔 ISA 扩展，以提高可读性并避免歧义。
+
+:sectnums!:
+[discrete]
+[[_additional_standard_unprivileged_extension_names]]
+=== 其他标准非特权扩展名称
+:sectnums:
+
+标准非特权扩展也可使用单个 ext:z[] 后跟字母数字名称来命名。名称应以字母结尾。若最后一个字母为 `p`，则倒数第二个字符不能为数字。例如，extlink:zifencei[] 是取指屏障扩展的名称。
+
+按照惯例，ext:z[] 后的第一个字母表示与其关系最密切的字母扩展类别，即 IMAFDQLCBKJTVPH。例如，对于提供附加浮点指令的 ext:zfa[] 扩展，字母 `f` 表示该扩展与 ext:f[] 扩展相关。
+
+NOTE: ext:zhinx[] 扩展是该规则的例外，因为它与 ext:h[] 扩展无关，而是与 ext:zfh[] 扩展相关。
+
+若命名中包含多个 ext:z[] 扩展，宜先按类别排序，再在每个类别内按字母顺序排序，例如 Zicsr_Zifencei_Ztso。
+
+所有多字母扩展（包括带 ext:z[] 前缀的扩展）都应使用下划线与其他多字母扩展分隔，例如 RV32IMACZicsr_Zifencei。
+
+:sectnums!:
+[discrete]
+[[_user_level_instruction_set_extension_names]]
+=== 用户级指令集扩展名称
+:sectnums:
+
+扩展用户级体系结构的标准扩展以字母 ext:su[] 为前缀。
+
+标准用户级扩展宜列在标准非特权扩展之后；与其他多字母扩展一样，应使用下划线与其他多字母扩展分隔。若列出多个用户级扩展，宜按字母顺序排序。
+
+:sectnums!:
+[discrete]
+[[_supervisor_level_instruction_set_extension_names]]
+=== 监管级指令集扩展名称
+:sectnums:
+
+扩展监管级虚拟内存体系结构的标准扩展以字母 ext:sv[] 为前缀，后跟字母数字名称。扩展监管级体系结构的其他标准扩展以字母 ext:ss[] 为前缀，后跟字母数字名称。名称应以字母结尾。若最后一个字母为 `p`，则倒数第二个字符不能为数字。这些扩展的进一步定义见<<vol:priv,第 II 卷>>。
+
+ext:sv32[]、ext:sv39[]、ext:sv48[] 和 ext:sv57[] 扩展是在禁止扩展名称以数字结尾的规则制定之前定义的。
+
+标准监管级扩展宜列在标准非特权扩展和用户级扩展之后；与其他多字母扩展一样，应使用下划线与其他多字母扩展分隔。若列出多个监管级扩展，宜按字母顺序排序。
+
+:sectnums!:
+[discrete]
+[[_hypervisor_level_instruction_set_extension_names]]
+=== 虚拟机监控器级指令集扩展名称
+:sectnums:
+
+扩展虚拟机监控器级体系结构的标准扩展以字母 ext:sh[] 为前缀。
+
+标准虚拟机监控器级扩展宜列在标准非特权扩展、用户级扩展和监管级扩展之后；与其他多字母扩展一样，应使用下划线与其他多字母扩展分隔。若列出多个虚拟机监控器级扩展，宜按字母顺序排序。
+
+NOTE: 对虚拟机监控器级体系结构的许多增补，按照上一节所述方案定义为监管级扩展会更自然。少数不会产生监管级可见影响的虚拟机监控器级扩展使用 ext:sh[] 前缀。
+
+:sectnums!:
+[discrete]
+[[_machine_level_instruction_set_extension_names]]
+=== 机器级指令集扩展名称
+:sectnums:
+
+扩展机器级体系结构的标准扩展以字母 ext:sm[] 为前缀。
+
+标准机器级扩展宜列在特权级较低的标准扩展之后；与其他多字母扩展一样，应使用下划线与其他多字母扩展分隔。若列出多个机器级扩展，宜按字母顺序排序。
+
+:sectnums!:
+[discrete]
+[[_non_standard_extension_names]]
+=== 非标准扩展名称
+:sectnums:
+
+非标准扩展使用单个 ext:x[] 后跟字母数字名称来命名。名称应以字母结尾。若最后一个字母为 `p`，则倒数第二个字符不能为数字。例如，ext:xhwacha[] 是 Hwacha 向量取指 ISA 扩展的名称cite:[hwacha-esscirc2014]。
+
+非标准扩展应列在所有标准扩展之后；与其他多字母扩展一样，应使用下划线与其他多字母扩展分隔。若列出多个非标准扩展，宜按字母顺序排序。
+
+例如，具有非标准扩展 Argle 和 Bargle 的 ISA 可命名为 RV64IZifencei_Xargle_Xbargle。
+
+:sectnums!:
+[discrete]
+[[_version_numbers]]
+=== 版本号
+:sectnums:
+
+考虑到指令集可能随时间扩展或更改，我们将扩展版本号编码在扩展名称之后。版本号分为主版本号和次版本号，以 `p` 分隔。若次版本为 `0`，则可在版本字符串中省略 `p0`。为避免歧义，扩展名称不得以数字结尾，也不得以数字后接 `p` 的形式结尾。
+
+由于用于打包 SIMD 的 ext:p[] 扩展可能与版本号中的小数点相混淆，若它紧跟在另一个带版本号的扩展之后，则其前面应加下划线。例如，rv32i2p2 表示 RV32I 的 2.2 版，而 rv32i2_p2 表示使用 2.0 版的 RV32I 和 2.0 版的 ext:p[] 扩展。
+
+主版本号的变更意味着失去向后兼容性，而仅变更次版本号时，应保持向后兼容。例如，本手册 1.0 版中定义的原始 64 位标准 ISA 可完整写为 RV64I1p0M1p0A1p0F1p0D1p0，更简洁的写法为 RV64I1M1A1F1D1。
+
+我们将已批准标准扩展的默认版本定义如下：
+
+- 若扩展为下列扩展之一，则版本为 2：
+  ext:i[]、ext:e[]、ext:m[]、ext:a[]、ext:f[]、ext:d[]、ext:q[]、ext:c[]、ext:zicntr[]、ext:zicsr[]、ext:zifencei[]、ext:zihintpause[]、ext:zihpm[]。
+- 否则版本为 1。
+
+例如，RV32IV 等价于 RV32I2V1。
+
+:sectnums!:
+[discrete]
+[[_canonical_order]]
+=== 规范顺序
+:sectnums:
+
+规范 ISA 名称字符串中的各组成部分按以下顺序排列：
+
+. 基本 ISA
+. 单字母扩展，按 MAFDQCBVPH 顺序排列
+. Z 前缀扩展
+. Su 前缀扩展
+. Ss 前缀扩展
+. Sv 前缀扩展
+. Sh 前缀扩展
+. Sm 前缀扩展
+. X 前缀扩展
+
+例如，RV32IMACV 符合规范顺序，而 RV32IMAVC 不符合。
+
+:sectnums!:
+[discrete]
+[[_summary]]
+=== 小结
+:sectnums:
+
+<<isanametable>> 汇总了标准化扩展名称。
+
+[[isanametable]]
+.标准 ISA 扩展名称
+[%autowidth,float="center",align="center",cols="<,^,^",options="header",]
+|===
+|子集 |名称 |隐含扩展
+
+3+^|**基本 ISA**
+
+|整数 |ext:i[] |
+
+|精简整数 |ext:e[] |
+
+3+^|**标准非特权扩展**
+
+|整数乘法和除法 |ext:m[] |ext:zmmul[]
+
+|原子操作 |ext:a[] |
+
+|单精度浮点 |ext:f[] |ext:zicsr[]
+
+|双精度浮点 |ext:d[] |ext:f[]
+
+|通用 |ext:g[] |IMAFDZicsr_Zifencei
+
+|四精度浮点 |ext:q[] |ext:d[]
+
+|16 位压缩指令 |ext:c[] |
+
+|位操作 |ext:b[] |
+
+|向量 |ext:v[] |ext:d[]
+
+|打包 SIMD |ext:p[] |
+
+3+^|**其他标准非特权扩展**
+
+|非特权扩展“abc” |ext:zabc[] |
+
+3+^|**标准用户级扩展**
+
+|用户级扩展“def” |ext:sudef[] |
+
+3+^|**标准监管级扩展**
+
+|虚拟机监控器 |ext:h[] |
+
+|监管级扩展“ghi” |ext:ssghi[] |
+|监管级虚拟内存扩展“jkl” |ext:svjkl[] |
+
+3+^|**标准虚拟机监控器级扩展**
+
+|虚拟机监控器级扩展“mno” |ext:shmno[] |
+
+3+^|**标准机器级扩展**
+
+|机器级扩展“pqr” |ext:smpqr[] |
+
+3+^|**非标准扩展**
+
+|非标准扩展“stu” |ext:xstu[] |
+|===
+
+//

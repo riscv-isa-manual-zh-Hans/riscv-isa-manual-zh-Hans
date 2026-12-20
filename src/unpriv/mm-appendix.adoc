@@ -1,0 +1,10 @@
+[appendix]
+[[app:mm]]
+== 内存模型补充材料
+
+本附录包含非规范性文档，用于帮助阐明 RISC-V 内存一致性模型背后的原理及其工作机制，包括 RVWMO 的形式化模型。
+
+include::mm-explanatory.adoc[]
+include::mm-formal.adoc[]
+
+//

@@ -1,0 +1,103 @@
+[[ext:zibi]]
+=== 用于立即数分支的 ext:zibi[] 扩展
+
+本节介绍 ext:zibi[] 扩展的 1.0 版，该扩展新增将整数寄存器与较小立即数常量进行比较的条件分支指令。
+
+[NOTE]
+====
+现有的条件分支指令（如 insn:beq[] 和 insn:bne[]）比较两个整数寄存器。若分支要与常量比较，软件原本必须先将该常量装入整数寄存器，再执行分支，这会增加寄存器压力，并可能导致寄存器换出和重新加载。
+====
+
+ext:zibi[] 扩展添加以下指令：
+
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+|{check}
+|{check}
+|insn:beqi[rs1,comparand,offset]
+|<<#insns-beqi>>
+
+|{check}
+|{check}
+|insn:bnei[rs1,comparand,offset]
+|<<#insns-bnei>>
+
+|===
+
+[[norm:beqi_bnei_enc]]
+insn:beqi[] 和 insn:bnei[] 指令使用 B 型格式，操作码为 0x63，_funct3_ 值分别为 010 和 011。5 位 _cimm_ 字段占据原本用于 _rs2_ 的位。
+
+[[zibi-encoding]]
+.Branch-with-immediate instruction encoding
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits: 7,  name: 0x63,            attr: ['BRANCH'] },
+  {bits: 5,  name: 'imm[4:1|11]',   attr: ['offset[4:1|11]'] },
+  {bits: 3,  name: 'funct3',        attr: ['BEQI:010', 'BNEI:011'] },
+  {bits: 5,  name: 'rs1',           attr: ['src'] },
+  {bits: 5,  name: 'cimm',          attr: ['comparand'] },
+  {bits: 7,  name: 'imm[12|10:5]',  attr: ['offset[12|10:5]'] },
+], config:{fontsize: 10}}
+....
+
+[[norm:beqi_bnei_btype_offset]]
+对于 insn:beqi[] 和 insn:bnei[]，12 位 B 型立即数编码以 2 字节为单位的有符号分支偏移量。该偏移量经符号扩展后与分支指令的地址相加，得到目标地址。条件分支范围为 {pm}4{nbsp}KiB。
+
+[[norm:Zibi_cimm_decode]]
+在 ext:zibi[] 扩展中，所有 _cimm_ 编码均有效。_cimm_ 字段编码比较所用的 XLEN 位 _comparand_：编码 0 表示值 -1，而编码 1 至 31 分别表示值 1 至 31。
+
+[%autowidth,float="center",align="center",cols="^,^",options="header"]
+|===
+|_cimm_ |_comparand_
+|0 |-1
+|1 至 31 |zext(_cimm_)
+|===
+
+[NOTE]
+====
+对通用基准测试的性能分析表明，正立即数的出现频率高于负立即数。可使用 insn:beq[rs1,x0,offset] 或 insn:bne[rs1,x0,offset] 完成与零的比较。
+====
+
+[[norm:beqi_bnei_misaligned_exception]]
+insn:beqi[] 和 insn:bnei[] 指令遵循与其他条件分支指令相同的指令地址非对齐异常行为：仅当分支条件求值为真且目标地址未按 IALIGN 位对齐时，才产生指令地址非对齐异常。
+
+[[_instructions]]
+==== 指令
+
+[#insns-beqi,reftext="Branch if equal immediate"]
+===== insn:beqi[]
+
+Synopsis::
+Branch if equal immediate
+
+Mnemonic::
+beqi _rs1_, _comparand_, _offset_
+
+Description::
+[[norm:beqi_op]]
+insn:beqi[] 指令将整数寄存器 _rs1_ 中的值与由 _cimm_ 编码的 XLEN 位 _comparand_ 进行比较。若两个值相等，则执行分支；否则，继续执行下一条顺序指令。
+
+所属扩展：ext:zibi[]
+
+[#insns-bnei,reftext="Branch if not equal immediate"]
+===== insn:bnei[]
+
+Synopsis::
+Branch if not equal immediate
+
+Mnemonic::
+bnei _rs1_, _comparand_, _offset_
+
+Description::
+[[norm:bnei_op]]
+insn:bnei[] 指令将整数寄存器 _rs1_ 中的值与由 _cimm_ 编码的 XLEN 位 _comparand_ 进行比较。若两个值不相等，则执行分支；否则，继续执行下一条顺序指令。
+
+所属扩展：ext:zibi[]
+
+//

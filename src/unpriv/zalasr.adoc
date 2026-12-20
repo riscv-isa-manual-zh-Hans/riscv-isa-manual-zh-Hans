@@ -1,0 +1,117 @@
+[[ext:zalasr]]
+=== 用于原子加载-获取和存储-释放指令的 ext:zalasr[] 扩展
+
+ext:zalasr[] 扩展在 RISC-V 中提供加载-获取和存储-释放指令。这些指令通过提供单向屏障，可实现比仅使用屏障更细粒度的同步，因此对高性能设计可能十分重要。加载-获取和存储-释放广泛用于语言级内存模型：Java 和 {cpp} 内存模型均采用获取-释放语义，而 {cpp} 的 `atomic` 提供的原语旨在直接映射到加载-获取和存储-释放指令。
+
+ext:zalasr[] 扩展在 ext:zaamo[]、ext:zalrsc[] 和 ext:zabha[] 扩展提供的原子操作支持基础上，提供更多的原子操作，不过它也可独立于这些扩展实现。ext:zaamo[] 和 ext:zabha[] 中的所有 AMO 操作都是既加载又存储的读-改-写操作。ext:zalrsc[] 扩展提供的操作仅为加载或存储。然而，由于该扩展旨在对内存中的单个字或双字执行原子操作，因此 ext:zalrsc[] 扩展提供的加载和存储需成对使用。加载保留意味着之后将执行条件存储，而条件存储则要求此前已执行加载保留，且其间没有其他加载或存储。因此，ext:zalrsc[] 扩展并不提供通用的原子且有序的加载或存储。
+
+ext:zalasr[] 通过提供真正独立的原子且有序的加载和存储，填补了这一空白。ext:zalasr[] 指令是支持顺序标注的原子加载和存储指令。结合使用 ext:zaamo[]、ext:zabha[]、ext:zacas[] 和 ext:zalasr[]，所有 {cpp} 原子操作均可用单条指令实现。
+
+[[_load_acquire_and_store_release_instructions]]
+==== 加载-获取和存储-释放指令
+
+[#norm:Zalasr_signext_rd]##ext:zalasr[] 指令总是对放入 __rd__ 的值进行符号扩展##，[#norm:Zalasr_ignore_rs2_upper]##并忽略 __rs2__ 值的高位##。[#norm:Zalasr_natural_align]##ext:zalasr[] 扩展中的指令要求 __rs1__ 中保存的地址按操作数的字节大小（2^width^）自然对齐。##[#norm:Zalasr_misaligned_exception]##若地址未自然对齐，将生成地址非对齐异常或访问故障异常。##对于除地址非对齐外原本能够完成的内存访问，若不对该非对齐访问进行模拟，则可生成访问故障异常。
+
+[#norm:Zalasr_misaligned_pma_relax]##<<sec:misaligned-atomicity-granule>> 定义的非对齐原子性粒度 PMA 可选择放宽此对齐要求。##[#norm:Zalasr_misaligned_single_op]##若访问的所有字节均位于同一个非对齐原子性粒度内，则该指令不会因地址对齐原因引发异常，并且就 RVWMO 而言，该指令仅产生一个内存操作——即以原子方式执行。##
+
+<<<
+
+[#insns-ldatomic,reftext="Load Acquire"]
+==== 加载-获取
+
+Synopsis::
+The load-acquire instruction atomically loads a 2^width^-byte value from the address in _rs1_ and places the sign-extended value into the register _rd_, subject to the ordering annotations specified in the instruction.
+
+Mnemonic::
+====
+insn:lb.{aq,aqrl}[rd,(rs1)]
+
+insn:lh.{aq,aqrl}[rd,(rs1)]
+
+insn:lw.{aq,aqrl}[rd,(rs1)]
+
+insn:ld.{aq,aqrl}[rd,(rs1)]
+====
+编码::
+[[norm:ldaq_atomic_load_enc]]
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits: 7,  name: 'opcode',    attr: ['7', 'AMO'], type: 8},
+  {bits: 5,  name: 'rd',        attr: ['5', 'dest'], type: 2},
+  {bits: 3,  name: 'funct3',    attr: ['3', 'width'], type: 8},
+  {bits: 5,  name: 'rs1',       attr: ['5', 'addr'], type: 4},
+  {bits: 5,  name: 'rs2',       attr: ['5', '0'], type: 4},
+  {bits: 1,  name: 'rl',        attr: ['1', 'ring'], type: 8},
+  {bits: 1,  name: 'aq',        attr: ['1', 'orde', '1'], type: 8},
+  {bits: 5,  name: 'funct5',    attr: ['5', 'Load Acquire', '00110'], type: 8},
+]}
+....
+
+Description::
+
+[#norm:ldaq_atomic_load_op]#This instruction loads 2^width^ bytes of memory from rs1 atomically and writes the result into rd.#
+[#norm:ldaq_signext_rule]#If the size (2^width+3^) is less than XLEN, it is sign-extended to fill the destination register.#
+[#norm:ldaq_aq_required]#This load must have the ordering annotation _aq_# and [#norm:ldaq_rl_optional]#may have ordering annotation _rl_ encoded in the instruction.#
+[#norm:ldaq_rcsc_semantics]#The instruction always has an acquire-RCsc annotation, and if the bit _rl_ is set the instruction has a release-RCsc annotation.#
++
+[#norm:ldaq_no_aq_reserved]#The versions without the _aq_ bit set are RESERVED.#
+[#norm:ldaq_rv64_only]#insn:ld.{aq,aqrl}[] is RV64-only.#
+
+
+[NOTE]
+====
+__aq__ 位为必设位，因为否则会产生的两种编码目前被认为没有实用价值。不设置 __aq__ 和 __rl__ 位的版本对应于一种无顺序标注但保证以原子方式执行的加载。通过将指针正确对齐，使用普通加载指令即可实现这一点。仅设置 __rl__ 位的版本对应于加载-释放。加载-释放在顺序锁中具有理论应用价值，但语言级内存模型并不支持它，因此未将其纳入。
+====
+
+<<<
+
+[#insns-sdatomic,reftext="Store Release"]
+==== 存储-释放
+
+Synopsis::
+The store-release instruction atomically stores the 2^width^-byte value from the low bits of register _rs2_ to the address in _rs1_, subject to the ordering annotations specified in the instruction.
+
+Mnemonic::
+====
+insn:sb.{rl,aqrl}[rs2,(rs1)]
+
+insn:sh.{rl,aqrl}[rs2,(rs1)]
+
+insn:sw.{rl,aqrl}[rs2,(rs1)]
+
+insn:sd.{rl,aqrl}[rs2,(rs1)]
+====
+
+编码::
+[[norm:sdrl_atomic_store_enc]]
+[wavedrom, ,svg]
+....
+{reg: [
+  {bits: 7,  name: 'opcode',    attr: ['7', 'AMO'], type: 8},
+  {bits: 5,  name: 'rd',        attr: ['5', '0'], type: 2},
+  {bits: 3,  name: 'funct3',    attr: ['3', 'width'], type: 8},
+  {bits: 5,  name: 'rs1',       attr: ['5', 'addr'], type: 4},
+  {bits: 5,  name: 'rs2',       attr: ['5', 'src'], type: 4},
+  {bits: 1,  name: 'rl',        attr: ['1', 'ring', '1'], type: 8},
+  {bits: 1,  name: 'aq',        attr: ['1', 'orde'], type: 8},
+  {bits: 5,  name: 'funct5',    attr: ['5', 'Store Release', '00111'], type: 8},
+]}
+....
+
+Description::
+
+[#norm:sdrl_atomic_store_op]#This instruction stores 2^width^ bytes from rs2 to memory at the address in rs1 atomically.#
+[#norm:sdrl_rl_required]#This store must have ordering annotation _rl_# and [#norm:sdrl_aq_optional]#may have ordering annotation _aq_ encoded in the instruction.#
+[#norm:sdrl_rcsc_semantics]#The instruction always has a release-RCsc annotation, and if the bit _aq_ is set the instruction has an acquire-RCsc annotation.#
++
+[#norm:sdrl_no_rl_reserved]#The versions without the _rl_ bit set are RESERVED.#
+[#norm:sdrl_rv64_only]#insn:sd.{rl,aqrl}[] is RV64-only.#
+
+
+[NOTE]
+====
+__rl__ 位为必设位，因为否则会产生的两种编码目前被认为没有实用价值。不设置 __aq__ 和 __rl__ 位的版本对应于一种无顺序标注但保证以原子方式执行的存储。通过使用正确对齐的指针，普通存储指令即可实现这一点。仅设置 __aq__ 位的版本对应于存储-获取。存储-获取在顺序锁中具有理论应用价值，但语言级内存模型并不支持它，因此未将其纳入。
+====
+
+<<<

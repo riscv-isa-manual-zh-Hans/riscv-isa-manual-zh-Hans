@@ -1,0 +1,8 @@
+[[smdbltrp]]
+=== ext:smdbltrp[] 双重陷阱扩展
+
+Smdbltrp 扩展用于处理 M 模式下的双重陷阱（见 <<machine-double-trap>>）。[#norm:Smdbltrp_with_Smrnmi_op]##实现 Smrnmi 扩展（<<rnmi>>）时，Smdbltrp 扩展支持在 M 模式发生双重陷阱时调用 RNMI 处理程序来处理严重错误。##若未实现 Smrnmi 扩展，或者 RNMI 处理程序执行期间发生双重陷阱，此扩展可帮助硬件线程进入严重错误状态，并支持向平台发出严重错误信号。
+
+为改进错误诊断和排除，此扩展支持对处于严重错误状态的硬件线程进行调试。该扩展引入了一种机制，使硬件线程在处于严重错误状态时进入调试模式，而不是将发往平台的严重错误信号置有效。详情见 cite:[DEBUG_SPEC]。
+
+See <<machine-double-trap>> for the operational details.

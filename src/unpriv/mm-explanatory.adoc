@@ -1,0 +1,1090 @@
+[[app:mm-explanatory]]
+=== RVWMO 说明材料
+
+本节使用较非正式的语言和具体示例，对 RVWMO <<memorymodel>> 作进一步说明。这些内容旨在阐明各条公理和保留程序顺序规则的含义与意图。本附录仅作评注；所有规范性内容均在 <<memorymodel>> 以及 ISA 规范正文的其余部分中给出。当前已知的所有不一致之处列于 <<discrepancies>>。任何其他不一致均非有意造成。
+
+[[whyrvwmo]]
+==== 为何采用 RVWMO？
+
+内存一致性模型大体上形成一个从弱到强的连续谱。弱内存模型为硬件实现提供更大的灵活性；可以说，与强模型相比，它在性能、每瓦性能、功耗和可扩展性方面表现更好，硬件验证开销也更低，但代价是编程模型更复杂。强模型提供更简单的编程模型，但代价是对流水线和内存系统中可实施的（非推测）硬件优化施加更多限制，进而带来一定的功耗、面积开销和验证负担。
+
+RISC-V 选择了 RVWMO 内存模型，它是释放一致性的一种变体，因而处于内存模型连续谱的两个极端之间。RVWMO 内存模型使架构设计师能够构建简单实现、激进实现、深度嵌入更大系统并涉及复杂内存系统交互的实现，或其他任意多种实现，同时仍有足够的强度，能以高性能支持编程语言内存模型。
+
+为便于从其他体系结构移植代码，一些硬件实现可选择实现 Ztso 扩展，该扩展默认提供更严格的 RVTSO 排序语义。为 RVWMO 编写的代码天然兼容 RVTSO，无须额外处理；但按 RVTSO 假设编写的代码不保证能在 RVWMO 实现上正确运行。事实上，大多数 RVWMO 实现都会（也应当）直接拒绝运行仅适用于 RVTSO 的二进制程序。因此，每种实现都应选择是优先兼容 RVTSO 代码（例如，为便于从 x86 移植），还是优先兼容其他实现 RVWMO 的 RISC-V 核。
+
+为 RVWMO 编写的代码中的某些屏障、内存排序标注或二者，在 RVTSO 下可能变得冗余；RVWMO 的默认设置给 Ztso 实现带来的代价，是为那些在该实现上变为空操作的屏障（例如 FENCE R,RW 和 FENCE RW,W）取指所产生的额外开销。然而，若希望兼容非 Ztso 实现，这些屏障就应保留在代码中。
+
+[[litmustests]]
+==== Litmus 测试
+
+本章的说明使用 __litmus 测试__，即用于测试或突出内存模型某一特定方面的小程序。<<litmus-sample>> 展示了一个包含 2 个硬件线程的 litmus 测试示例。作为本图及本章后续所有图的约定，我们假定 `s0-s2` 在所有硬件线程中都预设为相同的值，`s0` 保存标记为 `x` 的地址，`s1` 保存 `y`，`s2` 保存 `z`，其中 `x`、`y` 和 `z` 是按 8 字节边界对齐且互不重叠的内存位置。假定所有其他寄存器和所有引用的内存位置均初始化为 0。每幅图左侧显示 litmus 测试代码，右侧显示某一种有效或无效执行的可视化结果。
+
+[[litmus-sample, Litmus sample]]
+[float="center",align="center",cols="1a,.^1a",frame="none",grid="none",options="noheader"]
+.一个 litmus 测试示例及一种禁止的执行（`a0=1`）
+|===
+|
+[.left]
+[%autowidth,float="center",align="center",cols="^,<,^,<",options="header"]
+!===
+2+!硬件线程 0 2+!硬件线程 1
+! !{vertical-ellipsis} ! !{vertical-ellipsis}
+! !li t1,1 ! !li t4,4
+!(a) !sw t1,0(s0) !(e) !sw t4,0(s0)
+! !{vertical-ellipsis} ! !{vertical-ellipsis}
+! !li t2,2 ! !
+!(b) !sw t2,0(s0) ! !
+! !{vertical-ellipsis} ! !{vertical-ellipsis}
+!(c) !lw a0,0(s0) ! !
+! !{vertical-ellipsis} ! !{vertical-ellipsis}
+! !li t3,3 ! !li t5,5
+!(d) !sw t3,0(s0) !(f) !sw t5,0(s0)
+! !{vertical-ellipsis} ! !{vertical-ellipsis}
+!===
+|
+!===
+//a! graphviz::images/graphviz/litmus_sample.txt[]
+a! image::graphviz/litmus_sample.svg[]
+!===
+|===
+
+Litmus 测试用于理解内存模型在特定具体情形下的影响。例如，在 <<litmus-sample>> 的 litmus 测试中，第一个硬件线程中 `a0` 的最终值可以是 2、4 或 5，具体取决于运行时各硬件线程指令流的动态交错方式。但是，在本例中，硬件线程 0 中 `a0` 的最终值绝不会是 1 或 3；直观来看，执行加载时，值 1 已不再可见，而值 3 尚不可见。下面将分析该测试以及许多其他测试。
+
+<<<
+[[litmus-key]]
+.本附录所绘 litmus 测试图的图例
+[%autowidth,cols="<,<",align="center",float="center",options="header",]
+|===
+|边 |全称（及说明）
+|rf |读取来源（从每个存储指向返回该存储所写入值的各加载）
+
+|co |一致性（对写入每个地址的各存储建立的全序）
+
+|fr |来源读取（从每个加载指向其取值来源存储的 co 后继）
+
+|ppo |保留程序顺序
+
+|fence |FENCE 指令强制的排序
+
+|addr |地址依赖
+
+|ctrl |控制依赖
+
+|data |数据依赖
+|===
+
+每个 litmus 测试右侧的图，直观表示所考虑的特定候选执行。这些图采用内存模型文献中常用的记法，用于约束可能产生所讨论执行的全局内存顺序集合。它也是 <<sec:herd>> 中介绍的 __herd__ 模型的基础。<<litmus-key>> 对这种记法作了说明。所列关系中，硬件线程间的 rf 边、co 边、fr 边和 ppo 边直接约束全局内存顺序（fence、addr、data 以及某些 ctrl 边也通过 ppo 施加约束）。其他边（例如硬件线程内的 rf 边）仅提供信息，不约束全局内存顺序。
+
+例如，在 <<litmus-sample>> 中，仅当以下情况之一成立时，才可能出现 `a0=1`：
+
+* (b) 在全局内存顺序（以及一致性顺序 co）中位于 (a) 之前。然而，这违反 RVWMO PPO 规则 `ppo:->st`。从 (b) 指向 (a) 的 co 边突出了这一矛盾。
+* (a) 在全局内存顺序（以及一致性顺序 co）中位于 (b) 之前。然而，在这种情况下会违反加载值公理，因为按程序顺序，在 (c) 之前，(a) 并不是最新的匹配存储。从 (c) 指向 (b) 的 fr 边突出了这一矛盾。
+
+由于这两种情形都不满足 RVWMO 公理，因此禁止出现 `a0=1` 这一结果。
+
+除本附录所述内容外，还可在 https://github.com/litmus-tests/litmus-tests-riscv 获取一套包含 7000 多个 litmus 测试的测试集。
+[NOTE]
+====
+该 litmus 测试仓库还提供了如何在 RISC-V 硬件上运行 litmus 测试，以及如何将其结果与操作模型和公理化模型进行比较的说明。
+
+今后，我们预计还会调整这些内存模型 litmus 测试，使其也能用作 RISC-V 合规性测试套件的一部分。
+====
+[[_explaining_the_rvwmo_rules]]
+==== RVWMO 规则说明
+
+本节对所有 RVWMO 规则和公理进行说明并给出示例。
+
+[[_preserved_program_order_and_global_memory_order]]
+===== 保留程序顺序与全局内存顺序
+
+保留程序顺序表示程序顺序中的一个子集，全局内存顺序应遵守该子集。从概念上讲，同一硬件线程中按保留程序顺序排序的事件，从其他硬件线程、观察者或二者的角度看，应按该顺序出现。相反，同一硬件线程中未按保留程序顺序排序的事件，从其他硬件线程、观察者或二者的角度看，可呈现为重新排序。
+
+非正式地说，全局内存顺序表示加载和存储生效的顺序。形式化内存模型文献已不再围绕生效这一概念构建规范，但它仍有助于形成非正式的直观认识。加载的返回值确定时，称该加载已生效。存储并不是在流水线内部执行时就已生效，只有当其值已传播到全局可见内存时，才称该存储已生效。从这个意义上说，全局内存顺序还体现了一致性协议、内存系统其余部分或二者的作用：将每个硬件线程发出的（可能已重排序的）内存访问交错排列成一个所有硬件线程一致认可的单一全序。
+
+加载生效的顺序并不总是直接对应于这些加载返回值的相对新旧程度。尤其是，对同一地址的加载 __b__ 可能先于另一个加载 __a__ 生效（即 __b__ 可能先于 __a__ 执行，且在全局内存顺序中 __b__ 可能位于 __a__ 之前），但 __a__ 返回的值仍可能比 __b__ 返回的值更旧。这种差异反映了核与内存之间缓冲机制造成的重排序等影响。例如，__b__ 可能返回存储缓冲区中某个存储的值，而 __a__ 可能忽略那个较新的存储，转而从内存中读取较旧的值。为描述这种情况，如下文所述，每个加载生效时，其返回值由加载值公理确定，而不能仅通过确定全局内存顺序中同一地址最近的存储来严格判定。
+
+[[loadvalueaxiom, Load value axiom]]
+===== 加载值公理
+
+[IMPORTANT]
+====
+<<ax-load>>：每个加载 __i__ 的每个字节都返回一个值，该值由下列存储中在全局内存顺序上最新的存储写入该字节：
+
+. 写入该字节且在全局内存顺序中位于 i 之前的存储
+. 写入该字节且在程序顺序中位于 i 之前的存储
+====
+
+保留程序顺序无须遵循先存储、后加载且二者地址重叠的排序。几乎所有实现都普遍使用存储缓冲区，因此产生了这种复杂性。非正式地说，当存储仍在存储缓冲区中时，加载可通过从该存储前递数据而生效（返回值），因此加载会先于存储本身生效（写回全局可见内存）。因此，任何其他硬件线程都会观察到加载先于存储生效。
+
+考虑 <<litms_sb_forward>>。在带存储缓冲区的实现上运行此程序时，可按如下过程得到最终结果 `a0=1, a1=0, a2=1, a3=0`：
+
+[[litms_sb_forward]]
+.存储缓冲区前递 litmus 测试（允许出现该结果）
+[float="center",align="center",cols=".^1a,.^1a",frame="none",grid="none",options="noheader"]
+|===
+|
+[%autowidth,float="center",align="center",cols="^,<,^,<",options="header",align="center"]
+!===
+2+^!硬件线程 0 2+^!硬件线程 1
+2+^!li t1, 1 2+^!li t1, 1
+2+<!(a) sw t1,0(s0) 2+!(e) sw t1,0(s1)
+2+<!(b) lw a0,0(s0) 2+!(f) lw a2,0(s1)
+2+<!(c) fence r,r 2+!(g) fence r,r
+2+<!(d) lw a1,0(s1) 2+!(h) lw a3,0(s0)
+4+^!结果：`a0=1`、`a1=0`、`a2=1`、`a3=0`
+!===
+|
+!===
+//a! graphviz::images/graphviz/litmus_sb_fwd.txt[]
+a! image::graphviz/litmus_sb_fwd.svg[]
+!===
+|===
+
+* (a) 执行，并进入第一个硬件线程的私有存储缓冲区
+* (b) 执行，并从存储缓冲区中的 (a) 前递其返回值 1
+* (c) 执行，因为此前所有加载（即 (b)）均已完成
+* (d) 执行，并从内存读取值 0
+* (e) 执行，并进入第二个硬件线程的私有存储缓冲区
+* (f) 执行，并从存储缓冲区中的 (e) 前递其返回值 1
+* (g) 执行，因为此前所有加载（即 (f)）均已完成
+* (h) 执行，并从内存读取值 0
+* (a) 从第一个硬件线程的存储缓冲区排空至内存
+* (e) 从第二个硬件线程的存储缓冲区排空至内存
+
+因此，内存模型需要能描述这种行为。
+
+换一种说法，假设保留程序顺序的定义包含以下假想规则：若访存 __a__ 在程序顺序中先于访存 __b__，__a__ 和 __b__ 访问同一内存位置，__a__ 是写操作，且 __b__ 是读操作，则在保留程序顺序中（因而也在全局内存顺序中）__a__ 先于 __b__。将此称为“规则 X”。于是可得：
+
+* (a) 先于 (b)：依据规则 X
+* (b) 先于 (d)：依据规则 <<overlapping-ordering, 4>>
+* (d) 先于 (e)：依据加载值公理。否则，若 (e) 先于 (d)，则 (d) 应返回值 1。（这是一种完全合法的执行，只是并非此处讨论的执行）
+* (e) 先于 (f)：依据规则 X
+* (f) 先于 (h)：依据规则 <<overlapping-ordering, 4>>
+* (h) 先于 (a)：同上，依据加载值公理。
+
+全局内存顺序必须是全序，不能成环，因为环意味着环中每个事件都发生在自身之前，这是不可能的。因此，上述拟议的执行会被禁止，而加入规则 X 就会禁止采用存储缓冲区前递的实现，这显然不是所期望的。
+
+尽管如此，即使全局内存顺序中存在 (b) 先于 (a)、(f) 先于 (e) 或二者兼有，本例中唯一合理的可能仍是 (b) 返回 (a) 写入的值，(f) 与 (e) 同理。正是这种情况组合产生了加载值公理定义中的第二个选项。尽管 (b) 在全局内存顺序中先于 (a)，但由于 (b) 执行时 (a) 仍位于存储缓冲区中，(a) 对 (b) 仍然可见。因此，即使 (b) 在全局内存顺序中先于 (a)，(b) 也应返回 (a) 写入的值，因为 (a) 在程序顺序中先于 (b)。(e) 和 (f) 同理。
+
+[[litmus_ppoca]]
+.突出存储缓冲区行为的测试图例
+[float="center",align="center",cols=".^1a,.^1a",frame="none",grid="none",options="noheader"]
+.“PPOCA”存储缓冲区前递 litmus 测试（允许出现该结果）
+|===
+|
+[%autowidth,cols="^,<,^,<",options="header",float="center",align="center"]
+!===
+2+^!硬件线程 0 2+^!硬件线程 1
+! !li t1, 1 !!li t1, 1
+!(a) !sw t1,0(s0) !!LOOP:
+!(b) !fence w,w !(d) !lw a0,0(s1)
+!(c) !sw t1,0(s1) !!beqz a0, LOOP
+2+! !(e) !sw t1,0(s2)
+2+! !(f) !lw a1,0(s2)
+2+! ! !xor a2,a1,a1
+2+! ! !add s0,s0,a2
+2+! !(g) !lw a2,0(s0)
+4+!结果：`a0=1`、`a1=1`、`a2=0`
+!===
+|
+!===
+//a! graphviz::images/graphviz/litmus_ppoca.txt[]
+a! image::graphviz/litmus_ppoca.svg[]
+!===
+|===
+
+另一个突出存储缓冲区行为的测试见 <<litmus_ppoca>>。在本例中，由于控制依赖，(d) 排序在 (e) 之前；由于地址依赖，(f) 排序在 (g) 之前。然而，尽管 (f) 返回 (e) 写入的值，(e) 却__不__一定排序在 (f) 之前。这可能对应以下事件序列：
+
+* (e) 推测执行，并进入第二个硬件线程的私有存储缓冲区（但未排空至内存）
+* (f) 推测执行，并从存储缓冲区中的 (e) 前递其返回值 1
+* (g) 推测执行，并从内存读取值 0
+* (a) 执行，进入第一个硬件线程的私有存储缓冲区，并排空闲至内存
+* (b) 执行并退休
+* (c) 执行，进入第一个硬件线程的私有存储缓冲区，并排空至内存
+* (d) 执行，并从内存读取值 1
+* (e)、(f) 和 (g) 提交，因为推测结果正确
+* (e) 从存储缓冲区排空至内存
+
+[[atomicityaxiom]]
+===== 原子性公理
+
+[IMPORTANT]
+====
+<<ax-atom, 原子性公理>>（针对对齐原子操作）：若 r 和 w 是硬件线程 h 中对齐的 LR 和 SC 指令生成的配对加载与存储操作，s 是向字节 x 写入的存储，且 r 返回 s 写入的值，则 s 应在全局内存顺序中先于 w，并且在全局内存顺序中，s 之后、w 之前不得存在由 h 以外的硬件线程向字节 x 发出的存储。
+====
+
+RISC-V 体系结构将原子性概念与排序概念解耦。与 TSO 等体系结构不同，RVWMO 下的 RISC-V 原子操作默认不施加任何排序要求。排序语义仅由原本适用的 PPO 规则保证。
+
+RISC-V 包含两类原子操作：AMO 和 LR/SC 对。二者在概念上的行为有所不同，具体如下。LR/SC 的行为犹如先将旧值取到核中修改，再写回内存，并且在此期间一直持有对该内存位置的保留。AMO 在概念上的行为则犹如直接在内存中执行。因此，AMO 天然具有原子性，而 LR/SC 对的原子性含义略有不同：在原硬件线程持有保留期间，其他硬件线程不会修改所涉内存位置。
+
+[[litmus_lrsdsc]]
+
+[frame=none]
+.在所有 4 个（相互独立的）实例中，最后的条件存储指令均可成功，但不保证成功
+|====
+|(a) lr.d a0, 0(s0) |(a) lr.d a0, 0(s0) |(a) lr.w a0, 0(s0) |(a) lr.w a0, 0(s0)
+
+|(b) sd t1, 0(s0)  |(b) sw t1, 4(s0)  |(b) sw t1, 4(s0) |(b) sw t1, 4(s0)
+
+|(c) sc.d t3, t2, 0(s0) |(c) sc.d t3, t2, 0(s0) |(c) sc.w t3, t2, 0(s0) |(c) addi s0, s0, 8
+
+||||(d) sc.w t3, t2, 0(s0)
+|====
+
+原子性公理禁止在全局内存顺序中，将其他硬件线程的存储交错插入 LR 及与其配对的 SC 之间。原子性公理不禁止在程序顺序或全局内存顺序中，将加载交错插入这对操作之间；也不禁止同一硬件线程的存储或访问不重叠位置的存储，在程序顺序或全局内存顺序中出现在这对操作之间。例如，<<litmus_lrsdsc>> 中的 SC 指令可能成功（但不保证成功）。这些成功情形都不会违反原子性公理，因为夹在中间的非条件存储与配对的保留加载和条件存储指令来自同一硬件线程。这样，对于按缓存行粒度跟踪内存访问的内存系统（当 <<litmus_lrsdsc>> 中 4 个代码片段的所有数据访问都落在同一缓存行内时，可以同等看待这 4 个片段），即使条件存储指令碰巧与保留所针对的内存位置落在同一缓存行的不同部分（即错误共享），也不必因此判定该指令失败。
+
+从技术上说，原子性公理还支持 LR 与 SC 访问不同地址、使用不同访问大小或二者兼有的情形；不过，预计此类行为在实际应用中的用例很少。同样，与夹在 LR/SC 对之间的存储可能只是落在同一缓存行的情形相比，同一硬件线程在 LR/SC 对之间的存储实际与 LR 或 SC 引用的一个或多个内存位置重叠的情形，预计更为少见。
+
+[[mm-progress]]
+===== 进展公理
+
+[IMPORTANT]
+====
+<<ax-prog, 进展公理>>：全局内存顺序中，任何内存操作之前都不得存在由其他内存操作组成的无限序列。
+====
+
+进展公理确保最低限度的向前进展保证。它确保一个硬件线程的存储最终会在有限时间内对系统中其他硬件线程可见，并确保其他硬件线程的加载最终能够读取这些值（或其后继值）。没有这条规则，例如，自旋锁即使在另一硬件线程已通过存储操作解锁后，仍围绕某个值无限自旋，也会是合法的。
+
+进展公理无意对 RISC-V 实现中的硬件线程施加任何其他公平性、延迟或服务质量概念。任何更强的公平性概念，均由 ISA 的其余部分、平台、设备或其中多者共同定义和实现。
+
+几乎在所有情况下，标准缓存一致性协议都能自然满足进展公理。采用非一致性缓存的实现可能需要提供某种其他机制，以确保所有存储（或其后继）最终对所有硬件线程可见。
+
+[[mm-overlap]]
+===== 重叠地址排序（<<overlapping-ordering, 规则 1～3>>）
+
+[NOTE]
+====
+<<overlapping-ordering, 规则 1>>：b 是存储，且 a 和 b 访问重叠的内存地址
+
+<<overlapping-ordering, 规则 2>>：a 和 b 都是加载，x 是二者都读取的字节，在程序顺序中 a 和 b 之间没有对 x 的存储，并且 a 和 b 为 x 返回由不同内存操作写入的值
+
+<<overlapping-ordering, 规则 3>>：a 由 AMO 或 SC 指令生成，b 是加载，且 b 返回 a 写入的值
+====
+
+后一个操作为存储的同地址排序很直接：加载或存储绝不会与之后访问重叠内存位置的存储重排序。从微体系结构角度看，一般而言，若推测结果被证明无效，就很难或不可能撤销经推测重排序的存储，因此模型直接禁止这种行为。另一方面，对于存储与之后加载之间的同地址排序，则无须强制执行。如 <<loadvalueaxiom>> 所述，这反映了这类实现的可观察行为：将缓冲存储中的值前递给之后的加载。
+
+同地址加载—加载排序要求要微妙得多。基本要求是，在同一硬件线程中对同一地址的访问中，较新的加载不得返回比较早加载所返回值更旧的值。这通常称为“CoRR”（读—读对一致性），或更宽泛的“一致性”或“单位置顺序一致性”要求的一部分。过去有些体系结构放松了同地址加载—加载排序，但事后来看，人们普遍认为这会使编程模型过于复杂，因此 RVWMO 要求强制实施 CoRR 排序。然而，全局内存顺序对应的是加载生效的顺序，而非返回值的排序，因此用全局内存顺序表达 CoRR 要求需要借助一定的间接表述。
+
+[[frirfi]]
+.litmus 测试 MP+fence.w.w+fri-rfi-addr（允许出现该结果）
+[float="center",align="center",cols=".^1a,.^1a",frame="none",grid="none",options="noheader"]
+|===
+|
+[%autowidth,cols="^,<,^,<",options="header",float="center",align="center"]
+!===
+2+!硬件线程 0 2+^!硬件线程 1
+!!li t1, 1 !!li t2, 2
+>!(a) !sw t1,0(s0) >!(d) !lw a0,0(s1)
+>!(b) !fence w, w >!(e) !sw t2,0(s1)
+>!(c) !sw t1,0(s1) >!(f) !lw a1,0(s1)
+! ! >!(g) !xor t3,a1,a1
+! ! >!(h) !add s0,s0,t3
+! ! >!(i) !lw a2,0(s0)
+4+^!结果：`a0=1`、`a1=2`、`a2=0`
+!===
+|
+!===
+//a! graphviz::images/graphviz/litmus_mp_fenceww_fri_rfi_addr.txt[]
+a! image::graphviz/litmus_mp_fenceww_fri_rfi_addr.svg[]
+!===
+|===
+考虑 <<frirfi>> 中的 litmus 测试，它是更一般的“fri-rfi”模式的一个具体实例。“fri-rfi”一词指序列 (d)、(e)、(f)：(d) 对 (e) 形成“来源读取”关系（即读取早于 (e) 的写操作），且二者位于同一硬件线程；(f) 则读取同一硬件线程中 (e) 写入的值。
+
+从微体系结构角度看，结果 `a0=1`、`a1=2`、`a2=0` 是合法的（其他各种不那么微妙的结果也合法）。直观来看，以下过程会产生所讨论的结果：
+
+* (d) 停顿（原因不限，也许是等待前面的某条指令）
+* (e) 执行并进入存储缓冲区（但尚未排空至内存）
+* (f) 执行，并从存储缓冲区中的 (e) 前递数据
+* (g)、(h) 和 (i) 执行
+* (a) 执行并排空至内存，(b) 执行，(c) 执行并排空至内存
+* (d) 解除停顿并执行
+* (e) 从存储缓冲区排空至内存
+
+这对应于全局内存顺序 (f)、(i)、(a)、(c)、(d)、(e)。请注意，尽管 (f) 先于 (d) 生效，(f) 返回的值却比 (d) 返回的值更新。因此，这种执行是合法的，不违反 CoRR 要求。
+
+同样，若两个紧邻的加载返回同一存储写入的值，它们在全局内存顺序中也可表现为乱序，而不违反 CoRR。请注意，这并不等于说两个加载返回相同的值，因为两个不同的存储可能写入相同的值。
+
+[[litmus-rsw]]
+.Litmus test RSW (outcome permitted)
+
+[float="center",align="center",cols=".^1a,.^1a",frame="none",grid="none",options="noheader"]
+|===
+|
+[%autowidth,cols="^,<,^,<",options="header",float="center",align="center"]
+!===
+2+!硬件线程 0 2+^!硬件线程 1
+2+!li t1, 1 >!(d) <!lw  a0,0(s1)
+>!(a) <!sw t1,0(s0) >!(e) !xor t2,a0,a0
+>!(b) <!fence w, w >!(f) !add s4,s2,t2
+>!(c) <!sw t1,0(s1) >!(g) !lw  a1,0(s4)
+! ! >!(h) !lw  a2,0(s2)
+! ! >!(i) !xor t3,a2,a2
+! ! >!(j) !add s0,s0,t3
+! ! >!(k) !lw  a3,0(s0)
+4+!结果：`a0=1`、`a1=v`、`a2=v`、`a3=0`
+!===
+|
+!===
+//a! graphviz::images/graphviz/litmus_rsw.txt[]
+a! image::graphviz/litmus_rsw.svg[]
+!===
+|===
+
+考虑 <<litmus-rsw>> 中的 litmus 测试。若允许 (g) 和 (h) 重排序，就可观察到结果 `a0=1`、`a1=v`、`a2=v`、`a3=0`（其中 __v__ 是另一个硬件线程写入的某个值）。这可能通过推测执行来实现，并且微体系结构可以证明这种推测是合理的（例如，通过窥探缓存使无效请求，并发现没有此类请求），因为在 (g) 之后重放 (h)，无论如何仍会返回同一存储写入的值。因此，假设 `a1` 和 `a2` 最终总会得到同一存储写入的相同值，(g) 和 (h) 就能合法地重排序。此执行对应的全局内存顺序为 (h)、(k)、(a)、(c)、(d)、(g)。
+
+对于 <<litmus-rsw>> 中 `a1` 不等于 `a2` 的测试执行，实际上要求 (g) 在全局内存顺序中位于 (h) 之前。在这种情况下，如果允许 (h) 在全局内存顺序中位于 (g) 之前，就会违反 CoRR，因为此时 (h) 返回的值比 (g) 返回的值更旧。因此，<<overlapping-ordering, 规则 2>> 禁止出现这种 CoRR 违例。这样一来，<<overlapping-ordering, 规则 2>> 在所有情况下强制实施 CoRR 的同时，又保持足够弱，允许真实微体系结构中常见的“RSW”和“fri-rfi”模式，从而实现了审慎的平衡。
+
+还有一条重叠地址规则：<<overlapping-ordering, 规则 3>> 只是规定，在 AMO 或 SC 完成全局生效之前（SC 还须成功），后续加载不能返回该 AMO 或 SC 写入的值。这在一定程度上自然源于以下概念性观点：AMO 和 SC 指令都应以原子方式在内存中执行。但值得注意的是，<<overlapping-ordering, 规则 3>> 规定，硬件甚至不得在非推测情况下将 AMOSWAP 正在存储的值前递给后续加载，尽管 AMOSWAP 的存储值实际上并不像其他 AMO 那样在语义上依赖于内存中的原值。即使从 SC 前递的存储值在语义上不依赖配对 LR 返回的值，也同样如此。
+
+上述三条 PPO 规则同样适用于所涉内存访问仅部分重叠的情况。例如，以不同大小的访问操作访问同一对象时，就可能出现这种部分重叠。还要注意，两个内存操作要发生重叠，其基地址不必相同。使用非对齐内存访问时，重叠地址 PPO 规则分别独立适用于构成非对齐访问的每个内存访问。
+
+[[mm-fence]]
+===== 屏障（<<overlapping-ordering, 规则 4>>）
+
+[IMPORTANT]
+====
+规则 <<overlapping-ordering, 4>>：存在一条 FENCE 指令，使 a 排在 b 之前
+====
+
+默认情况下，FENCE 指令确保，程序顺序中位于该屏障之前的指令所产生的所有内存访问（“前驱集”），在全局内存顺序中都早于程序顺序中位于该屏障之后的指令所产生的内存访问（“后继集”）。不过，FENCE 还可选择将前驱集、后继集或二者进一步限制为更小的内存访问集合，以获得一定的加速。具体而言，FENCE 具有 PR、PW、SR 和 SW 位，用于限制前驱集、后继集或二者。当且仅当 PR 置位时，前驱集才包含加载；当且仅当 PW 置位时，前驱集才包含存储。同样，当且仅当 SR 置位时，后继集才包含加载；当且仅当 SW 置位时，后继集才包含存储。
+
+FENCE 编码目前包含 PR、PW、SR 和 SW 这 4 位的 9 种非平凡组合，另有一种额外编码 FENCE.TSO，便于映射“获取+释放”语义或 RVTSO 语义。其余 7 种组合的前驱集、后继集或二者为空，因此均为空操作。在这 10 种非平凡选项中，实际常用的有 6 种：
+
+* FENCE RW,RW
+* FENCE.TSO
+* FENCE RW,W
+* FENCE R,RW
+* FENCE R,R
+* FENCE W,W
+
+使用 PR、PW、SR 和 SW 其他组合的 FENCE 指令通常不用于 Linux 或 C++ 内存模型，不过，它们都有明确的定义。
+
+最后，由于 RISC-V 使用多副本原子内存模型，程序员可以从线程局部的角度分析 FENCE 位。RISC-V 中的屏障不具有累积性，这与某些非多副本原子内存模型中的屏障不同。
+
+[[sec:memory:acqrel]]
+===== 显式同步（<<overlapping-ordering, 规则 5～8>>）
+
+[IMPORTANT]
+====
+<<overlapping-ordering, 规则 5>>：a 带有获取标注
+
+<<overlapping-ordering, 规则 6>>：b 带有释放标注
+
+<<overlapping-ordering, 规则 7>>：a 和 b 均带有 RCsc 标注
+
+<<overlapping-ordering, 规则 8>>：a 与 b 配对
+====
+
+获取操作（例如临界区开头所使用的操作）要求，程序顺序中位于获取操作之后的所有内存操作，在全局内存顺序中也位于该获取操作之后。例如，这确保临界区内的所有加载和存储都以用于保护该临界区的同步变量的最新状态为准。获取排序可通过以下两种方式之一来实施：使用获取标注，仅相对于同步变量本身实施排序；或使用 FENCE R,RW，相对于所有先前的加载实施排序。
+
+[[spinlock_atomics]]
+.A spinlock with atomics
+[source%linenums,asm]
+....
+          sd           x1, (a1)     # Arbitrary unrelated store
+          ld           x2, (a2)     # Arbitrary unrelated load
+          li           t0, 1        # Initialize swap value.
+      again:
+          amoswap.w.aq t0, t0, (a0) # Attempt to acquire lock.
+          bnez         t0, again    # Retry if held.
+          # ...
+          # Critical section.
+          # ...
+          amoswap.w.rl x0, x0, (a0) # Release lock by storing 0.
+          sd           x3, (a3)     # Arbitrary unrelated store
+          ld           x4, (a4)     # Arbitrary unrelated load
+....
+
+考虑 <<spinlock_atomics, 示例 1>>。由于此示例使用 __aq__，因此可保证临界区内的加载和存储在全局内存顺序中位于用于获取锁的 AMOSWAP 之后。不过，假设 `a0`、`a1` 和 `a2` 指向不同的内存位置，临界区内的加载和存储在全局内存顺序中可能位于示例开头的“任意无关加载”之后，也可能不位于其后。
+
+[[spinlock_fences]]
+.A spinlock with fences
+[source%linenums,asm]
+....
+          sd           x1, (a1)     # Arbitrary unrelated store
+          ld           x2, (a2)     # Arbitrary unrelated load
+          li           t0, 1        # Initialize swap value.
+      again:
+          amoswap.w    t0, t0, (a0) # Attempt to acquire lock.
+          fence        r, rw        # Enforce "acquire" memory ordering
+          bnez         t0, again    # Retry if held.
+          # ...
+          # Critical section.
+          # ...
+          fence        rw, w        # Enforce "release" memory ordering
+          amoswap.w    x0, x0, (a0) # Release lock by storing 0.
+          sd           x3, (a3)     # Arbitrary unrelated store
+          ld           x4, (a4)     # Arbitrary unrelated load
+....
+
+现在考虑 <<spinlock_fences, 示例 2>> 中的替代方案。在这种情况下，尽管 AMOSWAP 并未通过 __aq__ 位实施排序，但该屏障仍确保用于获取锁的 AMOSWAP 在全局内存顺序中早于临界区内的所有加载和存储。不过请注意，此时该屏障还实施了额外的排序：它还要求程序开头的“任意无关加载”在全局内存顺序中早于临界区内的加载和存储。（不过，这个特定的屏障并不针对代码片段开头的“任意无关存储”实施任何排序。）因此，屏障实施的排序在粒度上略粗于 __.aq__ 实施的排序。
+
+释放排序的工作方式与获取排序完全相同，只是方向相反。释放语义要求，程序顺序中位于释放操作之前的所有加载和存储，在全局内存顺序中也位于该释放操作之前。例如，这确保临界区内的内存访问在全局内存顺序中位于释放锁的存储之前。与获取语义一样，释放语义可通过释放标注或 FENCE RW,W 操作来实现。沿用相同的示例，临界区内的加载和存储与代码片段末尾的“任意无关存储”之间的排序，仅由 <<spinlock_fences, 示例 2>> 中的 FENCE RW,W 实施，而不是由 <<spinlock_atomics, 示例 1>> 中的 __rl__ 实施。
+
+仅使用 RCpc 标注时，不会实施从释放存储到获取加载的排序。这便于移植在 TSO 或 RCpc 内存模型下编写的代码。要实施从释放存储到获取加载的排序，代码应使用 RCsc 释放存储操作和 RCsc 获取加载操作，以使 PPO 规则 7 适用。仅使用 RCpc 足以满足 C/C\++ 中许多用例的需求，但不足以满足 C/C++、Java 和 Linux 等环境中的许多其他用例，这里仅举几个例子；详见 <<memory_porting, 内存移植>>。
+
+PPO 规则 8 表明，SC 在全局内存顺序中应位于与其配对的 LR 之后。在通常使用 LR/SC 执行原子读-改-写操作时，这种排序会因固有的数据依赖而自然成立。然而，即使所存储的值在语法上不依赖于配对 LR 返回的值，PPO 规则 8 也仍然适用。
+
+最后，与屏障一样，排序标注也不具有累积性。
+
+[[sec:memory:dependencies]]
+===== 语法依赖（<<overlapping-ordering, 规则 9～11>>）
+
+[[ppo-addr]]
+[IMPORTANT]
+====
+<<overlapping-ordering, 规则 9>>：b 对 a 存在语法地址依赖
+
+<<overlapping-ordering, 规则 10>>：b 对 a 存在语法数据依赖
+
+<<overlapping-ordering, 规则 11>>：b 是存储，且 b 对 a 存在语法控制依赖
+====
+
+RVWMO 内存模型遵循同一硬件线程中从加载到后续内存操作的依赖关系。Alpha 内存模型曾因选择__不__实施此类依赖关系的排序而著称，但大多数现代硬件和软件内存模型认为，允许对存在依赖关系的指令重排序，会令人过于困惑且有违直觉。此外，现代代码有时特意将此类依赖用作一种特别轻量的排序实施机制。
+
+<<mem-dependencies>> 中的术语含义如下。如果写入每个目的寄存器的值是源寄存器的函数，则称指令将依赖关系从其源寄存器传递到其目的寄存器。对大多数指令而言，这意味着目的寄存器承载来自所有源寄存器的依赖关系。不过，有几个值得注意的例外。对于内存指令，写入目的寄存器的值最终来自内存系统，而不是直接来自源寄存器，因此会中断从源寄存器传递下来的依赖链。对于无条件跳转，写入目的寄存器的值来自当前 `pc`（内存模型从不将其视为源寄存器）；因此，JALR（唯一具有源寄存器的跳转指令）同样不会将依赖关系从 __rs1__ 传递到 __rd__。
+
+
+[[fflags]]
+.(c) has a syntactic dependency on both (a) and (b) via fflags, a destination register that both (a) and (b) implicitly accumulate into
+[.text-center,source%linenums,asm]
+----
+(a) fadd f3,f1,f2
+(b) fadd f6,f4,f5
+(c) csrrs a0,fflags,x0
+----
+
+累积到目的寄存器中而非写入其中，这一概念反映了 `fflags` 等 CSR 的行为。具体而言，对寄存器的累积操作不会破坏先前对同一寄存器的写入或累积。例如，在 <<fflags>> 中，(c) 对 (a) 和 (b) 均存在语法依赖。
+
+与其他现代内存模型一样，RVWMO 内存模型使用语法依赖而非语义依赖。换言之，此定义取决于不同指令所访问寄存器的标识，而不取决于这些寄存器的实际内容。这意味着，即使该计算看似能够被 `optimized away`，也仍应实施地址、控制或数据依赖所要求的排序。这种选择确保 RVWMO 仍兼容将这些伪语法依赖用作轻量排序机制的代码。
+
+[[address]]
+.A syntactic address dependency
+[.text-center, source%linenums, asm]
+----
+ld a1,0(s0)
+xor a2,a1,a1
+add s1,s1,a2
+ld a5,0(s1)
+----
+
+例如，在 <<address>> 中，尽管 `a1` XOR `a1` 为 0，因此不会影响第二次加载所访问的地址，但从第一条指令生成的内存操作到最后一条指令生成的内存操作，仍存在语法地址依赖。
+
+使用依赖关系作为轻量同步机制的好处在于，排序实施要求仅限于所讨论的特定两条指令。采用激进优化的实现可自由地对其他无依赖关系的指令重排序。一种替代方案是使用获取加载，但这会实施第一个加载与__所有__后续指令之间的排序。另一种方案是使用 FENCE R,R，但这会将所有先前和后续的加载都纳入排序范围，因此这种方案的开销更大。
+
+[[control1]]
+.A syntactic control dependency
+[.text-center, source%linenums, asm]
+----
+lw x1,0(x2)
+bne x1,x0,next
+sw x3,0(x4)
+next: sw x5,0(x6)
+----
+
+控制依赖与地址依赖和数据依赖的不同之处在于，控制依赖总会延伸到程序顺序中原始目标之后的所有指令。考虑 <<control1>>：`next` 处的指令总会执行，但最后一条指令生成的内存操作仍对第一条指令生成的内存操作存在控制依赖。
+
+[[control2]]
+.Another syntactic control dependency
+[.text-center,source%linenums,asm]
+----
+lw x1,0(x2)
+bne x1,x0,next
+next: sw x3,0(x4)
+----
+
+同样，考虑 <<control2>>。即使分支两种结果的目标相同，从此代码片段第一条指令生成的内存操作到最后一条指令生成的内存操作，仍存在控制依赖。这个控制依赖定义比其他语境中（例如 C++）可能见到的定义略强，但符合文献中对控制依赖的标准定义。
+
+值得注意的是，PPO 规则 <<overlapping-ordering, 9～11>> 还特意设计为遵循源自成功条件存储指令输出的依赖关系。通常，SC 指令之后会有一条条件分支，用于检查结果是否成功；这意味着，从 SC 指令生成的存储操作到该分支之后的任何内存操作都会存在控制依赖。PPO 规则 <<ppo, 11>> 进而意味着，任何后续存储操作在全局内存顺序中都将晚于 SC 生成的存储操作。然而，控制依赖、地址依赖和数据依赖都定义在内存操作之上，且未成功的 SC 不生成内存操作，因此，未成功的 SC 与依赖于它的指令之间不会实施任何排序。此外，按照定义，SC 仅在成功时才将依赖关系从源寄存器传递到 __rd__，因此未成功的 SC 不影响全局内存顺序。
+
+[[litmus_lb_lrsc]]
+.LB litmus 测试的变体（结果禁止出现）
+[float="center",align="center",cols=".^1a,.^1a",frame="none",grid="none",options="noheader"]
+|===
+|
+[%autowidth,cols="^,<,^,<",float="center",align="center"]
+!===
+4+!初始值：0(s0)=1；0(s2)=1
+4+!
+2+^!硬件线程 0 2+^!硬件线程 1
+!(a) !ld a0,0(s0) !(e) !ld a3,0(s2)
+!(b) !lr a1,0(s1) !(f) !sd a3,0(s0)
+!(c) !sc a2,a0,0(s1) ! !
+!(d) !sd a2,0(s2) ! !
+4+!结果：`a0=0`、`a3=0`
+!===
+|
+!===
+//a! graphviz::images/graphviz/litmus_lb_lrsc.txt[]
+a! image::graphviz/litmus_lb_lrsc.svg[]
+!===
+|===
+
+此外，遵循源自条件存储指令的依赖关系，可确保防止某些类似“凭空产生”的行为。考虑 <<litmus_lb_lrsc>>。假设某种假想实现偶尔能提前保证条件存储操作会成功。在这种情况下，(c) 可以提前（在实际执行之前）将 0 返回到 `a2`，从而允许依次执行 (d)、(e)、(f)、(a)，然后执行 (b)，而 (c) 可能直到此时才执行（且执行成功）。这就意味着 (c) 将自身的成功值写入 `0(s1)`！好在 RVWMO 遵循源自成功 SC 指令所生成存储操作的依赖关系，从而防止了这种情况及其他类似情况。
+
+还要指出，指令之间的语法依赖只有表现为语法地址依赖、控制依赖或数据依赖时才具有约束力。例如：两条 `F` 指令经由 <<source-dest-regs>> 中 `accumulating CSRs` 之一形成的语法依赖，并__不__意味着这两条 `F` 指令应按顺序执行。这种依赖只会在之后发挥作用：最终建立从这两条 `F` 指令到后续某条 CSR 指令的依赖关系，该 CSR 指令访问相关的 CSR 标志。
+
+[[memory-ppopipeline]]
+===== 流水线依赖（<<overlapping-ordering, 规则 12～13>>）
+
+[[addrdatarfi]]
+[IMPORTANT]
+====
+<<overlapping-ordering, 规则 12>>：b 是加载，且程序顺序中 a 和 b 之间存在某个存储 m，m 对 a 存在地址或数据依赖，并且 b 返回由 m 写入的值
+
+<<overlapping-ordering, 规则 13>>：b 是存储，且程序顺序中 a 和 b 之间存在某条指令 m，m 对 a 存在地址依赖
+====
+
+[[litmus_datarfi]]
+.由于 PPO <<overlapping-ordering, 规则 12>> 以及从 (d) 到 (e) 的数据依赖，(d) 在全局内存顺序中也应位于 (f) 之前（结果禁止出现）
+[float="center",align="center",cols=".^1a,.^1a",frame="none",grid="none",options="noheader"]
+|===
+|
+[%autowidth,float="center",align="center",cols="^,<,^,<",options="header",]
+!===
+2+!硬件线程 0 2+! 硬件线程 1
+! !li t1, 1 !(d) !lw a0, 0(s1)
+!(a) !sw t1,0(s0) !(e) !sw a0, 0(s2)
+!(b) !fence w, w !(f) !lw a1, 0(s2)
+!(c) !sw t1,0(s1) ! !xor a2,a1,a1
+! ! ! !add s0,s0,a2
+! ! !(g) !lw a3,0(s0)
+4+!结果：`a0=1`、`a3=0`
+!===
+|
+!===
+//a! graphviz::images/graphviz/litmus_datarfi.txt[]
+a! image::graphviz/litmus_datarfi.svg[]
+!===
+|===
+
+PPO 规则 <<overlapping-ordering, 12>> 和 <<overlapping-ordering, 13>> 反映了几乎所有真实处理器流水线实现的行为。规则 <<overlapping-ordering, 12>> 规定，在存储的地址和数据均已确定之前，加载不能从该存储前递值。考虑 <<litmus_datarfi>>：在 (e) 的数据确定之前，(f) 不能执行，因为 (f) 应返回 (e) 写入的值（或全局内存顺序中更晚的某个操作写入的值），并且在 (d) 有机会执行之前，(e) 的写回不得覆盖旧值。因此，(f) 绝不会先于 (d) 执行。
+
+
+[[litmus:addrdatarfi_no]]
+.Because of the extra store between (e) and (g), (d) no longer necessarily precedes (g) (outcome permitted)
+
+[float="center",align="center",cols=".^1a,.^1a",frame="none",grid="none",options="noheader"]
+|===
+|
+[%autowidth,cols="^,<,^,<",float="center",align="center",options="header",]
+!===
+2+!硬件线程 0 2+!硬件线程 1
+2+!li t1, 1 2+^!li t1, 1
+!(a) !sw t1,0(s0) !(d) !lw a0, 0(s1)
+!(b) !fence w, w !(e) !sw a0, 0(s2)
+!(c) !sw t1,0(s1) !(f) !sw t1, 0(s2)
+! ! !(g) !lw a1, 0(s2)
+! ! ! !xor a2,a1,a1
+! ! ! !add s0,s0,a2
+! ! !(h) !lw a3,0(s0)
+4+!结果：`a0=1`、`a3=0`
+!===
+|
+!===
+//a! graphviz::images/graphviz/litmus_datacoirfi.txt[]
+a! image::graphviz/litmus_datacoirfi.svg[]
+!===
+|===
+
+如果 (e) 和 (f) 之间还有另一个写入同一地址的存储，如 <<litmus:addrdatarfi_no>> 所示，那么 (f) 的执行将不再以 (e) 的数据已确定为前提。因此，(f) 对 (d) 的依赖也会中断，而 (d) 正是为 (e) 产生数据的指令。
+
+规则 <<overlapping-ordering, 13>> 的观察与上一条规则类似：只有在所有可能访问同一地址的先前加载均已执行之后，存储才能在内存中执行。此类加载应表现为先于存储执行；但若存储在加载有机会读取旧值之前就覆盖了内存中的值，加载便不可能表现为先执行。同样，通常只有确定先前指令不会因地址解析失败而引发异常后，才能执行存储；从这个意义上说，规则 13 可视为规则 <<overlapping-ordering, 11>> 的一种特例。
+
+[[litmus:addrpo]]
+.由于从 (d) 到 (e) 的地址依赖，(d) 也位于 (f) 之前（结果禁止出现）
+[float="center",align="center",cols=".^1a,.^1a",frame="none",grid="none",options="noheader"]
+|===
+|
+[%autowidth,cols="^,<,^,<"float="center",align="center",options="header"]
+!===
+2+!硬件线程 0 2+^!硬件线程 1
+2+! 2+^!li t1, 1
+!(a) !lw a0,0(s0) !(d) !lw a1, 0(s1)
+!(b) !fence rw,rw !(e) !lw a2, 0(a1)
+!(c) !sw s2,0(s1) !(f) !sw t1, 0(s0)
+4+!结果：`a0=1`、`a1=t`
+!===
+|
+!===
+//a! graphviz::images/graphviz/litmus_addrpo.txt[]
+a! image:graphviz/litmus_addrpo.svg[]
+!===
+|===
+
+考虑 <<litmus:addrpo>>：在 (e) 的地址确定之前，(f) 不能执行，因为结果可能是两者的地址相同，即 `a1=s0`。因此，在 (d) 执行并确认地址是否确实重叠之前，不能将 (f) 发送到内存系统。
+
+[[_beyond_main_memory]]
+==== 主内存之外
+
+RVWMO 目前并未尝试形式化描述 FENCE.I、SFENCE.VMA、I/O 屏障和 PMA 的行为。所有这些行为都将在未来的形式化工作中描述。在此之前，insn:fence.i[] 的行为见 extlink:zifencei[]，SFENCE.VMA 的行为见 <<sfence.vma>>，I/O 屏障的行为和 PMA 的影响则在下文说明。
+
+[[_coherence_and_cacheability]]
+===== 一致性与可缓存性
+
+RISC-V 特权 ISA 定义了物理内存属性（PMA），用于规定地址空间的各部分是否具有一致性、是否可缓存等属性。完整细节见 RISC-V 特权 ISA 规范。这里仅讨论各 PMA 的不同细节与内存模型之间的关系：
+
+* 主内存与 I/O，以及 I/O 内存排序 PMA：所定义的内存模型适用于主内存区域。I/O 排序将在下文讨论。
+* 支持的访问类型和原子性 PMA：该内存模型直接建立在各区域所支持的原语之上。
+* 可缓存性 PMA：通常，可缓存性 PMA 不影响内存模型。不可缓存区域的行为限制可能比可缓存区域更严格，但无论哪种情况，允许行为的集合都不会改变。不过，某些平台或设备特有的可缓存性设置可能有所不同。
+* 一致性 PMA：在 PMA 中标记为非一致的内存区域，其内存一致性模型目前因平台或设备而异：使用非一致内存时，加载值公理、原子性公理和进展公理都有可能无法成立。但请注意，一致性内存并不要求使用硬件缓存一致性协议。RISC-V 特权 ISA 规范建议不要使用硬件非一致的主内存区域，但该内存模型兼容硬件一致性、软件一致性、只读内存产生的隐式一致性、仅一个代理拥有访问权产生的隐式一致性，或其他情况。
+* 幂等性 PMA：幂等性 PMA 用于指定加载或存储可能产生副作用的内存区域，微体系结构据此确定预取等操作是否合法。这种区分不影响内存模型。
+
+[[_io_ordering]]
+===== I/O 排序
+
+对于 I/O，加载值公理和原子性公理通常不适用，因为读取和写入都可能产生设备特定的副作用，并且可能返回不同于同一地址最近一次存储所“写入”值的值。不过，对于 I/O 内存访问，以下保留程序顺序规则通常仍然适用：若内存访问 _a_ 在程序顺序中先于内存访问 _b_，且满足以下一项或多项条件，则 _a_ 在全局内存顺序中先于 _b_：
+
+. 按 <<memorymodel>> 中的定义，_a_ 在保留程序顺序中先于 _b_，但获取和释放排序标注仅适用于内存操作之间以及 I/O 操作之间，不适用于内存操作与 I/O 操作之间的排序，无论方向如何；
+. _a_ 和 _b_ 是对 I/O 区域内重叠地址的访问；
+. _a_ 和 _b_ 是对同一强排序 I/O 区域的访问；
+. _a_ 和 _b_ 是对 I/O 区域的访问，且 _a_ 和 _b_ 中至少一个所访问的 I/O 区域与通道 1 相关联；
+. _a_ 和 _b_ 是对与同一通道关联的 I/O 区域的访问（通道 0 除外）。
+
+请注意，FENCE 指令在前驱集和后继集的构成上区分主内存操作和 I/O 操作。为实施 I/O 操作与主内存操作之间的排序，代码应使用至少设置了 PI、PO、SI、SO 中一位，并至少设置了 PR、PW、SR、SW 中一位的 FENCE。例如，为实施主内存写入与设备寄存器 I/O 写入之间的排序，应使用 FENCE W,O 或更强的屏障。
+[[wo]]
+.Ordering memory and I/O accesses
+[.text-center,source%linenums,asm]
+----
+sd t0, 0(a0)
+fence w,o
+sd a0, 0(a1)
+----
+
+实际使用屏障时，实现应假定设备在收到 MMIO 信号后可能立即尝试访问内存，并且该设备随后对内存的访问应能观察到所有排序先于该 MMIO 操作的访问所产生的影响。换言之，在 <<wo>> 中，假设 `0(a0)` 位于主内存，`0(a1)` 是 I/O 内存中设备寄存器的地址。如果设备在收到 MMIO 写入后访问 `0(a0)`，那么根据 RVWMO 内存模型的规则，该加载在概念上应位于首次对 `0(a0)` 进行存储之后。在某些实现中，确保这一点的唯一方法是要求首个存储确实在 MMIO 写出发出之前完成。其他实现可能找到更激进的优化方法，还有一些实现可能完全无须区别处理 I/O 访问和主内存访问。不过，RVWMO 内存模型并不区分这些方案；它只提供一种与实现无关的机制，用于指定应实施的排序。
+
+许多架构都分别定义了“排序”屏障和“完成”屏障，尤其是在涉及 I/O（而非普通主内存）时。排序屏障仅确保内存操作保持顺序，而完成屏障则确保所有前驱访问均已完成，然后才使任何后继访问可见。RISC-V 并未对排序屏障和完成屏障作显式区分。这种区别只需根据 FENCE 位的不同用法来推断。
+
+对于符合 RISC-V Unix 平台规范的实现，I/O 设备和 DMA 操作应以一致方式访问内存，并通过强排序 I/O 通道进行访问。因此，普通主内存区域被外部设备并发访问时，对这类区域的访问也可使用标准同步机制。若实现不符合 Unix 平台规范，或其中的设备未以一致方式访问内存，则需要使用机制来确保一致性，这类机制目前因平台或设备而异。
+
+地址空间中 I/O 区域的 PMA 宜将这些区域视为不可缓存区域。若没有任何代理缓存此类区域，PMA 可将其视为一致性区域。
+
+当越过 RISC-V 核与设备之间因平台而异的边界时，本节的排序保证可能不再适用。具体而言，通过外部总线（例如 PCIe）发送的 I/O 访问，可能在到达最终目的地之前发生重排序。此时应依据具体平台针对这些外部设备和总线制定的规则来实施排序。
+
+[[memory_porting]]
+==== 代码移植与映射指南
+
+[[tsomappings]]
+.TSO 操作到 RISC-V 操作的映射
+[%autowidth,float="center", align="center",cols="<,<",options="header",separator=!]
+|===
+!x86/TSO 操作 !RVWMO 映射
+!加载 ! `l{b|h|w|d}; fence r,rw`
+!存储 !`fence rw,w; s{b|h|w|d}`
+!原子 RMW !`amo<op>.{w|d}.aqrl OR` +
+`loop:lr.{w|d}.aq; <op>; sc.{w|d}.aqrl; bnez loop`
+!屏障 !`fence rw,rw`
+|===
+
+<<tsomappings>> 给出了 TSO 内存操作到 RISC-V 内存指令的映射。普通 x86 加载和存储本身均为获取-RCpc 和释放-RCpc 操作：TSO 默认强制执行所有加载-加载、加载-存储和存储-存储排序。因此，在 RVWMO 下，所有 TSO 加载均应映射为一条加载指令后接 FENCE R,RW，所有 TSO 存储均应映射为 FENCE RW,W 后接一条存储指令。TSO 原子读-改-写操作和使用 LOCK 前缀的 x86 指令均为完全排序操作，可通过以下两种方式实现：使用同时置位 __aq__ 和 __rl__ 的 AMO，或者依次使用置位 __aq__ 的 LR、所讨论的算术运算、同时置位 __aq__ 和 __rl__ 的 SC，以及检查成功条件的条件分支。在后一种情况下，（出于并不直观的原因）LR 上的 __rl__ 标注实际上是冗余的，可以省略。
+
+也可采用不同于 <<tsomappings>> 的映射。TSO 存储可映射为置位 __rl__ 的 AMOSWAP。然而，由于 RVWMO PPO 规则 <<overlapping-ordering, 3>> 禁止将值从 AMO 前递给后续加载，使用 AMOSWAP 实现存储可能对性能产生负面影响。TSO 加载可使用置位 __aq__ 的 LR 进行映射：所有此类 LR 指令都将不成对，但仅此事实并不妨碍使用 LR 实现加载。不过，同样地，如果这种映射给保留机制带来的压力超出原有设计预期，也可能对性能产生负面影响。
+
+[[powermappings]]
+.Power 操作到 RISC-V 操作的映射
+[%autowidth,float="center",align="center",cols="<,<",options="header",separator=!]
+|===
+!Power 操作 !RVWMO 映射
+!加载 !`l{b|h|w|d}`
+!加载保留 !`lr.{w|d}`
+!存储 !`s{b|h|w|d}`
+!条件存储 !`sc.{w|d}`
+!`lwsync` !`fence.tso`
+!`sync` !`fence rw,rw`
+!`isync` !`fence.i; fence r,r`
+|===
+
+<<powermappings>> 给出了 Power 内存操作到 RISC-V 内存指令的映射。Power 的 ISYNC 在 RISC-V 上映射为 FENCE.I 后接 FENCE R,R；需要后一个屏障，是因为 ISYNC 用于定义一种 RVWMO 中不存在的“控制+控制屏障”依赖关系。
+
+[[armmappings]]
+.ARM 操作到 RISC-V 操作的映射
+[%autowidth,float="center",align="center",cols="<,<",options="header",separator=!]
+|===
+!ARM 操作 !RVWMO 映射
+!加载 !`l{b|h|w|d}`
+!获取加载 !`fence rw, rw; l{b|h|w|d}; fence r,rw`
+!独占加载 !`lr.{w|d}`
+!获取独占加载 !`lr.{w|d}.aqrl`
+!存储 !`s{b|h|w|d}`
+!释放存储 !`fence rw,w; s{b|h|w|d}`
+!独占存储 !`sc.{w|d}`
+!释放独占存储 !`sc.{w|d}.rl`
+!`dmb` !`fence rw,rw`
+!`dmb.ld` !`fence r,rw`
+!`dmb.st` !`fence w,w`
+!`isb` !`fence.i; fence r,r`
+|===
+
+<<armmappings>> 给出了 ARM 内存操作到 RISC-V 内存指令的映射。由于 RISC-V 目前没有带 __aq__ 或 __rl__ 标注的普通加载和存储操作码，因此应改用屏障来映射 ARM 获取加载和释放存储操作。此外，为强制执行释放存储到获取加载的排序，释放存储与获取加载之间应有 FENCE RW,RW；<<armmappings>> 通过始终将屏障置于每个获取操作之前来实现这一点。ARM 独占加载和独占存储指令同样可分别映射为对应的 RISC-V LR 和 SC 指令，但我们并不在置位 __aq__ 的 LR 前放置 FENCE RW,RW，而只是另外置位 __rl__。与 Power 的 ISYNC 映射方式类似，ARM ISB 在 RISC-V 上映射为 FENCE.I 后接 FENCE R,R。
+
+[[linuxmappings]]
+.Linux 内存原语到 RISC-V 原语的映射
+[%autowidth,float="center",align="center",cols="<,<",options="header",separator=!]
+|===
+!Linux 操作 !RVWMO 映射
+
+!`smp_mb()` !`fence rw,rw`
+
+!`smp_rmb()` !`fence r,r`
+
+!`smp_wmb()` !`fence w,w`
+
+!`dma_rmb()` !`fence r,r`
+
+!`dma_wmb()` !`fence w,w`
+
+!`mb()` !`fence iorw,iorw`
+
+!`rmb()` !`fence ri,ri`
+
+!`wmb()` !`fence wo,wo`
+
+!`smp_load_acquire()` !`l{b|h|w|d}; fence r,rw`
+
+!`smp_store_release()` !`fence.tso; s{b|h|w|d}`
+
+!Linux 构造 !RVWMO AMO 映射
+
+!`atomic <op> relaxed` !`amo <op>.{w|d}`
+
+!`atomic <op> acquire` !`amo <op>.{w|d}.aq`
+
+!`atomic <op> release` !`amo <op>.{w|d}.rl`
+
+!`atomic <op>` !`amo <op>.{w|d}.aqrl`
+
+!Linux 构造 !RVWMO LR/SC 映射
+
+!`atomic <op> relaxed` !`loop:lr.{w|d}; <op>; sc.{w|d}; bnez loop`
+
+!`atomic <op> acquire` !`loop:lr.{w|d}.aq; <op>; sc.{w|d}; bnez loop`
+
+!`atomic <op> release` !`loop:lr.{w|d}; <op>; sc.{w|d}.aqrl^*^; bnez loop OR`
+
+! !`fence.tso; loop:lr.{w|d}; <op >; sc.{w|d}^*^; bnez loop`
+
+!`atomic <op>` !`loop:lr.{w|d}.aq;` `<op>; sc.{w|d}.aqrl; bnez loop`
+
+|===
+
+关于 <<linuxmappings>>，其他构造（如自旋锁）也应据此处理。具有非一致性 DMA 的平台或设备可能需要额外的同步（如缓存冲刷或使无效机制）；目前，任何此类额外同步均因设备而异。
+
+<<linuxmappings>> 给出了 Linux 内存排序宏到 RISC-V 内存指令的映射。由于 RISC-V Unix 平台要求一致性 DMA，Linux 屏障 `dma_rmb()` 和 `dma_wmb()` 分别映射为 FENCE R,R 和 FENCE W,W；但在具有非一致性 DMA 的平台上，二者将分别映射为 FENCE RI,RI 和 FENCE WO,WO。具有非一致性 DMA 的平台可能还需要一种能够冲刷缓存行、使缓存行无效或同时执行这两种操作的机制。此类机制将因设备而异、在未来的 ISA 扩展中标准化，或二者兼有。
+
+Linux 释放操作的映射可能看似强于实际需求，但为了涵盖某些情形，这些映射是必需的；在这些情形中，Linux 要求的排序强于更直观的映射所能提供的排序。具体而言，截至本文撰写时，Linux 社区正在积极讨论是否应要求：对于同一硬件线程中由同一同步对象保护的一个临界区内的访问与后续临界区内的访问，强制保持加载-加载、加载-存储和存储-存储排序。并非所有 FENCE RW,W/FENCE R,RW 映射与 __aq__/__rl__ 映射的组合都能共同提供这种排序。有几种方法可解决这一问题，包括：
+
+. 始终使用 FENCE RW,W/FENCE R,RW，绝不使用 __aq__/__rl__。这种做法足够，但并不可取，因为会使 __aq__/__rl__ 修饰符失去意义。
+. 始终使用 __aq__/__rl__，绝不使用 FENCE RW,W/FENCE R,RW。由于缺少带 __aq__ 和 __rl__ 修饰符的加载和存储操作码，这种做法目前不可行。
+. 强化释放操作的映射，使其在采用任一种获取映射时都能强制执行足够的排序。这是目前建议采用的解决方案，也是 <<linuxmappings>> 所示的方案。
+
+RVWMO 映射：(a) lw a0, 0(s0) (b) fence.tso // vs. fence rw,w (c) sd
+x0,0(s1) ... loop: (d) amoswap.d.aq a1,t1,0(s1) bnez a1,loop (e) lw
+a2,0(s2)
+
+例如，Linux 社区目前正在讨论的临界区排序规则将要求 <<lkmm_ll>> 中的 (a) 排序在 (e) 之前。若最终确实有此要求，则将 (b) 映射为 FENCE RW,W 将不足以满足要求。话虽如此，这些映射可能会随着 Linux 内核内存模型的演进而变化。
+
+[[lkmm_ll]]
+.Orderings between critical sections in Linux
+[source%linenums,asm]
+----
+Linux Code:
+(a) int r0 = *x;
+       (bc) spin_unlock(y, 0);
+....
+....
+(d) spin_lock(y);
+(e) int r1 = *z;
+
+RVWMO Mapping:
+(a) lw a0, 0(s0)
+(b) fence.tso // vs. fence rw,w
+(c) sd x0,0(s1)
+....
+loop:
+(d) lr.d.aq a1,(s1)
+bnez a1,loop
+sc.d a1,t1,(s1)
+bnez a1,loop
+(e) lw a2,0(s2)
+----
+
+<<c11mappings>> 给出了 C11/C++11 原子操作到 RISC-V 内存指令的映射。若引入带 __aq__ 和 __rl__ 修饰符的加载和存储操作码，则 <<c11mappings_hypothetical>> 中的映射便足够。但请注意，只有当 `atomic_<op>(memory_order_seq_cst)` 使用同时置位 __aq__ 和 __rl__ 的 LR 进行映射时，这两种映射才能正确互操作。更重要的是，按 <<c11mappings>> 映射的顺序一致存储，后接按 <<c11mappings_hypothetical>> 映射的顺序一致加载，两者可能被重排序，除非通过增加第二个屏障或改为将存储映射到 `amoswap.rl`，来加强 <<c11mappings>> 对存储的映射。
+
+[[c11mappings]]
+.C/C++ 原语到 RISC-V 原语的映射
+[%autowidth,float="center",align="center",cols="<,<",options="header",separator=!]
+|===
+
+!C/C++ 构造 ! RVWMO 映射
+
+!非原子加载 ! `l{b|h|w|d}`
+
+!`atomic_load(memory_order_relaxed)` !`l{b|h|w|d}`
+
+!`atomic_load(memory_order_acquire)` !`l{b|h|w|d}; fence r,rw`
+
+!`atomic_load(memory_order_seq_cst)` !`fence rw,rw; l{b|h|w|d}; fence r,rw`
+
+!非原子存储 !`s{b|h|w|d}`
+
+!`atomic_store(memory_order_relaxed)` !`s{b|h|w|d}`
+
+!`atomic_store(memory_order_release)` !`fence rw,w; s{b|h|w|d}`
+
+!`atomic_store(memory_order_seq_cst)` !`fence rw,w; s{b|h|w|d}`
+
+!`atomic_thread_fence(memory_order_acquire)` !`fence r,rw`
+
+!`atomic_thread_fence(memory_order_release)` !`fence rw,w`
+
+!`atomic_thread_fence(memory_order_acq_rel)` !`fence.tso`
+
+!`atomic_thread_fence(memory_order_seq_cst)` !`fence rw,rw`
+
+!C/C++ 构造 !RVWMO AMO 映射
+
+!`atomic_<op>(memory_order_relaxed)` !`amo<op>.{w|d}`
+
+!`atomic_<op>(memory_order_acquire)` !`amo<op>.{w|d}.aq`
+
+!`atomic_<op>(memory_order_release)` !`amo<op>.{w|d}.rl`
+
+!`atomic_<op>(memory_order_acq_rel)` !`amo<op>.{w|d}.aqrl`
+
+!`atomic_<op>(memory_order_seq_cst)` !`amo<op>.{w|d}.aqrl`
+
+!C/C++ 构造 !RVWMO LR/SC 映射
+
+!`atomic_<op>(memory_order_relaxed)` !`loop:lr.{w|d}; <op>; sc.{w|d};`
+
+! !`bnez loop`
+
+!`atomic_<op>(memory_order_acquire)` !`loop:lr.{w|d}.aq; <op>; sc.{w|d};`
+
+! !`bnez loop`
+
+!`atomic_<op>(memory_order_release)` !`loop:lr.{w|d}; <op>; sc.{w|d}.rl;`
+
+! !`bnez loop`
+
+!`atomic_<op>(memory_order_acq_rel)` !`loop:lr.{w|d}.aq; <op>; sc.{w|d}.rl;`
+
+! !`bnez loop`
+
+!`atomic_<op>(memory_order_seq_cst)` !`loop:lr.{w|d}.aqrl; <op>;`
+
+! !`sc.{w|d}.rl; bnez loop`
+
+|===
+
+[[c11mappings_hypothetical]]
+.引入原生获取加载和释放存储操作码时，C/C++ 原语到 RISC-V 原语的假想映射
+[%autowidth,float="center",align="center",cols="<,<",options="header",separator=!]
+|===
+!C/C++ 构造 !RVWMO 映射
+
+!非原子加载 !`l{b|h|w|d}`
+
+!`atomic_load(memory_order_relaxed)` !`l{b|h|w|d}`
+
+!`atomic_load(memory_order_acquire)` !`l{b|h|w|d}.aq`
+
+!`atomic_load(memory_order_seq_cst)` !`l{b|h|w|d}.aq`
+
+!非原子存储 !`s{b|h|w|d}`
+
+!`atomic_store(memory_order_relaxed)` !`s{b|h|w|d}`
+
+!`atomic_store(memory_order_release)` !`s{b|h|w|d}.rl`
+
+!`atomic_store(memory_order_seq_cst)` !`s{b|h|w|d}.rl`
+
+!`atomic_thread_fence(memory_order_acquire)` !`fence r,rw`
+
+!`atomic_thread_fence(memory_order_release)` !`fence rw,w`
+
+!`atomic_thread_fence(memory_order_acq_rel)` !`fence.tso`
+
+!`atomic_thread_fence(memory_order_seq_cst)` !`fence rw,rw`
+
+!C/C++ 构造 !RVWMO AMO 映射
+
+!`atomic_<op>(memory_order_relaxed)` !`amo<op>.{w|d}`
+
+!`atomic_<op>(memory_order_acquire)` !`amo<op>.{w|d}.aq`
+
+!`atomic_<op>(memory_order_release)` !`amo<op>.{w|d}.rl`
+
+!`atomic_<op>(memory_order_acq_rel)` !`amo<op>.{w|d}.aqrl`
+
+!`atomic_<op>(memory_order_seq_cst)` !`amo<op>.{w|d}.aqrl`
+
+!C/C++ 构造 !RVWMO LR/SC 映射
+
+!`atomic_<op>(memory_order_relaxed)` !`lr.{w|d}; <op>; sc.{w|d}`
+
+!`atomic_<op>(memory_order_acquire)` !`lr.{w|d}.aq; <op>; sc.{w|d}`
+
+!`atomic_<op>(memory_order_release)` !`lr.{w|d}; <op>; sc.{w|d}.rl`
+
+!`atomic_<op>(memory_order_acq_rel)` !`lr.{w|d}.aq; <op>; sc.{w|d}.rl`
+
+!`atomic_<op>(memory_order_seq_cst)` !`lr.{w|d}.aq^*^ <op>; sc.{w|d}.rl`
+
+2+!^*^ 为与按 <<c11mappings>> 映射的代码互操作，必须为 `lr.{w|d}.aqrl`。
+|===
+
+任何 AMO 都可由一对 LR/SC 模拟，但应谨慎确保：所有以 LR 为起点的 PPO 排序，也应以 SC 为起点；所有以 SC 为终点的 PPO 排序，也应以 LR 为终点。例如，加载操作在其他情况下并不涉及数据依赖的概念，因此还应使 LR 遵循 AMO 具有的所有数据依赖。同样，同一硬件线程中其他位置的 FENCE R,R 的效果也应作用于 SC，否则 SC 不会遵循该屏障。模拟器只需将 AMO 映射为 `lr.aq; <op>; sc.aqrl` 即可达到这一效果，这与其他地方对完全排序的原子操作采用的映射一致。
+
+这些 C11/C++11 映射要求平台为所有内存提供以下物理内存属性（定义见 RISC-V 特权 ISA）：
+
+* 主内存
+* 一致性
+* AMOArithmetic
+* RsrvEventual
+
+属性不同的平台可能需要不同的映射，或需要平台专用软件（例如内存映射 I/O）。
+
+[[_implementation_guidelines]]
+==== 实现指南
+
+RVWMO 和 RVTSO 内存模型绝不排除微体系结构采用复杂的推测技术或其他形式的优化来提高性能。这些模型也不要求使用任何特定的缓存层次结构，甚至完全不要求使用缓存一致性协议。相反，这些模型仅规定可向软件呈现的行为。只要设计仅允许满足内存模型规则的执行，微体系结构就可自由采用任何流水线设计、任何一致性或非一致性缓存层次结构、任何片上互连等。尽管如此，为帮助人们理解内存模型的实际实现，本节就架构师和程序员应如何解读这些模型的规则提供一些指导。
+
+RVWMO 和 RVTSO 均为多副本原子（或__其他多副本原子__）模型：对于任何存储值，若最初发出该存储的硬件线程之外的其他硬件线程能看到它，那么从概念上讲，它也应能对系统中的所有其他硬件线程可见。换言之，硬件线程可在自己先前的存储尚未对所有硬件线程全局可见之前，从这些存储前递值，但不允许提前进行跨硬件线程前递。可通过多种方式实现多副本原子性。缓存和存储缓冲器的物理设计可能使其天然成立，可通过单写者/多读者缓存一致性协议加以保证，也可能由其他某种机制保证。
+
+尽管多副本原子性确实对微体系结构施加了一些限制，但它是避免内存模型变得极其复杂的关键性质之一。例如，按规则，硬件线程不得从相邻硬件线程的私有存储缓冲器前递值（当然，除非实现方式使任何新的非法行为都不会在架构层面可见）。缓存一致性协议也不得在使其他缓存中的所有旧副本无效之前，将值从一个硬件线程前递给另一个硬件线程。当然，微体系结构可能会在内部通过推测或其他优化违反这些规则（高性能实现很可能这样做），只要不向程序员呈现任何不符合规则的行为即可。
+
+作为解读 RVWMO 中 PPO 规则的粗略指南，我们预计软件方面的情况如下：
+
+* 程序员将经常且主动地运用 PPO 规则 <<overlapping-ordering, 1>> 和 <<overlapping-ordering, 4-8>>。
+* 资深程序员将运用 PPO 规则 <<overlapping-ordering, 9-11>> 来缩短重要数据结构的关键路径。
+* 即使资深程序员也很少会直接使用 PPO 规则 <<overlapping-ordering, 2-3>> 和 <<overlapping-ordering, 12-13>>，甚至可能从不使用。
+纳入这些规则，是为了便于进行常见的微体系结构优化（规则 <<overlapping-ordering, 2>>）以及支持 <<operational>> 所述的操作式形式化建模方法（规则 <<overlapping-ordering, 3>> 和 <<overlapping-ordering, 12-13>>）。它们也有助于从具有类似规则的其他架构移植代码。
+
+我们还预计硬件方面的情况如下：
+
+* PPO 规则 <<overlapping-ordering, 1>> 和 <<overlapping-ordering, 3-6>> 反映了已被充分理解的规则，架构师应当不会对此感到意外。
+* PPO 规则 <<overlapping-ordering, 2>> 反映了一种自然且常见的硬件优化，但这种优化非常微妙，因此值得仔细复核。
+* PPO 规则 <<overlapping-ordering, 7>> 对架构师而言可能并非一目了然，但这是内存模型的一项标准要求。
+* 加载值公理、原子性公理和 PPO 规则 <<overlapping-ordering, 8-13>> 反映了大多数硬件实现会自然遵循的规则，除非实现包含极端优化。当然，实现仍应仔细复核这些规则。硬件还应确保语法依赖不会被优化掉（`optimized away`）。
+
+实现可自行选择以任意保守程度来实现任何内存模型规则。例如，硬件实现可选择执行以下任意一项或全部操作：
+
+* 无论实际置位哪些位，均将所有屏障按 FENCE RW,RW（若涉及 I/O，则按 FENCE IORW,IORW）解释；
+* 将所有带 PW 和 SR 的屏障实现为 FENCE RW,RW（若涉及 I/O，则为 FENCE IORW,IORW），因为带有 PW 和 SR 的组合本来就是 4 种可能的主内存排序组件中开销最大的；
+* 按 <<memory_porting>> 所述模拟 __aq__ 和 __rl__；
+* 强制执行所有同地址加载-加载排序，即使存在 `fri-rfi` 和 `RSW` 等模式也不例外；
+* 禁止将存储缓冲器中某个存储的值前递给后续访问同一地址的 AMO 或 LR；
+* 禁止将存储缓冲器中某个 AMO 或 SC 的值前递给后续访问同一地址的加载；
+* 对所有内存访问实现 TSO，并忽略任何不包含 PW 和 SR 排序的主内存屏障（例如 Ztso 实现将会这样做）；
+* 无论标注如何，均将所有原子操作实现为 RCsc，甚至实现为完全排序操作。
+
+实现 RVTSO 时，可安全地采取以下做法：
+
+* 忽略所有不同时具有 PW 和 SR 的屏障（除非该屏障还对 I/O 排序）；
+* 除规则 <<overlapping-ordering, 4>> 至 <<overlapping-ordering, 7>> 外，忽略所有其他 PPO 规则，因为在 RVTSO 假设下，其余规则均与其他 PPO 规则冗余。
+
+其他一般性说明：
+
+[[silent-stores]]
+* 静默存储（即写入内存位置中已存在值的存储）从内存模型角度看，其行为与任何其他存储相同。同样，即使 AMO 不改变内存中的值（例如，当前内存值 ≥ __rs2__ 时的 insn:amomax[]），在语义上仍将其视为存储操作。试图实现静默存储的微体系结构应谨慎处理，确保仍符合内存模型，尤其是在 RSW <<mm-overlap>> 等往往与静默存储不兼容的情形下。
+* 写操作可合并（即对同一地址的两次连续写可合并）或吸收（即对同一地址连续两次写中的前一次可删除），只要由此产生的行为不会在其他方面违反内存模型语义即可。
+
+写吸收问题可通过以下示例理解：
+
+.写吸收测试用例，允许的执行
+[float="center",align="center",cols=".^1a,.^1a",frame="none",grid="none",options="noheader"]
+|===
+|
+[%autowidth,float="center",align="center",cols="^,<,^,<",options="header",]
+!===
+2+!硬件线程 0 2+^!硬件线程 1
+2+!li t1, 3 2+^!li t3, 2
+! !li t2, 1 ! !
+!(a) !sw t1,0(s0) !(d) !lw a0,0(s1)
+!(b) !fence w, w !(e) !sw a0,0(s0)
+!(c) !sw t2,0(s1) !(f) !sw t3,0(s0)
+!===
+|
+!===
+//a! graphviz::images/graphviz/litmus_subsumption.txt[]
+a! image::graphviz/litmus_subsumption.svg[]
+!===
+|===
+
+按此代码，如果加载 (d) 读到值 __1__，则 (a) 在全局内存顺序中必须先于 (f)：
+
+* (a) 因规则 4 而在全局内存顺序中先于 (c)；
+* (c) 因加载值公理而在全局内存顺序中先于 (d)；
+* (d) 因规则 10 而在全局内存顺序中先于 (e)；
+* (e) 因规则 1 而在全局内存顺序中先于 (f)。
+
+换言之，`s0` 中地址所指的内存位置，其最终值必须为 __2__（存储 (f) 写入的值），不可能为 __3__（存储 (a) 写入的值）。
+
+一种非常激进的微体系结构可能会错误地决定丢弃 (e)，因为 (f) 覆盖了它；而这又可能导致微体系结构在删除 (e) 的同时，破坏 (d) 与 (f) 之间的依赖关系（因而也会破坏 (a) 与 (f) 之间的依赖关系）。这将违反内存模型规则，因此不得这样做。在其他情况下，写吸收可能合法，例如 (d) 与 (e) 之间不存在数据依赖时。
+
+[[_possible_future_extensions]]
+===== 可能的未来扩展
+
+我们预计，以下任何一项或全部可能的未来扩展均将与 RVWMO 内存模型兼容：
+
+* ext:v[] 向量 ISA 扩展；
+* ext:j[] JIT 扩展；
+* 为置位 __aq__ 和 __rl__ 的加载和存储操作码提供原生编码；
+* 仅限特定地址的屏障；
+* 缓存写回、冲刷、使无效等指令。
+
+[[discrepancies]]
+==== 已知问题
+
+[[mixedrsw]]
+===== 混合宽度 RSW
+
+[[rsw1]]
+.混合宽度差异（公理模型允许，操作模型禁止）
+[%autowidth,float="center",align="center",cols="^,<,^,<",options="header",]
+|===
+2+|硬件线程 0 2+^|硬件线程 1
+2+|li t1, 1 2+^|li t1, 1
+|(a) |lw a0,0(s0) |(d) |lw a1,0(s1)
+|(b) |fence rw,rw |(e) |amoswap.w.rl a2,t1,0(s2)
+|(c) |sw t1,0(s1) |(f) |ld a3,0(s2)
+| | |(g) |lw a4,4(s2)
+| | | |xor a5,a4,a4
+| | | |add s0,s0,a5
+| | |(h) |sw t1,0(s0)
+4+|结果：`a0=1`、`a1=1`、`a2=0`、`a3=1`、`a4=0`
+|===
+
+[[rsw2]]
+.混合宽度差异（公理模型允许，操作模型禁止）
+[%autowidth,float="center",align="center",cols="^,<,^,<",options="header"]
+|===
+2+|硬件线程 0 2+^|硬件线程 1
+2+|li t1, 1 2+^|li t1, 1
+|(a) |lw a0,0(s0) |(d) |ld a1,0(s1)
+|(b) |fence rw,rw |(e) |lw a2,4(s1)
+|(c) |sw t1,0(s1) | |xor a3,a2,a2
+| | | |add s0,s0,a3
+| | |(f) |sw t1,0(s0)
+4+|结果：`a0=1`、`a1=1`、`a2=0`
+|===
+
+[[rsw3]]
+.混合宽度差异（公理模型允许，操作模型禁止）
+[%autowidth,float="center",align="center",cols="^,<,^,<",options="header",]
+|===
+2+|硬件线程 0 2+^|硬件线程 1
+2+|li t1, 1 2+^|li t1, 1
+|(a) |lw a0,0(s0) |(d) |sw t1,4(s1)
+|(b) |fence rw,rw |(e) |ld a1,0(s1)
+|(c) |sw t1,0(s1) |(f) |lw a2,4(s1)
+| | | |xor a3,a2,a2
+| | | |add s0,s0,a3
+| | |(g) |sw t1,0(s0)
+4+|结果：`a0=1`、`a1=0x100000001`、`a2=1`
+|===
+
+在 <<rsw1>>-<<rsw3>> 所示的混合宽度 RSW 变体系列中，操作规范与公理规范之间存在一个已知差异。为解决这一问题，可考虑添加一条类似如下的新 PPO 规则：若内存操作 __a__ 在程序顺序中先于内存操作 __b__，__a__ 和 __b__ 均访问常规主内存（而非 I/O 区域），__a__ 是加载，__b__ 是存储，__a__ 和 __b__ 之间存在一个加载 __m__，存在一个字节 __x__ 且 __a__ 和 __m__ 均读取该字节，__a__ 和 __m__ 之间不存在写入 __x__ 的存储，并且 __m__ 在 PPO 中先于 __b__，则 __a__ 在保留程序顺序中（因而也在全局内存顺序中）先于 __b__。换言之，用 herd 语法表示，可选择在 PPO 中加入 `(po-loc & rsw);ppo;[W]`。许多实现本就会自然地强制执行这一排序。因此，尽管此规则尚未正式纳入规范，我们仍建议实现者强制执行该规则，以确保在 RVWMO 未来可能加入此规则时保持前向兼容性。
+
+//

@@ -1,0 +1,59 @@
+[[ext:zcf]]
+=== 用于单精度浮点压缩指令的 ext:zcf[] 扩展
+
+ext:zcf[] 扩展增加了压缩的单精度浮点加载和存储指令。
+该扩展仅适用于 XLEN=32。
+ext:zcf[] 扩展依赖 extlink:zca[] 和 ext:f[] 扩展。
+
+[NOTE]
+====
+对于采用 LP64D 和 ILP32D 调用约定编译的程序，单精度加载和存储并不是静态或动态压缩收益的重要来源。
+然而，对于仅提供硬件单精度浮点单元、且程序使用 ILP32F 调用约定的微控制器，单精度加载和存储的使用频率至少不低于 LP64D 和 ILP32D 中双精度加载和存储的使用频率。
+====
+
+[[_stack_pointer_based_loads_and_stores_2]]
+==== 基于栈指针的加载和存储
+
+[#norm:c-flwsp_op]##insn:c.flwsp[] 是 RV32FC 专用指令，从内存中加载单精度浮点值并写入浮点寄存器 __rd__。该指令将经__零__扩展的偏移量乘以 4，再与栈指针 `x2` 相加，得到有效地址。它展开为 insn:flw[rd, offset(x2)]。insn:c.flwsp[] 使用 <<norm:Zca_formats_tbl,CI 格式>>。##
+
+[#norm:c-fswsp_op]##insn:c.fswsp[] 是 RV32FC 专用指令，将浮点寄存器 __rs2__ 中的单精度浮点值存储到内存。该指令将经__零__扩展的偏移量乘以 4，再与栈指针 `x2` 相加，得到有效地址。它展开为 insn:fsw[rs2,offset(x2)]。##
+
+[[_register_based_loads_and_stores_2]]
+==== 基于寄存器的加载和存储
+
+[#norm:Zc_fp_regs]##基于寄存器的压缩浮点加载和存储指令分别使用 CL 和 CS 格式，8 个寄存器映射到 `f8` 至 `f15`。##
+
+[NOTE]
+====
+标准 RISC-V 调用约定将最常用的浮点寄存器映射到寄存器 `f8` 至 `f15`，因此可采用与整数寄存器编号相同的寄存器解压缩译码。
+====
+
+这些指令按下表所述编码其数据源或目的地。
+
+[[norm:Zcf_Zcd_fp_regs_tbl]]
+.Registers specified by the three-bit _rs1_{prime}, _rs2_{prime}, and _rd_{prime} fields of the CIW, CL, CS, CA, and CB formats.
+//[cols="20%,10%,10%,10%,10%,10%,10%,10%,10%"]
+[float="center",align="center",cols="1a, 1a",frame="none",grid="none"]
+|===
+|
+[%autowidth,cols="<",frame="none",grid="none",options="noheader"]
+!===
+!ext:zcf[] 寄存器编号
+!浮点寄存器编号
+!浮点寄存器 ABI 名称
+!===
+|
+
+[%autowidth,cols="^,^,^,^,^,^,^,^",options="noheader"]
+!===
+!`000` !`001` !`010` !`011` !`100` !`101` !`110` !`111`
+!`f8` !`f9` !`f10` !`f11` !`f12` !`f13`!`f14` !`f15`
+!`fs0` !`fs1` !`fa0` !`fa1` !`fa2`!`fa3` !`fa4` !`fa5`
+!===
+|===
+
+[#norm:c-flw_op]##insn:c.flw[] 是 RV32FC 专用指令，从内存中加载单精度浮点值并写入浮点寄存器 `_rd′_`。该指令将经__零__扩展的偏移量乘以 4，再与寄存器 `_rs1′_` 中的基址相加，得到有效地址。它展开为 insn:flw[rd′,offset(rs1′)]。##
+
+[#norm:c-fsw_op]##insn:c.fsw[] 是 RV32FC 专用指令，将浮点寄存器 `_rs2′_` 中的单精度浮点值存储到内存。该指令将经__零__扩展的偏移量乘以 4，再与寄存器 `_rs1′_` 中的基址相加，得到有效地址。它展开为 insn:fsw[rs2′,offset(rs1′)]。##
+
+//

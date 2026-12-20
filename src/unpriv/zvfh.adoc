@@ -1,0 +1,11 @@
+[[ext:zvfh]]
+=== ext:zvfh[] 半精度浮点向量扩展
+
+ext:zvfh[] 扩展支持由 IEEE 754-2008 binary16 值组成的向量。[#norm:Zvfh_instr]##实现 ext:zvfh[] 扩展后，当 SEW=16 时，<<sec-vector-float>>、<<sec-vector-float-reduce>>、<<sec-vector-float-reduce-widen>>、<<sec-vector-float-move>>、<<sec-vfslide1up>> 和 <<sec-vfslide1down>> 中的所有指令均有定义。##
+[#norm:Zvfh_eew16]##这些指令中 EEW=16 的浮点操作数采用 binary16 格式。##
+
+[#norm:Zvfh_instr_cvt]##此外，还提供 8 位整数与 binary16 值之间的转换。当 SEW=8 时，浮点到整数的缩窄转换（insn:vfncvt.x.f.w[]、insn:vfncvt.xu.f.w[]、insn:vfncvt.rtz.x.f.w[] 和 insn:vfncvt.rtz.xu.f.w[]）以及整数到浮点的加宽转换（insn:vfwcvt.f.x.v[] 和 insn:vfwcvt.f.xu.v[]）即有定义。##
+
+[#norm:Zvfh_dependent_Zve32f_Zfhmin]##ext:zvfh[] 扩展依赖于 extlink:zve32f[] 和 extlink:zfhmin[] 扩展。##
+NOTE: 要求提供基本的标量半精度支持，可显著提高 ext:zvfh[] 的向量-标量指令的实用性。
+我们曾考虑要求更完整的标量半精度支持，但认为对于许多半精度向量工作负载，采用单精度执行标量计算便已足够。

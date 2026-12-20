@@ -1,0 +1,8 @@
+[[Sstc]]
+=== ext:sstc[] 监管模式定时器中断扩展
+
+现行特权架构规范仅定义了一种基于 mtime 和 mtimecmp 寄存器生成机器模式定时器中断的硬件机制。因此，S 模式/HS 模式（以及 VS 模式）的定时器服务均应由 M 模式提供：S/HS 模式通过 SBI 调用进入 M 模式（VS 模式则先调用 HS 模式，再进入 M 模式）。随后，M 模式软件将这些逻辑定时器复用到其唯一的物理 M 模式定时器设施上，M 模式定时器中断处理程序再将定时器中断传回相应的较低特权模式。
+
+本扩展为监管模式提供其自身的、基于 CSR 的定时器中断设施，监管模式可直接管理该设施，通过自身的 `stimecmp` 寄存器提供自己的定时器服务，从而消除在 M 模式中模拟 S/HS 模式定时器以及定时器中断生成所带来的大量开销。此外，本扩展还为虚拟机监控器扩展增加了供 VS 模式使用的类似设施。
+
+扩展名为 ext:sstc[]（“Ss”表示特权架构和监管级扩展，“tc”表示 timecmp）。[#norm:stimecmp_exist]##本扩展添加了 S 级 `stimecmp` CSR（<<stimecmp>>）##[#norm:vstimecmp_exist]##和 VS 级 `vstimecmp` CSR（<<vstimecmp>>）。##[#norm:stce_bit_exist]##本扩展还在 `menvcfg`（<<sec:menvcfg>>）和 `henvcfg`（<<sec:henvcfg>>）CSR 中添加了 `STCE` 位。##

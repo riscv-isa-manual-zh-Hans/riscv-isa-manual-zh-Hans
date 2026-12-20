@@ -1,0 +1,14 @@
+[[trace-preface]]
+== 前言
+
+本章介绍 RISC-V 跟踪架构，其中包含下列已获批准的 RISC-V 跟踪模块版本：
+
+[%autowidth,float="center",align="center",cols="^,<",options="header",]
+|===
+|模块 |版本
+|高效跟踪（E-Trace） |2.0.2
+|===
+
+《RISC-V 高效跟踪规范》由 Gajinder Panesar 和 Iain Robertson 编写。
+
+//

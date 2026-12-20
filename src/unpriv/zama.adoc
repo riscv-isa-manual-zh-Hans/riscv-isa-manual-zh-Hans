@@ -1,0 +1,4 @@
+[[ext:zama16b]]
+=== 用于 16 字节非对齐原子性的 ext:zama16b[] 扩展
+
+[#norm:Zama16b_mag]##若实现 ext:zama16b[] 扩展，则对于同时具有一致性 PMA 和可缓存性 PMA 的主存区域，其<<sec:misaligned-atomicity-granule,非对齐原子性粒度>>至少为 16 字节。##[#norm:Zama16b_atomic_ops]##对这些区域的非对齐加载、存储和 AMO，只要不跨越自然对齐的 16 字节边界，就具有原子性。##

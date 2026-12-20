@@ -1,0 +1,121 @@
+[[dtm]]
+== 调试传输模块（DTM）（非 ISA 扩展）
+
+调试传输模块通过一个或多个传输接口（例如 JTAG 或 USB）提供对 DM 的访问。
+
+单一硬件平台中可存在多个 DTM。理想情况下，每个与外部通信的组件都包含一个 DTM，从而能通过硬件平台支持的每种传输接口对其进行调试。例如，USB 组件可包含一个 DTM。这样，几乎无需额外工作，任何硬件平台便能通过 USB 进行调试。所需条件仅为当前使用的 USB 模块也能访问调试模块接口。
+
+不支持同时使用多个 DTM。由用户负责确保不会发生这种情况。
+
+本规范在 <<sec:jtagdtm>> 中定义了一种 JTAG DTM。本规范的未来版本可增加其他 DTM。
+
+[#norm:dtm_custom_conformance]##实现即使不实现本节的任何内容，也能与本规范兼容。在这种情况下，应声明其符合“RISC-V 调试规范，采用自定义 DTM”。## [#norm:dtm_jtag_conformance]##若实现此处所述的 JTAG DTM，则应声明其符合“RISC-V 调试规范，采用 JTAG DTM”。##
+
+[[sec:jtagdtm]]
+=== JTAG 调试传输模块
+
+[#norm:dtm_jtag_tap]##此调试传输模块以常规的 JTAG 测试访问端口（TAP）为基础。##JTAG TAP 允许访问任意 JTAG 寄存器：先通过 JTAG 指令寄存器（IR）选择一个寄存器，再通过 JTAG 数据寄存器（DR）访问该寄存器。
+
+[[_jtag_background]]
+==== JTAG 背景
+
+JTAG 指 IEEE Std 1149.1-2013。该标准定义了可包含在集成电路中的测试逻辑，用于测试集成电路之间的互连、测试集成电路本身，以及在组件正常运行期间观察或修改电路活动。本规范使用最后一项功能。JTAG 标准定义了测试访问端口（TAP），可用于读写若干自定义寄存器，进而与组件中的调试硬件通信。
+
+[[_jtag_dtm_registers]]
+==== JTAG DTM 寄存器
+
+[#norm:dtm_jtag_ir_width]##用作 DTM 的 JTAG TAP 应具有至少 5 位的 IR。## [#norm:dtm_jtag_ir_reset]##TAP 复位时，IR 应默认为 00001，从而选择 IDCODE 指令。##JTAG 寄存器及其编码的完整列表见 <<norm:dtm_jtag_ir_enc>>。[#norm:dtm_jtag_ir_extension_bypass_ones]##若 IR 实际超过 5 位，则 <<norm:dtm_jtag_ir_enc>> 中的编码宜在最高有效位用 0 扩展，但 BYPASS 的 0x1f 编码除外，该编码应在最高有效位用 1 扩展。##调试器可能使用的常规 JTAG 寄存器只有 BYPASS 和 IDCODE，但本规范为许多其他标准 JTAG 指令保留了 IR 空间。[#norm:dtm_jtag_unimp_instr_bypass]##未实现的指令应选择 BYPASS 寄存器。##
+
+include::{debug-registers}jtag_registers.adoc[]
+
+[[_jtag_connector]]
+==== JTAG 连接器
+
+[[_recommended_jtag_connector]]
+===== 推荐的 JTAG 连接器
+
+为便于获得调试硬件，本规范推荐采用与 MIPI-10 0.05 英寸连接器规范兼容的连接器，具体见 2021 年 7 月 2 日发布的 MIPI Debug & Trace Connector Recommendations 1.20 版。
+
+该连接器的间距为 0.05 英寸，采用镀金公排针，配有 0.016 英寸厚的硬化铜或铍青铜方形针脚（SAMTEC FTSH 或等效产品）。母连接器为兼容的 20 μm 镀金连接器。
+
+从上方观察公排针（针脚朝向观察者的眼睛），目标端的连接器如 <<tab:mipiten>> 所示。各引脚的功能见 <<tab:pinout>>。
+
+[[tab:mipiten]]
+.MIPI 10 引脚 JTAG + nRESET 连接器示意图
+[%autowidth,align="center",float="center",cols=">,^,^,<"]
+|===
+|VREF DEBUG |1 |2 |TMS
+|GND |3 |4 |TCK
+|GND |5 |6 |TDO
+|GND 或 KEY |7 |8 |TDI
+|GND |9 |10 |nRESET
+|===
+
+若硬件平台需要 nTRST，则可复用 nRESET 引脚作为 nTRST 信号，从而形成 MIPI 10 引脚 JTAG + nTRST 连接器。
+
+[[_alternate_jtag_connector]]
+===== 备选 JTAG 连接器
+
+对于所有现代硬件，MIPI-10 连接器提供的信号通常已足够。若设计确实需要传统 JTAG 信号，则宜使用 MIPI-20 连接器。无需使用其功能的引脚可不连接。
+
+其物理连接器与 MIPI-10 几乎完全相同，只是长度翻倍，支持的引脚数量也翻倍。引脚排列见 <<tab:mipitwenty>>。各引脚的功能见 <<tab:pinout>>。
+
+[[tab:pinout]]
+.JTAG 连接器引脚功能
+[%autowidth,align="center",float="center",cols="^,^,^"]
+|===
+.6+| 必需 | GND | 连接到地。
+|TCK | JTAG TCK 信号，由调试适配器驱动。
+|TDI |JTAG TDI 信号，由调试适配器驱动。
+|TDO | JTAG TDO 信号，由目标端驱动。
+|TMS | JTAG TMS 信号，由调试适配器驱动。
+|VREF DEBUG |逻辑高电平的参考电压。
+.2+|推荐 | nRESET | 开漏低有效复位信号，通常由调试适配器驱动。该信号可双向使用，以驱动或检测目标端复位信号。 +
+将复位信号置有效时，宜复位所有 RISC-V 核以及 PCB 上的任何其他外设，但不宜复位调试逻辑。此引脚为可选，但强烈建议使用。 +
+任何情况下均不宜将 nRESET 连接到 TAP 复位，否则调试器可能无法跨复位过程进行调试，以发现崩溃原因或在复位后保持执行控制。
+|KEY | 此引脚可在公头上切除，并在母排针上封堵，以确保排针始终正确插入。但建议将此引脚用作额外的接地，以实现最快的 TCK 速率。宜采用带围罩的连接器，防止电缆插错。
+.3+|高级 | EXT | 保留供自定义使用。可用作输入或输出。
+| TRIGIN | 本规范不使用，由调试适配器驱动。（某些调试适配器可将其用于 UART 或启动模式选择等扩展功能）。
+| TRIGOUT | 本规范不使用，由目标端驱动。
+|专用 | nTRST | 测试复位，由调试适配器驱动。[#norm:dtm_jtag_ntrst_async_reset]##将 nTRST 置有效会异步初始化 JTAG DTM。##该信号用于正常上电后 JTAG DTM 尚未就绪、无法使用的系统。此信号有时称为 TRST*。
+.2+|传统 | RTCK | 返回测试时钟，由目标端驱动。目标端处理 TCK 信号后可将其转发到此引脚，使调试器能够据此调整 TCK 频率。 +
+此信号仅宜用于支持依赖此功能的传统组件。
+| nTRST_PD | 测试复位下拉，由调试适配器驱动。功能与 nTRST 相同，但目标端带有下拉电阻。 +
+此信号仅宜用于支持依赖此功能的传统组件。
+|===
+
+[[tab:mipitwenty]]
+.MIPI 20 引脚 JTAG 连接器示意图
+[%autowidth,align="center",float="center",cols=">,^,^,<"]
+|===
+|VREF DEBUG |1 |2 |TMS
+|GND |3 |4 |TCK
+|GND |5 |6 |TDO
+|GND 或 KEY |7 |8 |TDI
+|GND |9 |10 |nRESET
+|GND |11 |12 |GND 或 RTCK
+|GND |13 |14 |NC 或 nTRST_PD
+|GND |15 |16 |nTRST 或 NC
+|GND |17 |18 |TRIGIN 或 NC
+|GND |19 |20 |TRIGOUT 或 GND
+|===
+
+[[_cjtag]]
+==== cJTAG
+
+本规范未就如何使用 cJTAG 协议提出具体建议。
+
+实现 cJTAG 对 JTAG DTM 的访问时，宜使用 MIPI 10 引脚窄型 JTAG 连接器。无需使用其功能的引脚可不连接。
+
+从上方观察公排针（针脚朝向观察者的眼睛），目标端的连接器如 <<tab:mipicjtag>> 所示。
+
+[[tab:mipicjtag]]
+.MIPI 10 引脚窄型 JTAG 连接器示意图
+[%autowidth,align="center",float="center",cols=">,^,^,<"]
+|===
+|VREF DEBUG |1 |2 |TMSC
+|GND |3 |4 |TCKC
+|GND |5 |6 |EXT 或 NC
+|GND 或 KEY |7 |8 |NC 或 nTRST_PD
+|GND |9 |10 |nRESET
+|===

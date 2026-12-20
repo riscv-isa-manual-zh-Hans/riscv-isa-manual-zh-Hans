@@ -1,0 +1,190 @@
+[[ext:zicond]]
+=== 用于整数条件操作的 ext:zicond[] 扩展
+
+ext:zicond[] 扩展定义了两条支持无分支条件操作的 R 型指令。
+
+[[norm:Zicond_insns_tbl]]
+[%header,cols="^1,^1,4,8"]
+|===
+|RV32
+|RV64
+|助记符
+|指令
+
+|{check}
+|{check}
+|czero.eqz _rd_, _rs1_, _rs2_
+|<<#insns-czero-eqz>>
+
+|{check}
+|{check}
+|czero.nez _rd_, _rs1_, _rs2_
+|<<#insns-czero-nez>>
+
+|===
+
+[[_instructions_in_alphabetical_order]]
+==== 指令（按字母顺序排列）
+
+[#insns-czero-eqz,reftext="Conditional zero, if condition is equal to zero"]
+===== insn:czero.eqz[]
+
+Synopsis::
+Moves zero to a register _rd_, if the condition _rs2_ is equal to zero, otherwise moves _rs1_ to _rd_.
+
+Mnemonic::
+czero.eqz _rd_, _rs1_, _rs2_
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x5, attr: ['CZERO.EQZ']},
+    { bits:  5, name: 'rs1', attr: ['value'] },
+    { bits:  5, name: 'rs2', attr: ['condition'] },
+    { bits:  7, name: 0x7, attr: ['CZERO'] },
+]}
+....
+
+说明::
+[[norm:czero-eqz_op]]
+若 _rs2_ 中的值为零，该指令将零写入 _rd_；否则，该指令将 _rs1_ 的内容复制到 _rd_。
+
+该指令具有从 _rs1_ 和 _rs2_ 到 _rd_ 的语法依赖关系。
+[[norm:czero-eqz_inst_ctime]]
+此外，若实现了 Zkt 扩展，该指令的执行时序与 _rs1_ 和 _rs2_ 中的数据值无关。
+
+SAIL 代码::
+[source,sail]
+--
+  let condition = X(rs2);
+  result : xlenbits = if (condition == zeros()) then zeros()
+                                                else X(rs1);
+  X(rd) = result;
+--
+
+<<<
+
+[#insns-czero-nez,reftext="Conditional zero, if condition is nonzero"]
+===== insn:czero.nez[]
+
+Synopsis::
+Moves zero to a register _rd_, if the condition _rs2_ is nonzero, otherwise moves _rs1_ to _rd_.
+
+Mnemonic::
+czero.nez _rd_, _rs1_, _rs2_
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits:  7, name: 0x33, attr: ['OP'] },
+    { bits:  5, name: 'rd' },
+    { bits:  3, name: 0x7, attr: ['CZERO.NEZ']},
+    { bits:  5, name: 'rs1', attr: ['value'] },
+    { bits:  5, name: 'rs2', attr: ['condition'] },
+    { bits:  7, name: 0x7, attr: ['CZERO'] },
+]}
+....
+
+说明::
+[[norm:czero-nez_op]]
+若 _rs2_ 中的值非零，该指令将零写入 _rd_；否则，该指令将 _rs1_ 的内容复制到 _rd_。
+
+该指令具有从 _rs1_ 和 _rs2_ 到 _rd_ 的语法依赖关系。
+[[norm:czero-nez_Zkt_timing]]
+此外，若实现了 Zkt 扩展，该指令的执行时序与 _rs1_ 和 _rs2_ 中的数据值无关。
+
+SAIL 代码::
+[source,sail]
+--
+  let condition = X(rs2);
+  result : xlenbits = if (condition != zeros()) then zeros()
+                                                else X(rs1);
+  X(rd) = result;
+--
+
+[[_usage_examples]]
+==== 用法示例
+
+该扩展的指令可用于构造执行条件算术、条件按位逻辑和条件选择操作的指令序列。
+
+[[_instruction_sequences]]
+===== 指令序列
+
+[%header,cols="4,.^3l,^2"]
+|===
+|操作
+|指令序列
+|长度
+
+|**为零时条件相加** +
+`rd = (rc == 0) ? (rs1 + rs2) : rs1`
+|czero.nez  rd, rs2, rc
+add        rd, rs1, rd
+.8+.^|2 条指令
+
+|**非零时条件相加** +
+`rd = (rc != 0) ? (rs1 + rs2) : rs1`
+|czero.eqz  rd, rs2, rc
+add        rd, rs1, rd
+
+|**为零时条件相减** +
+`rd = (rc == 0) ? (rs1 - rs2) : rs1`
+|czero.nez  rd, rs2, rc
+sub        rd, rs1, rd
+
+|**非零时条件相减** +
+`rd = (rc != 0) ? (rs1 - rs2) : rs1`
+|czero.eqz  rd, rs2, rc
+sub        rd, rs1, rd
+
+|**为零时条件按位或** +
+`rd = (rc == 0) ? (rs1 \| rs2) : rs1`
+|czero.nez  rd, rs2, rc
+or         rd, rs1, rd
+
+|**非零时条件按位或** +
+`rd = (rc != 0) ? (rs1 \| rs2) : rs1`
+|czero.eqz  rd, rs2, rc
+or         rd, rs1, rd
+
+|**为零时条件按位异或** +
+`rd = (rc == 0) ? (rs1 ^ rs2) : rs1`
+|czero.nez  rd, rs2, rc
+xor        rd, rs1, rd
+
+|**非零时条件按位异或** +
+`rd = (rc != 0) ? (rs1 ^ rs2) : rs1`
+|czero.eqz  rd, rs2, rc
+xor        rd, rs1, rd
+
+|**为零时条件按位与** +
+`rd = (rc == 0) ? (rs1 & rs2) : rs1`
+|and        rd, rs1, rs2
+czero.eqz  rtmp, rs1, rc
+or         rd, rd, rtmp
+.4+.^|3 条指令 +
+（需要 1 个临时寄存器）
+
+|**非零时条件按位与** +
+`rd = (rc != 0) ? (rs1 & rs2) : rs1`
+|and        rd, rs1, rs2
+czero.nez  rtmp, rs1, rc
+or         rd, rd, rtmp
+
+|**为零时条件选择** +
+`rd = (rc == 0) ? rs1 : rs2`
+|czero.nez  rd, rs1, rc
+czero.eqz  rtmp, rs2, rc
+add        rd, rd, rtmp
+
+|**非零时条件选择** +
+`rd = (rc != 0) ? rs1 : rs2`
+|czero.eqz  rd, rs1, rc
+czero.nez  rtmp, rs2, rc
+add        rd, rd, rtmp
+
+|===

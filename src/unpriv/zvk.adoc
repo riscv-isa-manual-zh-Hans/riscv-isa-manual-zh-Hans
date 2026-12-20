@@ -1,0 +1,3647 @@
+[[zvk]]
+=== 向量密码扩展
+
+本章介绍 RISC-V ISA 的向量密码扩展。
+
+[[crypto_vector_introduction]]
+==== 引言
+
+本章介绍 RISC-V __向量__密码扩展。
+本文所述的所有指令均基于向量寄存器。
+这些指令旨在实现高性能，主要面向大型应用处理器核和服务器级处理器核。
+<<crypto_scalar_instructions>> 介绍了面向未实现向量扩展的较小处理器核的密码指令。
+
+[[crypto_vector_audience]]
+===== 预期读者
+
+密码学是一门专业学科，其安全、高效的实现需要具有多种不同背景的人员协作。
+我们已尽可能将本规范编写得让所有读者都能理解，但也认识到，对于并非该领域专家的读者，其设计动机以及对算法或其他规范和标准的引用可能较为陌生。
+
+本规范预期由具有不同背景的各类人员阅读并据以开展工作。
+我们在此试图概括这些背景，并简要说明我们预期各类读者具备的知识，以及这些知识与本规范的关系。
+我们希望这有助于读者了解本规范中哪些方面与其尤为相关，以及哪些方面可（放心地！）忽略或交给同事处理。
+
+Cryptographers and cryptographic software developers::
+These are the people we expect to write code using the instructions
+in this specification.
+They should understand the motivations for the
+instructions we include, and be familiar with most of the algorithms
+and outside standards to which we refer.
+
+Computer architects::
+We do not expect architects to have a cryptography background.
+We nonetheless expect architects to be able to examine our instructions
+for implementation issues, understand how the instructions will be used
+in context, and advise on how best to fit the functionality the
+cryptographers want.
+
+Digital design engineers & micro-architects::
+These are the people who will implement the specification inside a
+core. Again, no cryptography expertise is assumed, but we expect them to
+interpret the specification and anticipate any hardware implementation
+issues, e.g., where high-frequency design considerations apply, or where
+latency/area tradeoffs exist etc.
+In particular, they should be aware of the literature around efficiently
+implementing AES and SM4 SBoxes in hardware.
+
+Verification engineers::
+These people are responsible for ensuring the correct implementation of the
+extensions in hardware.
+No cryptography background is assumed.
+We expect them to identify interesting test cases from the
+specification. An understanding of their real-world usage will help with this.
+
+关注本规范的绝非只有这些人员，但他们是我们在编写过程中考虑最多的群体。
+
+[[crypto_vector_sail_specifications]]
+===== Sail 规范
+
+RISC-V 维护着一个 ISA 规范的 link:https://github.com/riscv/sail-riscv[形式化模型]，该模型以 Sail ISA 规范语言 cite:[sail] 实现。
+注意，__Sail__ 指规范语言本身，此外还有一个使用 Sail 编写的 __RISC-V 模型__。
+
+我们原本打算在本规范中加入实际的 Sail 代码。
+然而，向量密码 Sail 模型需要以向量 Sail 模型为基础来构建。本向量密码扩展规范完成时，尚无获批的 RISC-V 向量 Sail 模型。
+因此，我们未能在指令描述中加入任何 Sail 代码，而是加入了类似 Sail 的伪代码。尽管我们努力遵循 Sail 语法，但为简洁起见，在我们认为读者能够清楚理解意图之处作了一些灵活处理。
+
+[NOTE]
+====
+拼接变量时，所示顺序对应这些变量在向量寄存器中从左到右的排列顺序。
+例如，指定为 `{a, b, e, f}` 的元素组在向量寄存器中时，`a` 的元素索引为该组中最高，`f` 的索引为该组中最低。
+====
+
+为简洁起见，我们的伪代码不包括对掩码或尾部元素的处理。我们遵循 <<sec-agnostic>> 中所述的掩码和尾部“不受干扰”（__undisturbed__）及“不可知”（__agnostic__）策略。此外，代码不显式处理重叠和 SEW 约束；不过，正文对这些约束作了明确说明。
+
+在许多情况下，伪代码会调用一些辅助函数，而这些函数直接纳入规范会过于冗长。
+这些辅助代码列于
+<<crypto_vector_appx_sail>>。
+
+
+为尽可能准确理解代码片段，建议阅读
+link:https://alasdair.github.io/manual.html[Sail 手册]。
+此外，
+link:https://github.com/billmcspadden-riscv/sail/blob/cookbook_br/cookbook/doc/TheSailCookbook_Complete.pdf[Sail 编程语言：Sail 宝典]
+也是很好的参考资料。
+
+有关最新的 RISC-V Sail 模型，请参阅 GitHub 上的形式化模型
+link:https://github.com/riscv/sail-riscv[仓库]。
+
+[[crypto_vector_policies]]
+===== 方针
+
+在制定此扩展时，我们努力遵循以下方针：
+
+* 若需在以下两者之间选择：
+  1) 支持某种算法的多种实现策略，或
+  2) 支持性能更高、成本更低的单一实现方式；
+  向量密码扩展将选择约束更多但性能更高的方案。
+  这符合 RISC-V 规范其他部分的常见模式：以示例形式给出执行特定任务的建议采用（但非强制）的指令序列，使硬件和软件实现者均可仅针对单一用例进行优化。
+
+* 这些扩展的设计将为__现有__标准化密码构造提供良好支持。
+  不会试图支持拟定中的标准，或仅存在于学术界的密码构造。
+  在 RISC-V 向量密码扩展标准化的同时或之后确定的密码标准，将由未来的 RISC-V 向量密码标准扩展处理。
+
+* 历史上，关于通用计算中新支持的操作可能如何为密码算法提供新的基础，已有一些讨论
+  cite:[LSYRR:04]。
+  本标准不会试图预判哪些新的底层操作__可能__有助于构建未来的密码构造。
+
+* 关于侧信道防护措施：
+  在相关情况下，所提出的指令应力求消除产生任何计时侧信道的可能性。[#norm:zvk_dataindep_timing]##所有指令均应采用数据无关时序实现。也就是说，这些指令的执行延迟不应随输入值不同而变化。##
+
+[[crypto-vector-element-groups]]
+===== 元素组
+
+许多向量密码指令所操作的操作数比元素更宽（元素目前最大为 64 位）。
+这些操作数通常宽 128 位和 256 位。在许多情况下，这些操作数由组合起来的较小操作数组成（例如，每个 SHA-2 操作数由 4 个字组成）。然而，在其他情况下，这些操作数是单个值（例如，在 AES 轮指令中，每个操作数是一个 128 位分组或轮密钥）。
+
+我们将这些操作数视为由 1 个或多个__元素组__组成的向量，其定义见 <<vector-element-groups>>。
+
+每条对元素组进行操作的向量密码指令都明确规定其 3 个定义参数：EGW、EGS 和 EEW。
+
+[[norm:veccrypto_eg_params_tbl]]
+[%autowidth]
+[%header,cols="4,4,4,4,4"]
+|===
+| 指令组
+| 扩展
+| EGW
+| EEW
+| EGS
+
+| AES      | extlink:zvkned[]     | 128 | 32 | 4
+| SHA256   | extlink:zvknha[]     | 128 | 32 | 4
+| SHA512   | extlink:zvknhb[]     | 256 | 64 | 4
+| GCM      | extlink:zvkg[]       | 128 | 32 | 4
+| SM4      | extlink:zvksed[]     | 128 | 32 | 4
+| SM3      | extlink:zvksh[]      | 256 | 32 | 8
+|===
+
+[NOTE]
+====
+- 元素组宽度（EGW）- 元素组的总位数
+- 有效元素宽度（EEW）- 每个元素的位数
+- 元素组大小（EGS）- 元素组中的元素数
+====
+
+[[norm:veccrypto_eeweqsew]]
+对于本规范中的所有向量密码指令，EEW=SEW。
+
+[NOTE]
+====
+每条密码指令所需的 SEW 均选择与实现目标算法时其他指令通常所需的 SEW 相匹配。
+====
+
+- **向量元素组**是由 1 个或多个元素组组成的向量。
+- **标量元素组**是单个元素组。
+
+在 VLEN 小于 EGW 的实现中，可使用大于 1 的 LMUL 跨寄存器构成元素组。
+
+[NOTE]
+====
+由于 ext:v[] 扩展要求 VLEN 最小为 128，这类实现最多需要 LMUL=2，即可构成本规范中最大的元素组。
+
+然而，VLEN 较小的实现（如嵌入式设计）需要更大的 LMUL，才能构成所需的元素组。
+需要注意的是，这会减少可用的寄存器组数量，从而可能难以甚至无法为预期的密码算法编写高效代码。
+
+例如，对于 VLEN=32 的实现，需要设置 LMUL=8，才能为 SM3 创建 256 位元素组。这意味着只有 4 个寄存器组，其中 3 个会被一条 SM3 消息扩展指令占用。
+====
+
+与所有向量指令一样，所处理的元素数量由向量长度 csr:vl[] 指定。所操作的元素组数量则为 csr:vl[]/EGS。
+同样，起始元素组索引为 csr:vstart[]/EGS。
+有关向量密码指令中 csr:vl[] 和 csr:vstart[] 的限制，见 <<crypto-vector-instruction-constraints>>。
+
+// If this ratio is not an integer for a vector crypto instruction, an illegal-instruction exception is raised.
+
+// Since `vstart` is expressed in elements, the starting element group is `vstart`/`EGS`.
+// If this ratio is not an integer for a vector crypto instruction, an illegal-instruction exception is raised.
+
+[[crypto-vector-instruction-constraints]]
+===== 指令约束
+
+ext:v[] 扩展规定的所有标准向量指令约束均适用于向量密码指令。
+除这些约束外，还引入了少量额外的特定约束。
+
+以下内容简要汇总了各类具体向量密码指令的约束，供快速查阅。
+
+
+csr:vl[] and csr:vstart[] constraints::
+[#norm:veccrypto_vl_vstart_egsconstr]#Since csr:vl[] and csr:vstart[] refer to elements, Vector Crypto instructions that use elements groups
+(See <<crypto-vector-element-groups>>) require that these values are an integer multiple of the
+Element Group Size (EGS).#
+
+- [#norm:veccrypto_vl_vstart_rsv]#Instructions that violate the csr:vl[] or csr:vstart[] requirements are _reserved_.#
+
+[%autowidth]
+[%header,cols="4,4"]
+|===
+| 指令
+| EGS
+
+| insn:vaes*[]   | 4
+| insn:vsha2*[]  | 4
+| insn:vg*[]     | 4
+| insn:vsm3*[]   | 8
+| insn:vsm4*[]   | 4
+
+|===
+
+LMUL 约束::
+[#norm:veccrypto_lmul_egwconstr]##对于元素组指令，LMUL{times}VLEN 应始终大于或等于 EGW，否则将引发__非法指令异常__，即使 csr:vl[]=0 也不例外。##
+
+[%autowidth]
+[%header,cols="4,2,2"]
+|===
+| 指令
+| SEW
+| EGW
+
+| insn:vaes*[]   | 32 | 128
+| insn:vsha2*[]  | 32 | 128
+| insn:vsha2*[]  | 64 | 256
+| insn:vg*[]     | 32 | 128
+| insn:vsm3*[]   | 32 | 256
+| insn:vsm4*[]   | 32 | 128
+
+|===
+
+
+SEW 约束::
+[#norm:veccrypto_sew_rsv]##某些向量密码指令仅针对特定的 SEW 定义。在这种情况下，所有其他 SEW 值均为__保留值__。##
+
+[[norm:veccrypto_sew_tbl]]
+[%autowidth]
+[%header,cols="4,4"]
+|===
+| 指令
+| 所需 SEW
+
+| insn:vaes*[]          | 32
+| Zvknha: insn:vsha2*[] | 32
+| Zvknhb: insn:vsha2*[] | 32 或 64
+| insn:vg*[]            | 32
+| insn:vsm3*[]          | 32
+| insn:vsm4*[]          | 32
+
+
+|===
+
+向量/标量约束::
+本规范定义了使用**标量元素组**的新型向量/标量（insn:*.vs[]）指令。**标量元素组**操作数的 EMUL = ceil(EGW / VLEN)。
+
+[NOTE]
+====
+对于任何 VLEN 大于或等于 EGW 的实现，标量元素组操作数均无须按 LMUL 对齐。
+====
+
+[#norm:veccrypto_vsins_vs2]##对于本规范定义的 insn:*.vs[] 指令，__vs2__ 保存一个 128 位标量元素组。##
+[#norm:veccrypto_vsins_vdvs2overlap]##对于 VLEN 大于或等于 128 的实现，__vs2__ 指单个寄存器。因此，__vd__ 寄存器组不得与 __vs2__ 寄存器重叠。
+然而，在 VLEN 小于 128 的实现中，__vs2__ 指一个寄存器组，该组由保存 128 位标量元素组所需数量的寄存器组成。在这种情况下，__vd__ 寄存器组不得与此 __vs2__ 寄存器组重叠。##
+
+[%autowidth]
+[%header,cols="4,4,4"]
+|===
+| 指令
+| 寄存器
+| 不得重叠
+
+| insn:vaes*.vs[]      | vs2      | vd
+| insn:vsm4r.vs[]      | vs2      | vd
+| insn:vsha2c*[]       | vs1, vs2 | vd
+| insn:vsha2ms[]       | vs1, vs2 | vd
+| insn:vsm3me[]        | vs2      | vd
+| insn:vsm3c[]         | vs2      | vd
+
+
+|===
+
+[[crypto-vector-scalar-instructions]]
+===== 向量-标量指令
+
+RISC-V 向量扩展为向量-标量操作定义了 3 种编码，其标量操作数来自 GPR 或 FP 寄存器：
+
+- OPIVX：标量 GPR __x__ 寄存器
+- OPFVF：标量 FP __f__ 寄存器
+- OPMVX：标量 GPR __x__ 寄存器
+
+然而，向量扩展还包括向量归约操作，也可将其视为向量-标量操作，因为其标量操作数来自向量寄存器 __vs1__ 的元素 0。向量操作数由向量寄存器组 __vs2__ 提供。
+这些归约操作的助记符均使用 insn:*.vs[] 后缀。此外，所有归约操作均生成标量结果，并将其存入目的寄存器 __vd__ 的元素 0。
+
+向量密码扩展定义的向量-标量指令与这些向量归约操作相似，也从向量寄存器获取标量操作数。但不同之处在于，它们从 __vs2__ 获取标量元素组（见 <<crypto-vector-element-groups>>），并且[#norm:veccrypto_vsins_vd]##将__向量__结果返回到 __vd__，而 __vd__ 同时也是源向量操作数。##
+这些向量-标量密码指令的助记符也使用 insn:*.vs[] 后缀。
+
+[NOTE]
+====
+我们选择 __vs2__ 作为标量操作数、__vd__ 作为向量操作数，以便将 __vs1__ 指定符用作这些指令的额外编码位。这样可大幅减少这些指令占用的编码空间，为未来的其他指令留出更多空间。
+====
+
+[#norm:veccrypto_vsins_vs2function]##这些指令可将 __vs2__ 中以标量元素组形式指定的单个密钥，应用于寄存器组 __vd__ 的每个元素组。##
+
+[NOTE]
+====
+在应用处理器中，标量元素组最多占用 1 个寄存器。然而，在 VLEN 小于 128 的实现中，标量元素组将占用 2 个（VLEN=64）或 4 个（VLEN=32）寄存器。
+====
+
+
+[NOTE]
+====
+例如，在计数器模式中，多轮 AES 加密通常会使用同一轮密钥并行执行。
+这些向量-标量密码指令允许将轮密钥指定为标量元素组，而无须先将同一密钥广播到整个向量组。
+====
+
+// In the case of AES256 all-rounds instructions we need to provide two 128-bit keys; one is held in `vs1` and
+// the other is held in `vs2`. The 128-bit data to be processed is held in `vd`.
+// A vector-scalar form of this instruction looks different from the existing vector-scalar instructions in that
+// both `vs1` and `vs2` are treated as scalar operands that apply to the vector operands of `vd`.
+
+// [NOTE]
+// ====
+// Previously, the AES and SM4 instructions that performed rounds operations (including AES all-rounds instructions)
+// were defined to be destructive operations where the data source was provided in `vd` and the key was provided in
+// `vs2`. With the advent of the new crypto vector-scalar instructions, we are changing these instructions
+// to use `vs1` for the key and `vs2` for the data.
+// In the case of vector-scalar instructions, the scalar key will be held in
+// element group 0 of `vs1` . This is done to remain consistent with the use of `vs1` for the scalar element in
+// all of the existing vector-scalar operations as well as the vector reduction operations.
+// ====
+
+[[crypto-vector-software-portability]]
+===== 软件可移植性
+以下指南可帮助基于向量密码的代码移植到 VLEN 取值不同的实现。
+
+应用处理器::
+应用处理器预期遵循 ext:v[] 扩展，因此其 VLEN{ge}128。
+
+
+
+// [NOTE]
+// ====
+由于大多数__密码专用__指令的 EGW=128，要在 VLEN=128 的实现上支持这些指令，无须进行任何特殊处理。
+
+然而，SHA-512 和 SM3 指令的 EGW=256。对于 VLEN=128 的实现，需要将这些指令的 LMUL 加倍，才能跨一对寄存器创建 256 位元素。
+按这种方式将 LMUL 加倍编写的代码，不会影响 VLEN{ge}256 的实现所返回的结果，因为 csr:vl[] 控制所处理的元素组数量。因此，我们建议实现 SHA-512 和 SM3 的库采用这种 LMUL 加倍方式，以确保软件能在所有 VLEN{ge}128 的实现上运行。
+
+虽然对于这些指令，在 VLEN{ge}256 的实现上将 LMUL 加倍是__安全__的，但这样做可能并非最优，因为会造成不必要的寄存器压力，且在某些微体系结构中可能降低性能。因此，我们建议库除了提供可移植的 SHA-512 和 SM3 代码外，还包含 VLEN{ge}256 时针对这些指令的更优代码。
+// ====
+
+[%autowidth]
+[%header,cols="4,4,4,4"]
+|===
+| 算法
+| 指令
+| SEW
+| LMUL
+
+| SHA-512 | insn:vsha2*[] | 64 | csr:vl[]/2
+| SM3     | insn:vsm3*[]  | 32 | csr:vl[]/4
+|===
+
+// [NOTE]
+// ====
+// We recommend that all library code for application processors be written so that it can be run on any
+// implementation with `VLEN` {ge} 128. Such libraries are also encouraged to have versions of code for
+// SHA-512 and SM3 optimized for implementations with `VLEN` {ge} 256.
+// ====
+
+Embedded Processors::
+
+Embedded processors will typically have implementations with VLEN<128. This will require code to be written with
+larger LMUL values to enable the element groups to be formed.
+
+insn:*.vs[] 指令需要 EGW=128 的标量元素组。在 VLEN 小于 128 的实现上，这些标量元素组必然需要跨寄存器构成。这不同于向量指令中的大多数标量操作数，后者通常只占用单个寄存器的一部分。
+
+
+// [NOTE]
+// ====
+我们建议针对 VLEN=32 和 VLEN=64 分别提供代码，因为为 VLEN=32 编写的代码很可能会给 VLEN=64 的实现带来过重负担。
+// ====
+
+[[crypto_vector_extensions]]
+==== 扩展概述
+
+本节介绍向量密码指令集扩展规范中的所有扩展。
+
+[#norm:Zvknhb_Zvkn_Zvknc_Zvkng_Zvksc_depZve64x]##extlink:zvknhb[]、extlink:zvkn[]、extlink:zvknc[]、extlink:zvkng[] 和 extlink:zvksc[] 依赖于 ext:zve64x[]。##
+
+[#norm:Zvkb_Zvkg_Zvkned_Zvknha_Zvksed_Zvksh_Zvks_Zvksc_Zvksg_Zvkt_depZve32x]##所有其他向量密码扩展均依赖于 ext:zve32x[]。##
+
+[#norm:Zvknhb_impZvknha]##ext:zvknhb[] 蕴含 ext:zvknha[]。##
+
+注意：若支持 ext:zve32x[]，则 ext:zvkb[] 支持 8、16 和 32 位的 EEW。若支持 ext:zve64x[]，则 ext:zvkb[] 还增加对 64 位 EEW 的支持。
+
+
+// See <<crypto-vector-element-groups>> for more details on vector element groups and the drawbacks of
+// small `VLEN` values.
+
+
+本向量密码规范定义的所有__密码专用__指令（即 extlink:zvkned[]、extlink:zvknha[]、extlink:zvknhb[]、extlink:zvkg[]、extlink:zvksed[] 和 extlink:zvksh[] 中的指令，但__不包括__ extlink:zvkb[]），均应按<<#crypto_scalar_instructions,RISC-V 标量密码扩展规范>>中的定义，以数据无关的执行延迟执行。
+[#norm:veccrypto_indepZkt]##需要注意，向量密码指令不依赖于 ext:zkt[] 扩展的实现，也不要求实现 ext:zkt[]。##
+
+本规范包含 extlink:zvkt[] 扩展；实现该扩展后，某些向量指令（包括 extlink:zvkb[]）应以数据无关的执行延迟执行。
+
+检测各个密码学扩展时，采用统一的基于软件的 RISC-V 发现方法。
+
+[NOTE]
+====
+在撰写本文时，这些发现机制仍在完善之中。
+====
+
+[[ext:zvkb]]
+===== ext:zvkb[] 向量密码位操作
+
+这些向量位操作指令对于安全、高效地实现常见密码工作负载至关重要。
+
+[NOTE]
+====
+ext:zvkb[] 扩展是 ext:zvbb[] 扩展的真子集。
+ext:zvkb[] 支持向量密码实现，而无须承担实现 ext:zvbb[] 扩展中以下额外位操作指令的开销：insn:vbrev.v[]、insn:vclz.v[]、insn:vctz.v[]、insn:vcpop.v[]、insn:vwsll.vv[]、insn:vwsll.vx[] 和 insn:vwsll.vi[]。
+====
+
+[[norm:Zvkb_insns_tbl]]
+[%autowidth]
+[%header,cols="2,4"]
+|===
+|助记符
+|指令
+
+| insn:vandn.*[]   | <<insns-vandn>>
+| insn:vbrev8.v*[] | <<insns-vbrev8>>
+| insn:vrev8.v*[]  | <<insns-vrev8>>
+| insn:vrol.*[]    | <<insns-vrol>>
+| insn:vror.*[]    | <<insns-vror>>
+|===
+
+<<<
+
+[[ext:zvkg]]
+===== ext:zvkg[] 向量 GCM/GMAC
+
+这些指令用于高效实现 GHASH~H~，而 GHASH~H~ 用于伽罗瓦/计数器模式（GCM）和伽罗瓦消息认证码（GMAC）。
+
+[#norm:Zvkg_egw128b_elem32b]##所有这些指令均在 128 位元素组上操作，每个元素组由 4 个 32 位元素组成。##
+
+GHASH~H~ 在“分组密码工作模式建议：伽罗瓦/计数器模式（GCM）和 GMAC”
+ cite:[nist:gcm]
+（NIST 规范）中定义。
+(NIST Specification).
+
+[NOTE]
+====
+GCM 与分组密码（如 AES 和 SM4）结合使用，用于加密消息并提供认证。
+GMAC 用于在不加密的情况下提供消息认证。
+====
+
+[#norm:Zvkg_dataindeptiming]##为帮助防范侧信道计时攻击，这些指令应采用数据无关时序实现。##
+
+[#norm:Zvkg_vl]##待处理的元素组数量为 csr:vl[]/EGS。
+csr:vl[] 应设置为待处理的 SEW=32 元素数量，因此应为 EGS=4 的整数倍。##
+[#norm:Zvkg_vstart]##同样，csr:vstart[] 应为 EGS=4 的整数倍。##
+
+[[norm:Zvkg_insns_tbl]]
+[%autowidth]
+[%header,cols="^2,4,4,4"]
+|===
+
+|SEW
+|EGW
+|助记符
+|指令
+| 32 | 128 | insn:vghsh.vv[] | <<insns-vghsh>>
+| 32 | 128 | insn:vgmul.vv[] | <<insns-vgmul>>
+
+|===
+
+<<<
+
+[[ext:zvkned]]
+===== ext:zvkned[] NIST 套件：向量 AES 分组密码
+
+这些指令用于加速 AES 分组密码的加密、解密及密钥编排函数；AES 分组密码由联邦信息处理标准出版物 197
+cite:[nist:fips:197]
+定义。
+
+[#norm:Zvkned_egw128b_elem32b]##所有这些指令均在 128 位元素组上操作，每个元素组由 4 个 32 位元素组成。##
+
+为获得最佳性能，建议在 VLEN 大于或等于 128 的系统上实现这些指令。
+在 VLEN 小于 128 的系统上，可分别使用 LMUL=2 和 LMUL=4，拼接来自 2 个或 4 个寄存器的 32 位元素，以构成元素组。
+
+// Implementations with `VLEN<128` should consider the existing
+// Scalar Cryptography Extensions, specifically extlink:zkne[] and extlink:zknd[]
+// for accelerated cryptographic operations.
+
+[#norm:Zvkned_dataindeptiming]##为帮助防范侧信道计时攻击，这些指令应采用数据无关时序实现。##
+
+[#norm:Zvkned_vl]##待处理的元素组数量为 csr:vl[]/EGS。
+csr:vl[] 应设置为待处理的 SEW=32 元素数量，因此应为 EGS=4 的整数倍。##
+[#norm:Zvkned_vstart]##同样，csr:vstart[] 应为 EGS=4 的整数倍。##
+
+[[norm:Zvkned_insns_tbl]]
+[%autowidth]
+[%header,cols="^2,4,4,4"]
+|===
+|SEW
+|EGW
+|助记符
+|指令
+
+| 32| 128 | insn:vaesef.*[]   | <<insns-vaesef>>
+| 32| 128 | insn:vaesem.*[]   | <<insns-vaesem>>
+| 32| 128 | insn:vaesdf.*[]   | <<insns-vaesdf>>
+| 32| 128 | insn:vaesdm.*[]   | <<insns-vaesdm>>
+| 32| 128 | insn:vaeskf1.vi[] | <<insns-vaeskf1>>
+| 32| 128 | insn:vaeskf2.vi[] | <<insns-vaeskf2>>
+| 32| 128 | insn:vaesz.vs[]   | <<insns-vaesz>>
+|===
+
+<<<
+
+[[ext:zvknha]]
+===== ext:zvknha[] 和 ext:zvknhb[] NIST 套件：向量 SHA-2 安全散列
+
+[[ext:zvknhb]]
+用于加速 FIPS PUB 180-4《安全散列标准》（SHS）cite:[nist:fips:180:4] 所定义 SHA-2 的指令
+
+SEW 用于区分 SHA-256（SEW=32）和 SHA-512（SEW=64）。
+
+- [#norm:Zvknha_Zvknhb_sha256_egw128b_elem32b]##SHA-256：这些指令在 128 位元素组上操作，每个元素组由 4 个 32 位元素组成。##
+- [#norm:Zvknhb_sha512_egw256b_elem64b]##SHA-512：这些指令在 256 位元素组上操作，每个元素组由 4 个 64 位元素组成。##
+
+[%autowidth]
+[%header,cols="^2,^2,^2,2"]
+|===
+|SEW
+|EGW
+|SHA-2
+|扩展
+
+|32 | 128 | SHA-256 | ext:zvknha[], ext:zvknhb[]
+|64 | 256 | SHA-512 | ext:zvknhb[]
+|===
+
+// link:https://doi.org/10.6028/NIST.FIPS.180-4[FIPS PUB 180-4 Secure Hash Standard (SHS)])
+
+- [#norm:Zvknhb_sha256_sha512]##ext:zvknhb[] 支持 SHA-256 和 SHA-512。##
+- [#norm:Zvknha_sha256]##ext:zvknha[] 仅支持 SHA-256。##
+
+// [NOTE]
+// ====
+// Zvknhb is implemented, `SEW` is used to differentiate between SHA-256 (SEW=32) and SHA-512 (SEW=64).
+// If Zvknha is implemented, only SHA-256 is supported, and SEW must be 32.
+// ====
+
+VLEN<128 的 SHA-256 实现需要 LMUL>1，以组合寄存器组中的 32 位元素，从而提供元素组的全部 4 个元素。
+
+VLEN<256 的 SHA-512 实现需要 LMUL>1，以组合寄存器组中的 64 位元素，从而提供元素组的全部 4 个元素。
+
+// SHA-2 is defined in
+// link:https://doi.org/10.6028/NIST.FIPS.180-4[FIPS PUB 180-4 Secure Hash Standard (SHS)].
+
+[#norm:Zvknha_Zvknhb_dataindeptiming]##为帮助防范侧信道计时攻击，这些指令应采用数据无关时序实现。##
+
+// [NOTE]
+// ====
+// It is recommended that implementations have VLEN{ge}128 for these instructions.
+// // Furthermore, for the best performance in SHA512, it is recommended that implementations have VLEN{ge}256.
+// When VLEN<EGW, an appropriate LMUL needs to be used by software so that elements from the
+// specified register groups can be combined to form the full element group.
+// ====
+
+[#norm:Zvknha_Zvknhb_vl]##待处理的元素组数量为 csr:vl[]/EGS。
+csr:vl[] 应设置为待处理的 SEW 元素数量，因此应为 EGS=4 的整数倍。## +
+[#norm:Zvknha_Zvknhb_vstart]##同样，csr:vstart[] 应为 EGS=4 的整数倍。##
+
+[[norm:Zvknha_Zvknhb_insns_tbl]]
+[%autowidth]
+[%header,cols="2,4"]
+|===
+// |`VLENmin`
+|助记符
+|指令
+
+// | 128
+| insn:vsha2ms.vv[]   | <<insns-vsha2ms>>
+// | 128
+| insn:vsha2c*.vv[]   | <<insns-vsha2c>>
+|===
+
+<<<
+
+[[ext:zvksed]]
+===== ext:zvksed[] 商密套件：SM4 分组密码
+
+用于加速 SM4 分组密码的加密、解密和密钥调度函数的指令。
+
+SM4 分组密码在 _32907-2016：\{SM4} 分组密码算法_ cite:[gbt:sm4] 中规定。
+
+还有多种其他资料描述了 SM4 分组密码。link:https://www.rfc-editor.org/rfc/rfc8998.html[RFC 8998：用于 TLS 1.3 的商密（SM）密码套件]虽非标准的最终版本，但内容实用且易于获取。
+
+// https://datatracker.ietf.org/doc/id/draft-crypto-sm4-00
+
+[#norm:Zvksed_egw128b_elem32b]##所有这些指令均在 128 位元素组上操作，每个元素组由 4 个 32 位元素组成。##
+
+// Systems which implement VLEN<128 should consider the existing
+// Scalar Cryptography Extensions, specifically extlink:zkne[] and extlink:zknd[]
+// for accelerated cryptographic operations.
+
+[#norm:Zvksed_dataindeptiming]##为帮助防范侧信道计时攻击，这些指令应采用数据无关时序实现。##
+
+[#norm:Zvksed_vl]##待处理的元素组数量为 csr:vl[]/EGS。
+csr:vl[] 应设置为待处理的 SEW=32 元素数量，因此应为 EGS=4 的整数倍。## +
+[#norm:Zvksed_vstart]##同样，csr:vstart[] 应为 EGS=4 的整数倍。##
+
+[[norm:Zvksed_insns_tbl]]
+[%autowidth]
+[%header,cols="^2,4,4,4"]
+|===
+|SEW
+|EGW
+|助记符
+|指令
+
+| 32 | 128 | insn:vsm4k.vi[]  | <<insns-vsm4k>>
+| 32 | 128 | insn:vsm4r.*[]   | <<insns-vsm4r>>
+|===
+
+<<<
+
+[[ext:zvksh]]
+===== ext:zvksh[] 商密套件：SM3 安全散列
+
+用于加速 SM3 杂凑函数各项功能的指令。
+
+SM3 安全散列算法在 _32905-2016：SM3 密码杂凑算法_ cite:[gbt:sm3] 中规定。
+
+还有多种其他资料描述了 SM3 安全散列。link:https://www.rfc-editor.org/rfc/rfc8998.html[RFC 8998：用于 TLS 1.3 的商密（SM）密码套件]虽非标准的最终版本，但内容实用且易于获取。
+
+// https://datatracker.ietf.org/doc/id/draft-crypto-sm4-00
+
+[#norm:Zvksh_egw256b_elem32b]##所有这些指令均在 256 位元素组上操作，每个元素组由 8 个 32 位元素组成。##
+
+VLEN<256 的实现需要 LMUL>1，以组合寄存器组中的 32 位元素，从而提供元素组的全部 8 个元素。
+
+// The instructions will be most efficient on implementations where `VLEN`{ge}256.
+// They will also provide substantial benefit on implementations where
+// `VLEN`=128, but will require an `LMUL`>1 in order to combine elements
+// within a register group to form the full element group.
+// Implementations with `VLEN`<128 might not be as efficient and should
+// consider the existing
+// Scalar Cryptography Extensions, specifically `Zkne` and `Zknd`,
+// for accelerated cryptographic operations.
+
+[#norm:Zvksh_dataindeptiming]##为帮助防范侧信道计时攻击，这些指令应采用数据无关时序实现。##
+
+[#norm:Zvksh_vl]##待处理的元素组数量为 csr:vl[]/EGS。
+csr:vl[] 应设置为待处理的 SEW=32 元素数量，因此应为 EGS=8 的整数倍。## +
+[#norm:Zvksh_vstart]##同样，csr:vstart[] 应为 EGS=8 的整数倍。##
+
+[[norm:Zvksh_insns_tbl]]
+[%autowidth]
+[%header,cols="2,4,4,4"]
+|===
+| SEW
+| EGW
+| 助记符
+| 指令
+
+| 32 | 256 | insn:vsm3me.vv[] | <<insns-vsm3me>>
+| 32 | 256 | insn:vsm3c.vi[]  | <<insns-vsm3c>>
+|===
+
+<<<
+
+[[ext:zvkn]]
+===== ext:zvkn[] NIST 算法套件
+
+此扩展是以下扩展集合的简写：
+
+[[norm:Zvkn_def]]
+[%autowidth]
+[%header,cols="^2,4"]
+|===
+|所含扩展
+|说明
+
+
+| ext:zvkned[]  | extlink:zvkned[]
+| ext:zvknhb[]  | extlink:zvknhb[]
+| ext:zvkb[]    | extlink:zvkb[]
+| ext:zvkt[]    | extlink:zvkt[]
+|===
+
+[NOTE]
+====
+尽管 ext:zvkg[] 和 ext:zvbc[] 不属于此扩展，但建议至少实现其中之一并与此扩展配合，以支持高效的 AES-GCM。
+====
+
+<<<
+
+[[ext:zvknc]]
+===== ext:zvknc[] 带无进位乘法的 NIST 算法套件
+
+此扩展是以下扩展集合的简写：
+
+[[norm:Zvknc_def]]
+[%autowidth]
+[%header,cols="^2,4"]
+|===
+|所含扩展
+|说明
+
+
+| ext:zvkn[]  | extlink:zvkn[]
+| ext:zvbc[]  | extlink:zvbc[]
+|===
+
+[NOTE]
+====
+此扩展将 NIST 算法套件与向量无进位乘法扩展相结合，以支持 AES-GCM。
+====
+
+<<<
+
+[[ext:zvkng]]
+===== ext:zvkng[] 带 GCM 的 NIST 算法套件
+
+此扩展是以下扩展集合的简写：
+
+[[norm:Zvkng_def]]
+[%autowidth]
+[%header,cols="^2,4"]
+|===
+|所含扩展
+|说明
+
+
+| ext:zvkn[]  | extlink:zvkn[]
+| ext:zvkg[]  | extlink:zvkg[]
+|===
+
+[NOTE]
+====
+此扩展将 NIST 算法套件与 GCM/GMAC 扩展相结合，以支持高性能 AES-GCM。
+====
+
+<<<
+
+[[ext:zvks]]
+===== ext:zvks[] 商密算法套件
+
+此扩展是以下扩展集合的简写：
+
+[[norm:Zvks_def]]
+[%autowidth]
+[%header,cols="^2,4"]
+|===
+|所含扩展
+|说明
+
+
+| ext:zvksed[]  | extlink:zvksed[]
+| ext:zvksh[]   | extlink:zvksh[]
+| ext:zvkb[]    | extlink:zvkb[]
+| ext:zvkt[]    | extlink:zvkt[]
+|===
+
+[NOTE]
+====
+尽管 ext:zvkg[] 和 ext:zvbc[] 不属于此扩展，但建议至少实现其中之一并与此扩展配合，以支持高效的 SM4-GCM。
+====
+
+<<<
+
+[[ext:zvksc]]
+===== ext:zvksc[] 带无进位乘法的商密算法套件
+
+此扩展是以下扩展集合的简写：
+
+[[norm:Zvksc_def]]
+[%autowidth]
+[%header,cols="^2,4"]
+|===
+|所含扩展
+|说明
+
+
+| ext:zvks[]  | extlink:zvks[]
+| ext:zvbc[]  | extlink:zvbc[]
+|===
+
+[NOTE]
+====
+此扩展将商密算法套件与向量无进位乘法扩展相结合，以支持 SM4-GCM。
+====
+
+<<<
+
+[[ext:zvksg]]
+===== ext:zvksg[] 带 GCM 的商密算法套件
+
+此扩展是以下扩展集合的简写：
+
+[[norm:Zvksg_def]]
+[%autowidth]
+[%header,cols="^2,4"]
+|===
+|所含扩展
+|说明
+
+
+| ext:zvks[]  | extlink:zvks[]
+| ext:zvkg[]  | extlink:zvkg[]
+|===
+
+[NOTE]
+====
+此扩展将商密算法套件与 GCM/GMAC 扩展相结合，以支持高性能 SM4-GCM。
+====
+
+<<<
+
+[[ext:zvkt]]
+===== ext:zvkt[] 向量数据无关执行延迟
+
+[[norm:Zvkt_req]]
+Zvkt 扩展要求，下列清单中所有已实现的指令均按照<<#crypto_scalar_instructions,RISC-V 标量密码扩展规范>>中的定义，以数据无关执行延迟执行。
+
+[#norm:Zvkt_diel_def]##数据无关执行延迟（DIEL）适用于指令的所有__数据操作数__，即使这些操作数不属于主体或未处于活动状态也不例外。但是，DIEL 不适用于其他值，例如 csr:vl[]、csr:vtype[] 以及掩码（用于控制掩码向量指令的执行时）。##
+[#norm:Zvkt_diel_constants_exempt]##此外，DIEL 不适用于指令编码中规定的常量值，例如使用零寄存器（`x0`）；对于指令的立即数形式，也不适用于立即数字段中的值（即 __imm__ 和 __uimm__）。##
+
+[#norm:Zvkt_diel_control_exempt]##在下述清单明确规定的某些情况下，用作控制而非数据的操作数不受 DIEL 约束。##
+
+[NOTE]
+====
+DIEL 有助于防范侧信道计时攻击，此类攻击用于确定需要保密的数据值。这些值包括密钥、明文和部分加密的文本。DIEL 并非用于对软件（及其中包含的密码算法）保密，因为假定攻击者已经知晓这些内容。这正是 DIEL 不适用于嵌入指令编码中的常量的原因。
+
+至关重要的一点是，位于主体之外或被掩码屏蔽的元素的__值__不影响指令的执行延迟。此类元素有时也会包含需要保密的数据。
+====
+
+[[_all_extzvbb_instructions]]
+====== 所有 extlink:zvbb[] 指令
+- insn:vandn.vv[]
+- insn:vandn.vx[]
+- insn:vclz.v[]
+- insn:vcpop.v[]
+- insn:vctz.v[]
+- insn:vbrev.v[]
+- insn:vbrev8.v[]
+- insn:vrev8.v[]
+- insn:vrol.vv[]
+- insn:vrol.vx[]
+- insn:vror.vv[]
+- insn:vror.vx[]
+- insn:vror.vi[]
+- insn:vwsll.vv[]
+- insn:vwsll.vx[]
+- insn:vwsll.vi[]
+
+[NOTE]
+====
+所有 extlink:zvkb[] 指令也受 DIEL 约束，因为它们是 extlink:zvbb[] 的真子集。
+====
+
+[[_all_extzvbc_instructions]]
+====== 所有 extlink:zvbc[] 指令
+- insn:vclmul.vv[]
+- insn:vclmul.vx[]
+- insn:vclmulh.vv[]
+- insn:vclmulh.vx[]
+
+
+[[_addsub]]
+====== 加/减
+- insn:vsub.vv[]
+- insn:vsub.vx[]
+- insn:vrsub.vi[]
+- insn:vrsub.vx[]
+- insn:vadd.vv[]
+- insn:vadd.vx[]
+- insn:vadd.vi[]
+- insn:vsub.vv[]
+- insn:vsub.vx[]
+- insn:vwadd.vv[]
+- insn:vwadd.vx[]
+- insn:vwadd.wv[]
+- insn:vwadd.wx[]
+- insn:vwaddu.vv[]
+- insn:vwaddu.vx[]
+- insn:vwaddu.wv[]
+- insn:vwaddu.wx[]
+- insn:vwsub.vv[]
+- insn:vwsub.vx[]
+- insn:vwsub.wv[]
+- insn:vwsub.wx[]
+- insn:vwsubu.vv[]
+- insn:vwsubu.vx[]
+- insn:vwsubu.wv[]
+- insn:vwsubu.wx[]
+
+[[_addsub_with_carry]]
+====== 带进位的加/减
+- insn:vadc.vvm[]
+- insn:vadc.vxm[]
+- insn:vadc.vim[]
+- insn:vmadc.vv[]
+- insn:vmadc.vx[]
+- insn:vmadc.vi[]
+- insn:vmadc.vvm[]
+- insn:vmadc.vxm[]
+- insn:vmadc.vim[]
+- insn:vmsbc.vv[]
+- insn:vmsbc.vx[]
+- insn:vmsbc.vvm[]
+- insn:vmsbc.vxm[]
+- insn:vsbc.vvm[]
+- insn:vsbc.vxm[]
+
+[[_compare_and_set]]
+====== 比较并设置
+- insn:vmseq.vv[]
+- insn:vmseq.vx[]
+- insn:vmseq.vi[]
+- insn:vmsgt.vx[]
+- insn:vmsgt.vi[]
+- insn:vmsgtu.vx[]
+- insn:vmsgtu.vi[]
+- insn:vmsle.vx[]
+- insn:vmsle.vv[]
+- insn:vmsle.vi[]
+- insn:vmsleu.vx[]
+- insn:vmsleu.vv[]
+- insn:vmsleu.vi[]
+- insn:vmslt.vx[]
+- insn:vmslt.vv[]
+- insn:vmsltu.vx[]
+- insn:vmsltu.vv[]
+- insn:vmsne.vv[]
+- insn:vmsne.vx[]
+- insn:vmsne.vi[]
+
+[[_copy]]
+====== 复制
+- insn:vmv.s.x[]
+- insn:vmv.x.s[]
+- insn:vmv.v.v[]
+- insn:vmv.v.x[]
+- insn:vmv.v.i[]
+- insn:vmv1r.v[]
+- insn:vmv2r.v[]
+- insn:vmv4r.v[]
+- insn:vmv8r.v[]
+
+[[_extend]]
+====== 扩展
+- insn:vsext.vf2[]
+- insn:vsext.vf4[]
+- insn:vsext.vf8[]
+- insn:vzext.vf2[]
+- insn:vzext.vf4[]
+- insn:vzext.vf8[]
+
+[[_logical]]
+====== 逻辑
+- insn:vand.vv[]
+- insn:vand.vx[]
+- insn:vand.vi[]
+- insn:vmor.mm[]
+- insn:vmnor.mm[]
+- insn:vmand.mm[]
+- insn:vmandn.mm[]
+- insn:vmnand.mm[]
+- insn:vmorn.mm[]
+- insn:vmxor.mm[]
+- insn:vmxnor.mm[]
+- insn:vor.vv[]
+- insn:vor.vx[]
+- insn:vor.vi[]
+- insn:vxor.vv[]
+- insn:vxor.vx[]
+- insn:vxor.vi[]
+
+[[_multiply]]
+====== 乘法
+- insn:vmul.vv[]
+- insn:vmul.vx[]
+- insn:vmulh.vv[]
+- insn:vmulh.vx[]
+- insn:vmulhu.vv[]
+- insn:vmulhu.vx[]
+- insn:vmulhsu.vv[]
+- insn:vmulhsu.vx[]
+- insn:vwmul.vv[]
+- insn:vwmul.vx[]
+- insn:vwmulu.vv[]
+- insn:vwmulu.vx[]
+- insn:vwmulsu.vv[]
+- insn:vwmulsu.vx[]
+
+[[_multiply_add]]
+====== 乘加
+- insn:vmacc.vv[]
+- insn:vmacc.vx[]
+- insn:vmadd.vv[]
+- insn:vmadd.vx[]
+- insn:vnmsac.vv[]
+- insn:vnmsac.vx[]
+- insn:vnmsub.vv[]
+- insn:vnmsub.vx[]
+- insn:vwmacc.vv[]
+- insn:vwmacc.vx[]
+- insn:vwmaccu.vv[]
+- insn:vwmaccu.vx[]
+- insn:vwmaccsu.vv[]
+- insn:vwmaccsu.vx[]
+- insn:vwmaccus.vx[]
+
+[[_integer_merge]]
+====== 整数归并
+- insn:vmerge.vvm[]
+- insn:vmerge.vxm[]
+- insn:vmerge.vim[]
+
+[[_permute]]
+====== 置换
+在 insn:vrgather[] 和 insn:vrgatherei16[] 指令的 insn:*.vv[] 和 insn:*.xv[] 形式中，__vs1__ 和 __rs1__ 中的值用于控制，因此不受 DIEL 约束。
+
+- insn:vrgather.vv[]
+- insn:vrgather.vx[]
+- insn:vrgather.vi[]
+- insn:vrgatherei16.vv[]
+
+[[_shift]]
+====== 移位
+// The values in _vs1_, _rs1_, _imm_ are used for control (i.e., shift amount) and are exempt from DIEL.
+
+- insn:vnsra.wv[]
+- insn:vnsra.wx[]
+- insn:vnsra.wi[]
+- insn:vnsrl.wv[]
+- insn:vnsrl.wx[]
+- insn:vnsrl.wi[]
+- insn:vsll.vv[]
+- insn:vsll.vx[]
+- insn:vsll.vi[]
+- insn:vsra.vv[]
+- insn:vsra.vx[]
+- insn:vsra.vi[]
+- insn:vsrl.vv[]
+- insn:vsrl.vx[]
+- insn:vsrl.vi[]
+
+[[_slide]]
+====== 滑动
+- insn:vslide1up.vx[]
+- insn:vslide1down.vx[]
+- insn:vfslide1up.vf[]
+- insn:vfslide1down.vf[]
+
+在 insn:vslideup.vx[] 和 insn:vslidedown.vx[] 指令中，__rs1__ 中的值用于控制（即滑动量），因此不受 DIEL 约束。
+
+- insn:vslideup.vx[]
+- insn:vslideup.vi[]
+- insn:vslidedown.vx[]
+- insn:vslidedown.vi[]
+
+[NOTE]
+====
+以下指令不受 ext:zvkt[] 影响：
+
+- **所有存储操作**
+- **所有浮点操作**
+- 饱和加/减
+* insn:vsadd.vv[]
+* insn:vsadd.vx[]
+* insn:vsadd.vi[]
+* insn:vsaddu.vv[]
+* insn:vsaddu.vx[]
+* insn:vsaddu.vi[]
+* insn:vssub.vv[]
+* insn:vssub.vx[]
+* insn:vssubu.vv[]
+* insn:vssubu.vx[]
+- 截断
+* insn:vnclip.wv[]
+* insn:vnclip.wx[]
+* insn:vnclip.wi[]
+* insn:vnclipu.wv[]
+* insn:vnclipu.wx[]
+* insn:vnclipu.wi[]
+- 压缩
+* insn:vcompress.vm[]
+- 除法
+* insn:vdiv.vv[]
+* insn:vdiv.vx[]
+* insn:vdivu.vv[]
+* insn:vdivu.vx[]
+* insn:vrem.vv[]
+* insn:vrem.vx[]
+* insn:vremu.vv[]
+* insn:vremu.vx[]
+- 平均
+* insn:vaadd.vv[]
+* insn:vaadd.vx[]
+* insn:vaaddu.vv[]
+* insn:vaaddu.vx[]
+* insn:vasub.vv[]
+* insn:vasub.vx[]
+* insn:vasubu.vv[]
+* insn:vasubu.vx[]
+- 掩码操作
+* insn:vcpop.m[]
+* insn:vfirst.m[]
+* insn:vid.v[]
+* insn:viota.m[]
+* insn:vmsbf.m[]
+* insn:vmsif.m[]
+* insn:vmsof.m[]
+- 最小值/最大值
+* insn:vmax.vv[]
+* insn:vmax.vx[]
+* insn:vmaxu.vv[]
+* insn:vmaxu.vx[]
+* insn:vmin.vv[]
+* insn:vmin.vx[]
+* insn:vminu.vv[]
+* insn:vminu.vx[]
+- 饱和乘法
+* insn:vsmul.vv[]
+* insn:vsmul.vx[]
+- 归约
+* insn:vredsum.vs[]
+* insn:vwredsum.vs[]
+* insn:vwredsumu.vs[]
+* insn:vredand.vs[]
+* insn:vredor.vs[]
+* insn:vredxor.vs[]
+* insn:vredmax.vs[]
+* insn:vredmaxu.vs[]
+* insn:vredmin.vs[]
+* insn:vredminu.vs[]
+- 移位舍入
+* insn:vssra.vv[]
+* insn:vssra.vx[]
+* insn:vssra.vi[]
+* insn:vssrl.vv[]
+* insn:vssrl.vx[]
+* insn:vssrl.vi[]
+- vset
+* insn:vsetivli[]
+* insn:vsetvl[]
+* insn:vsetvli[]
+====
+
+[[crypto_vector_insns, reftext="Vector Cryptography Instructions"]]
+==== 指令
+
+[[insns-vaesdf, Vector AES decrypt final round]]
+===== insn:vaesdf.vv[] 和 insn:vaesdf.vs[]
+
+Synopsis::
+Vector AES final-round decryption
+
+Mnemonic::
+insn:vaesdf.vv[vd,vs2] +
+insn:vaesdf.vs[vd,vs2]
+
+Encoding (Vector-Vector)::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: '00001'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101000'},
+]}
+....
+
+编码（向量-标量）::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: '00001'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101001'},
+]}
+....
+Reserved Encodings::
+* SEW is any value other than 32
+* Only for the insn:*.vs[] form: the _vd_ register group overlaps the _vs2_ scalar element group
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|EEW
+|定义
+
+| _vd_  | 输入  | 128  | 4 | 32 | 轮状态
+| _vs2_ | 输入  | 128  | 4 | 32 | 轮密钥
+| _vd_  | 输出 | 128  | 4 | 32 | 新轮状态
+|===
+
+说明::
+[#norm:vaesdf_final]##执行 AES 分组密码的最终轮解密。##
+
+[#norm:vaesdf_ops]##对来自 __vd__ 的每个轮状态元素组应用 InvShiftRows 和 InvSubBytes 步骤。##
+[#norm:vaesdf_xor_form]##随后，将结果与轮密钥进行异或；轮密钥取自 __vs2__ 中相应的元素组（向量-向量形式）或 __vs2__ 中的标量元素组（向量-标量形式）。##
+
+该指令的实现应始终保证其执行延迟与所操作的数据无关。
+
+//  if( ((vl%EGS)<>0) | ((vstart%EGS)<>0) | (LMUL*VLEN < EGW))  then {
+
+操作::
+[source,sail]
+--
+function clause execute (VAESDF(vs2, vd, suffix)) = {
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  foreach (i from eg_start to eg_len-1) {
+    let keyelem = if suffix == "vv" then i else 0;
+    let state : bits(128) = get_velem(vd,  EGW=128, i);
+    let rkey  : bits(128) = get_velem(vs2, EGW=128, keyelem);
+    let sr    : bits(128) = aes_shift_rows_inv(state);
+    let sb    : bits(128) = aes_subbytes_inv(sr);
+    let ark   : bits(128) = sb ^ rkey;
+    set_velem(vd, EGW=128, i, ark);
+  }
+  RETIRE_SUCCESS
+  }
+}
+--
+
+所属扩展::
+extlink:zvkn[], extlink:zvknc[], extlink:zvkned[], extlink:zvkng[]
+
+<<<
+
+[[insns-vaesdm, Vector AES decrypt middle round]]
+===== insn:vaesdm.vv[] 和 insn:vaesdm.vs[]
+
+Synopsis::
+Vector AES middle-round decryption
+
+Mnemonic::
+insn:vaesdm.vv[vd,vs2] +
+insn:vaesdm.vs[vd,vs2]
+
+Encoding (Vector-Vector)::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: '00000'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101000'},
+]}
+....
+
+编码（向量-标量）::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: '00000'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101001'},
+]}
+....
+Reserved Encodings::
+* SEW is any value other than 32
+* Only for the insn:*.vs[] form: the _vd_ register group overlaps the _vs2_ scalar element group
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|EEW
+|定义
+
+| _vd_  | 输入  | 128  | 4 | 32 | 轮状态
+| _vs2_ | 输入  | 128  | 4 | 32 | 轮密钥
+| _vd_  | 输出 | 128  | 4 | 32 | 新轮状态
+|===
+
+说明::
+[#norm:vaesdm_mid]##执行 AES 分组密码的中间轮解密。##
+
+[#norm:vaesdm_ops]##对来自 __vd__ 的每个轮状态元素组应用 InvShiftRows 和 InvSubBytes 步骤。##
+[#norm:vaesdm_xor_form]##随后，将结果与轮密钥进行异或；轮密钥取自 __vs2__ 中相应的元素组（向量-向量形式）或 __vs2__ 中的标量元素组（向量-标量形式）。##然后对结果执行
+[#norm:vaesdm_invmix]##InvMixColumns 步骤。##
+
+该指令的实现应始终保证其执行延迟与所操作的数据无关。
+//
+// The number of element groups to be processed is `vl`/`EGS`.
+// `vl` must be set to the number of `SEW=32` elements to be processed and
+// therefore must be a multiple of `EGS=4`. +
+// Likewise, `vstart` must be a multiple of `EGS=4`.
+
+操作::
+[source,sail]
+--
+function clause execute (VAESDM(vs2, vd, suffix)) = {
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  foreach (i from eg_start to eg_len-1) {
+    let keyelem = if suffix == "vv" then i else 0;
+    let state : bits(128) = get_velem(vd, EGW=128, i);
+    let rkey  : bits(128) = get_velem(vs2, EGW=128, keyelem);
+    let sr    : bits(128) = aes_shift_rows_inv(state);
+    let sb    : bits(128) = aes_subbytes_inv(sr);
+    let ark   : bits(128) = sb ^ rkey;
+    let mix   : bits(128) = aes_mixcolumns_inv(ark);
+    set_velem(vd, EGW=128, i, mix);
+  }
+  RETIRE_SUCCESS
+  }
+}
+--
+
+所属扩展::
+extlink:zvkn[], extlink:zvknc[], extlink:zvkned[], extlink:zvkng[]
+
+<<<
+
+[[insns-vaesef, Vector AES encrypt final round]]
+===== insn:vaesef.vv[] 和 insn:vaesef.vs[]
+
+Synopsis::
+Vector AES final-round encryption
+
+Mnemonic::
+insn:vaesef.vv[vd,vs2] +
+insn:vaesef.vs[vd,vs2]
+
+Encoding (Vector-Vector)::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: '00011'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101000'},
+]}
+....
+
+编码（向量-标量）::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: '00011'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101001'},
+]}
+....
+Reserved Encodings::
+* SEW is any value other than 32
+* Only for the insn:*.vs[] form: the _vd_ register group overlaps the _vs2_ scalar element group
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|EEW
+|定义
+
+| _vd_  | 输入  | 128  | 4 | 32 | 轮状态
+| _vs2_ | 输入  | 128  | 4 | 32 | 轮密钥
+| _vd_  | 输出 | 128  | 4 | 32 | 新轮状态
+|===
+
+说明::
+[#norm:vaesef_final]##执行 AES 分组密码的最终轮加密函数。##
+
+[#norm:vaesef_ops]##对来自 __vd__ 的每个轮状态元素组应用 SubBytes 和 ShiftRows 步骤。##
+[#norm:vaesef_xor_form]##随后，将结果与轮密钥进行异或；轮密钥取自 __vs2__ 中相应的元素组（向量-向量形式）或 __vs2__ 中的标量元素组（向量-标量形式）。##
+
+该指令的实现应始终保证其执行延迟与所操作的数据无关。
+//
+// The number of element groups to be processed is `vl`/`EGS`.
+// `vl` must be set to the number of `SEW=32` elements to be processed and
+// therefore must be a multiple of `EGS=4`. +
+// Likewise, `vstart` must be a multiple of `EGS=4`.
+
+
+操作::
+[source,sail]
+--
+function clause execute (VAESEF(vs2, vd, suffix) = {
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  foreach (i from eg_start to eg_len-1) {
+    let keyelem = if suffix == "vv" then i else 0;
+    let state : bits(128) = get_velem(vd, EGW=128, i);
+    let rkey  : bits(128) = get_velem(vs2, EGW=128, keyelem);
+    let sb    : bits(128) = aes_subbytes_fwd(state);
+    let sr    : bits(128) = aes_shift_rows_fwd(sb);
+    let ark   : bits(128) = sr ^ rkey;
+    set_velem(vd, EGW=128, i, ark);
+  }
+  RETIRE_SUCCESS
+  }
+}
+--
+
+所属扩展::
+extlink:zvkn[], extlink:zvknc[], extlink:zvkned[], extlink:zvkng[]
+
+<<<
+
+[[insns-vaesem, Vector AES encrypt middle round]]
+===== insn:vaesem.vv[] 和 insn:vaesem.vs[]
+
+Synopsis::
+Vector AES middle-round encryption
+
+Mnemonic::
+insn:vaesem.vv[vd,vs2] +
+insn:vaesem.vs[vd,vs2]
+
+Encoding (Vector-Vector)::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: '00010'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101000'},
+]}
+....
+
+编码（向量-标量）::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: '00010'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101001'},
+]}
+....
+Reserved Encodings::
+* SEW is any value other than 32
+* Only for the insn:*.vs[] form: the _vd_ register group overlaps the _vs2_ scalar element group
+
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|EEW
+|定义
+
+| _vd_  | 输入  | 128  | 4 | 32 | 轮状态
+| _vs2_ | 输入  | 128  | 4 | 32 | 轮密钥
+| _vd_  | 输出 | 128  | 4 | 32 | 新轮状态
+|===
+
+说明::
+[#norm:vaesem_mid]##执行 AES 分组密码的中间轮加密函数。##
+
+[#norm:vaesem_ops]##对来自 __vd__ 的每个轮状态元素组应用 SubBytes、ShiftRows 和 MixColumns 步骤。##
+[#norm:vaesem_xor_form]##随后，将结果与轮密钥进行异或；轮密钥取自 __vs2__ 中相应的元素组（向量-向量形式）或 __vs2__ 中的标量元素组（向量-标量形式）。##
+
+该指令的实现应始终保证其执行延迟与所操作的数据无关。
+//
+// The number of element groups to be processed is `vl`/`EGS`.
+// `vl` must be set to the number of `SEW=32` elements to be processed and
+// therefore must be a multiple of `EGS=4`. +
+// Likewise, `vstart` must be a multiple of `EGS=4`.
+
+操作::
+[source,sail]
+--
+function clause execute (VAESEM(vs2, vd, suffix)) = {
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  foreach (i from eg_start to eg_len-1) {
+    let keyelem = if suffix == "vv" then i else 0;
+    let state : bits(128) = get_velem(vd, EGW=128, i);
+    let rkey  : bits(128) = get_velem(vs2, EGW=128, keyelem);
+    let sb    : bits(128) = aes_subbytes_fwd(state);
+    let sr    : bits(128) = aes_shift_rows_fwd(sb);
+    let mix   : bits(128) = aes_mixcolumns_fwd(sr);
+    let ark   : bits(128) = mix ^ rkey;
+    set_velem(vd, EGW=128, i, ark);
+  }
+  RETIRE_SUCCESS
+  }
+}
+--
+
+所属扩展::
+extlink:zvkn[], extlink:zvknc[], extlink:zvkned[], extlink:zvkng[]
+
+<<<
+
+[[insns-vaeskf1, Vector AES-128 Forward KeySchedule]]
+===== insn:vaeskf1.vi[]
+
+Synopsis::
+Vector AES-128 Forward KeySchedule generation
+
+Mnemonic::
+insn:vaeskf1.vi[vd,vs2,uimm]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: 'uimm'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '100010'},
+]}
+....
+Reserved Encodings::
+* SEW is any value other than 32
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|EEW
+|定义
+
+| _uimm_ | 输入  | -    | - | -  | 轮编号（rnd）
+| _vs2_  | 输入  | 128  | 4 | 32 | 当前轮密钥
+| _vd_   | 输出 | 128  | 4 | 32 | 下一轮密钥
+|===
+
+描述::
+[#norm:vaeskf1_round]##执行一轮 AES-128 正向密钥调度。##
+
+// Within each element group,
+[#norm:vaeskf1_wordgen]##根据 _vs2_ 中的当前轮密钥元素组以及轮密钥中紧邻的前一个字，逐字生成下一轮密钥。##
+最低有效字使用当前轮密钥的最高有效字以及由轮编号选择的轮常数生成。
+
+轮编号[#norm:vaeskf1_uimm_src]##的取值范围为 1 至 10，来自 _uimm[3:0]_；硬件忽略 _uimm[4]_。##
+[#norm:vaeskf1_uimm_map]##对于 _uimm[3:0]_ 中超出范围的值 0 和 11{endash}15，通过反转 _uimm[3]_ 将其映射为范围内的值。##
+因此，0 映射为 8，11{endash}15 映射为 3{endash}7。
+轮编号用于指定生成第一个轮密钥字时所用的轮常数。
+
+该指令的实现应始终保证其执行延迟与所操作的数据无关。
+
+[NOTE]
+====
+我们选择将超出范围的轮编号映射为范围内的值，这样只需增加极少量逻辑，即可为 _uimm[4:0]_ 的所有取值完整定义该指令的行为。
+====
+
+// Each `EGW=128` element group next-round-key output is produced and is written to each `EGW=128`
+// element group of `vd`.
+
+
+//
+// The number of element groups to be processed is `vl`/`EGS`.
+// `vl` must be set to the number of `SEW=32` elements to be processed and
+// therefore must be a multiple of `EGS=4`. +
+// Likewise, `vstart` must be a multiple of `EGS=4`.
+
+
+操作::
+[source,Sail]
+--
+function clause execute (VAESKF1(rnd, vd, vs2)) = {
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+ // project out-of-range immediates onto in-range values
+ if( (unsigned(rnd[3:0]) > 10) | (rnd[3:0] = 0)) then rnd[3] = ~rnd[3]
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  let r : bits(4) = rnd-1;
+
+  foreach (i from eg_start to eg_len-1) {
+      let CurrentRoundKey[3:0]  : bits(128)  = get_velem(vs2, EGW=128, i);
+      let w[0] : bits(32) = aes_subword_fwd(aes_rotword(CurrentRoundKey[3])) XOR
+        aes_decode_rcon(r) XOR CurrentRoundKey[0]
+      let w[1] : bits(32) = w[0] XOR CurrentRoundKey[1]
+      let w[2] : bits(32) = w[1] XOR CurrentRoundKey[2]
+      let w[3] : bits(32) = w[2] XOR CurrentRoundKey[3]
+      set_velem(vd, EGW=128, i, w[3:0]);
+    }
+    RETIRE_SUCCESS
+  }
+}
+
+--
+
+所属扩展::
+extlink:zvkn[], extlink:zvknc[], extlink:zvkned[], extlink:zvkng[]
+
+<<<
+
+[[insns-vaeskf2, Vector AES-256 Forward KeySchedule]]
+===== insn:vaeskf2.vi[]
+
+Synopsis::
+Vector AES-256 Forward KeySchedule generation
+
+Mnemonic::
+insn:vaeskf2.vi[vd,vs2,uimm]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: 'uimm'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101010'},
+]}
+....
+Reserved Encodings::
+* SEW is any value other than 32
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|EEW
+|定义
+
+| _vd_   | 输入  | 128  | 4 | 32 | 前一轮密钥
+| _uimm_ | 输入  | -    | - | -  | 轮编号（rnd）
+| _vs2_  | 输入  | 128  | 4 | 32 | 当前轮密钥
+| _vd_   | 输出 | 128  | 4 | 32 | 下一轮密钥
+|===
+
+描述::
+[#norm:vaeskf2_round]##执行一轮 AES-256 正向密钥调度。##
+
+// Within each element group,
+[#norm:vaeskf2_wordgen]##根据 _vd_ 中的前一轮密钥元素组以及轮密钥中紧邻的前一个字，逐字生成下一轮密钥。##
+[#norm:vaeskf2_rcon_lsw]##对当前轮密钥的最高有效字施加一个函数，再将结果与轮常数进行异或，生成下一轮密钥的最低有效字。##
+[#norm:vaeskf2_rcon_func]##轮编号用于选择轮常数以及该函数。##
+
+轮编号[#norm:vaeskf2_uimm_src]##的取值范围为 2 至 14，来自 _uimm[3:0]_；硬件忽略 _uimm[4]_。##
+[#norm:vaeskf2_uimm_map]##对于 _uimm[3:0]_ 中超出范围的值 0{endash}1 和 15，通过反转 _uimm[3]_ 将其映射为范围内的值。##
+因此，0{endash}1 映射为 8{endash}9，15 映射为 7。
+
+该指令的实现应始终保证其执行延迟与所操作的数据无关。
+
+[NOTE]
+====
+我们选择将超出范围的轮编号映射为范围内的值，这样只需增加极少量逻辑，即可为 _uimm[4:0]_ 的所有取值完整定义该指令的行为。
+====
+
+//
+
+// The number of element groups to be processed is `vl`/`EGS`.
+// `vl` must be set to the number of `SEW=32` elements to be processed and
+// therefore must be a multiple of `EGS=4`. +
+// Likewise, `vstart` must be a multiple of `EGS=4`.
+
+操作::
+[source,Sail]
+--
+function clause execute (VAESKF2(rnd, vd, vs2)) = {
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+ // project out-of-range immediates into in-range values
+ if((unsigned(rnd[3:0]) < 2) |  (unsigned(rnd[3:0]) > 14)) then rnd[3] = ~rnd[3]
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  foreach (i from eg_start to eg_len-1) {
+      let CurrentRoundKey[3:0]  : bits(128)  = get_velem(vs2, EGW=128, i);
+      let RoundKeyB[3:0] : bits(128)  = get_velem(vd, EGW=128, i); // Previous round key
+
+      let w[0] : bits(32) = if (rnd[0]==1) then
+        aes_subword_fwd(CurrentRoundKey[3]) XOR RoundKeyB[0];
+      else
+        aes_subword_fwd(aes_rotword(CurrentRoundKey[3])) XOR aes_decode_rcon((rnd[3:0] >> 1) - 1) XOR RoundKeyB[0];
+      w[1] : bits(32) = w[0] XOR RoundKeyB[1]
+      w[2] : bits(32) = w[1] XOR RoundKeyB[2]
+      w[3] : bits(32) = w[2] XOR RoundKeyB[3]
+      set_velem(vd, EGW=128, i, w[3:0]);
+    }
+    RETIRE_SUCCESS
+  }
+}
+--
+
+所属扩展::
+extlink:zvkn[], extlink:zvknc[], extlink:zvkned[], extlink:zvkng[]
+
+<<<
+
+[[insns-vaesz, Vector AES round zero]]
+===== insn:vaesz.vs[]
+
+Synopsis::
+Vector AES round zero encryption/decryption
+
+Mnemonic::
+insn:vaesz.vs[vd,vs2]
+
+Encoding (Vector-Scalar)::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: '00111'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101001'},
+]}
+....
+Reserved Encodings::
+* SEW is any value other than 32
+* The _vd_ register group overlaps the _vs2_ register
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|EEW
+|定义
+
+| _vd_  | 输入  | 128  | 4 | 32 | 轮状态
+| _vs2_ | 输入  | 128  | 4 | 32 | 轮密钥
+| _vd_  | 输出 | 128  | 4 | 32 | 新轮状态
+|===
+
+描述::
+[#norm:vaesz_round0]##执行第 0 轮 AES 分组密码操作。##
+该操作同时用于加密和解密。
+
+[#norm:vaesz-vs_only]##该指令仅有 insn:*.vs[] 形式。##
+[#norm:vaesz_vs2_rk]##_vs2_ 保存一个标量元素组，该元素组用作所有轮状态元素组的轮密钥。##
+将轮密钥与 _vd_ 的每个元素组进行异或，得到各元素组的新轮状态输出。
+
+该指令的实现应始终保证其执行延迟与所操作的数据无关。
+
+[NOTE]
+====
+当所有 128 位“通道”的轮密钥均相同时，此指令可避免在一个 128 位向量寄存器组中对该轮密钥进行“广播”。
+这种广播通常使用 insn:vrgather[] 指令实现，在许多实现中会降低性能。
+此指令仅存在 insn:*.vs[] 形式，因为 insn:*.vv[] 形式将与 insn:vxor.vv[vd,vs2,vd] 指令完全相同。
+====
+
+//
+// The number of element groups to be processed is `vl`/`EGS`.
+// `vl` must be set to the number of `SEW=32` elements to be processed and
+// therefore must be a multiple of `EGS=4`. +
+// Likewise, `vstart` must be a multiple of `EGS=4`.
+
+操作::
+[source,sail]
+--
+function clause execute (VAESZ(vs2, vd) = {
+  if(((vstart%EGS)<>0) | (LMUL*VLEN < EGW))  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  foreach (i from eg_start to eg_len-1) {
+    let state : bits(128) = get_velem(vd, EGW=128, i);
+    let rkey  : bits(128) = get_velem(vs2, EGW=128, 0);
+    let ark   : bits(128) = state ^ rkey;
+    set_velem(vd, EGW=128, i, ark);
+  }
+  RETIRE_SUCCESS
+  }
+}
+--
+
+所属扩展::
+extlink:zvkn[], extlink:zvknc[], extlink:zvkned[], extlink:zvkng[]
+
+<<<
+
+[[insns-vghsh, Vector GHASH Add-Multiply]]
+===== insn:vghsh.vv[]
+
+Synopsis::
+Vector Add-Multiply over GHASH Galois-Field
+
+Mnemonic::
+insn:vghsh.vv[vd,vs2,vs1]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: 'vs1'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101100'},
+]}
+....
+Reserved Encodings::
+* [#norm:vghsh-vv_sewn32_rsv]#SEW is any value other than 32#
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|SEW
+|定义
+
+| _vd_  | 输入  | 128  | 4 | 32 | 部分杂凑值（Y~i~）
+| _vs1_ | 输入  | 128  | 4 | 32 | 密文（X~i~）
+| _vs2_ | 输入  | 128  | 4 | 32 | 杂凑子密钥（H）
+| _vd_  | 输出 | 128  | 4 | 32 | 部分杂凑值（Y~i+1~）
+|===
+
+描述::
+执行 GHASH~H~ 算法的一次“迭代”。
+
+[#norm:vghsh-vv_op]##该指令将所有输入和输出视为 128 位多项式，并在 GF[2] 上执行运算。
+先将当前部分杂凑值（Y~i~）与密文分组（X~i~）相加，再将所得之和与杂凑子密钥（H）相乘（在 GF(2^128^) 上），从而产生下一个部分杂凑值（Y~i+1~）。##
+
+[#norm:vghsh-vv_op_gf]##GF(2^128^) 上的乘法是对两个 128 位多项式进行无进位乘法后，对 GHASH 的不可约多项式（x^128^ + x^7^ + x^2^ + x + 1）取模。##
+
+该运算可用下式简洁定义：
+Y~i+1~ = ((Y~i~ ^ X~i~) {interpunct} H)
+Y~i+1~ = ((Y~i~ ^ X~i~) {interpunct} H)
+
+[#norm:vghsh-vv_op_coeff]##NIST 规范（见 extlink:zvkg[]）将多项式 x~0~ + x~1~u +x~2~ u^2^ + ... + x~127~u^127^ 的系数按从左到右的顺序排列为 x~0~x~1~x~2~...x~127~。
+这可视为内存中的一组字节元素，其中包含最低次项系数（即 0、1、2、3、4、5、6、7）的字节位于最低内存地址。
+由于字节内的位顺序相反，该指令会在内部交换字节内的位，使其采用标准顺序（即 7、6、5、4、3、2、1、0）。##
+
+[#norm:vghsh-vv_exeindepdata]##该指令的实现应始终保证其执行延迟与所操作的数据无关。##
+
+[NOTE]
+====
+我们对输入和输出的字节进行位反转，使中间值与 NIST 规范一致。
+这些位反转的实现开销很低，因为它们只是无条件交换位位置，因此不需要任何逻辑。
+====
+
+[NOTE]
+====
+给定消息通常会重复使用同一个杂凑子密钥 `H`，未来的扩展可能定义该指令的向量-标量版本，其中 _vs2_ 为标量元素组。
+当 LMUL>1 时，这有助于减轻寄存器压力。
+====
+
+操作::
+[source,pseudocode]
+--
+function clause execute (VGHSH(vs2, vs1, vd)) = {
+  // operands are input with bits reversed in each byte
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  foreach (i from eg_start to eg_len-1) {
+    let Y = get_velem(vd,EGW=128,i);  // current partial-hash
+    let X = get_velem(vs1,EGW=128,i);  // block cipher output
+    let H = brev8(get_velem(vs2,EGW=128,i)); // Hash subkey
+
+    let Z : bits(128) = 0;
+
+    let S = brev8(Y ^ X);
+
+    for (int bit = 0; bit < 128; bit++) {
+      if bit_to_bool(S[bit])
+        Z ^= H
+
+      bool reduce = bit_to_bool(H[127]);
+      H = H << 1; // left shift H by 1
+      if (reduce)
+        H ^= 0x87; // Reduce using x^7 + x^2 + x^1 + 1 polynomial
+    }
+
+    let result = brev8(Z); // bit reverse bytes to get back to GCM standard ordering
+    set_velem(vd, EGW=128, i, result);
+  }
+  RETIRE_SUCCESS
+ }
+}
+--
+
+包含于::
+extlink:zvkg[]、extlink:zvkng[]、extlink:zvksg[]
+
+<<<
+
+[[insns-vgmul, Vector GHASH Multiply]]
+===== insn:vgmul.vv[]
+
+Synopsis::
+Vector Multiply over GHASH Galois-Field
+
+Mnemonic::
+insn:vgmul.vv[vd,vs2]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: '10001'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101000'},
+]}
+....
+Reserved Encodings::
+* [#norm:vgmul-vv_sewn32_rsv]#SEW is any value other than 32#
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|SEW
+|定义
+
+| _vd_  | 输入  | 128  | 4 | 32 | 乘数
+| _vs2_ | 输入  | 128  | 4 | 32 | 被乘数
+| _vd_  | 输出 | 128  | 4 | 32 | 乘积
+|===
+
+描述::
+执行一次 GHASH~H~ 乘法。
+
+[#norm:vgmul-vv_op]##该指令将所有输入和输出视为 128 位多项式，并在 GF[2] 上执行运算。
+它生成两个 128 位输入在 GF(2^128^) 上的乘积。##
+
+[#norm:vgmul-vv_op_gf]##GF(2^128^) 上的乘法是对两个 128 位多项式进行无进位乘法后，对 GHASH 的不可约多项式（x^128^ + x^7^ + x^2^ + x + 1）取模。##
+
+[#norm:vgmul-vv_op_coeff]##NIST 规范（见 extlink:zvkg[]）将多项式 x~0~ + x~1~u +x~2~ u^2^ + ... + x~127~u^127^ 的系数按从左到右的顺序排列为 x~0~x~1~x~2~...x~127~。
+这可视为内存中的一组字节元素，其中包含最低次项系数（即 0、1、2、3、4、5、6、7）的字节位于最低内存地址。
+由于字节内的位顺序相反，该指令会在内部交换字节内的位，使其采用标准顺序（即 7、6、5、4、3、2、1、0）。##
+
+[#norm:vgmul-vv_exeindepdata]##该指令的实现应始终保证其执行延迟与所操作的数据无关。##
+
+[NOTE]
+====
+我们对输入和输出的字节进行位反转，使中间值与 NIST 规范一致。
+这些位反转的实现开销很低，因为它们只是无条件交换位位置，因此不需要任何逻辑。
+====
+
+[NOTE]
+====
+给定消息通常会重复使用同一个被乘数，未来的扩展可能定义该指令的向量-标量版本，其中 _vs2_ 为标量元素组。
+当 LMUL>1 时，这有助于减轻寄存器压力。
+====
+
+[NOTE]
+====
+当 _vs1_=0 时，该指令与 insn:vghsh.vv[] 完全相同。
+该指令常用于 GHASH 代码。
+在某些情况下，其后会紧跟一条异或指令以执行乘加运算。
+对于未使用 insn:vghsh.vv[] 指令加乘形式的 GHASH 代码，实现可选择融合这 2 条指令来提高性能。
+====
+
+
+操作::
+[source,pseudocode]
+--
+function clause execute (VGMUL(vs2, vs1, vd)) = {
+  // operands are input with bits reversed in each byte
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  foreach (i from eg_start to eg_len-1) {
+    let Y = brev8(get_velem(vd,EGW=128,i));  // Multiplier
+    let H = brev8(get_velem(vs2,EGW=128,i)); // Multiplicand
+    let Z : bits(128) = 0;
+
+    for (int bit = 0; bit < 128; bit++) {
+      if bit_to_bool(Y[bit])
+        Z ^= H
+
+      bool reduce = bit_to_bool(H[127]);
+      H = H << 1; // left shift H by 1
+      if (reduce)
+        H ^= 0x87; // Reduce using x^7 + x^2 + x^1 + 1 polynomial
+    }
+
+
+    let result = brev8(Z);
+    set_velem(vd, EGW=128, i, result);
+  }
+  RETIRE_SUCCESS
+ }
+}
+--
+
+包含于::
+extlink:zvkg[]、extlink:zvkng[]、extlink:zvksg[]
+
+<<<
+
+[[insns-vsha2c, Vector SHA-2 Compression]]
+===== insn:vsha2ch.vv[] 和 insn:vsha2cl.vv[]
+
+Synopsis::
+Vector SHA-2 two rounds of compression.
+
+Mnemonic::
+insn:vsha2ch.vv[vd,vs2,vs1] +
+insn:vsha2cl.vv[vd,vs2,vs1]
+
+Encoding (Vector-Vector) High part::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: 'vs1'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101110'},
+]}
+....
+
+编码（向量-向量形式）低位部分::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: 'vs1'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101111'},
+]}
+....
+Reserved Encodings::
+* [#norm:vsha2chl-vv_Zvknha_sewn32_rsv]#ext:zvknha[]: SEW is any value other than 32#
+* [#norm:vsha2chl-vv_Zvknhb_sewn32or64_rsv]#ext:zvknhb[]: SEW is any value other than 32 or 64#
+* [#norm:vsha2chl-vv_vdoverlapvs1vs2_rsv]#The _vd_ register group overlaps with either _vs1_ or _vs2_#
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|EEW
+|定义
+
+| _vd_  | 输入  | 4*SEW  | 4 | SEW | 当前状态 {c, d, g, h}
+| _vs1_ | 输入  | 4*SEW  | 4 | SEW | MessageSched 加常数[3:0]
+| _vs2_ | 输入  | 4*SEW  | 4 | SEW | 当前状态 {a, b, e, f}
+| _vd_  | 输出 | 4*SEW  | 4 | SEW | 下一状态 {a, b, e, f}
+|===
+
+描述::
+- [#norm:vsha2chl-vv_op_sew32]##SEW=32：执行 2 轮 SHA-256 压缩（ext:zvknha[] 和 ext:zvknhb[]）##
+- [#norm:vsha2chl-vv_op_sew64]##SEW=64：执行 2 轮 SHA-512 压缩（ext:zvknhb[]）##
+
+[#norm:vsha2chl-vv_op]##处理 _vs1_ 的 2 个字，并结合 _vd_ 和 _vs2_ 中保存的 8 个当前状态字执行 2 轮杂凑计算，生成下一状态的 4 个字。##
+
+
+// These instructions take in two SEW words _W1_ and _W0_ which are the next two words of the message
+// schedule incremented by the appropriate constant (see
+// link:https://doi.org/10.6028/NIST.FIPS.180-4[FIPS PUB 180-4 Secure Hash Standard (SHS)])
+// and eight SEW word variables: _a_, _b_, _c_, _d_, _e_, _f_, _g,_ and _h_. The
+// output is the new values of _a, b, e_ and _f_ after performing 2 rounds of the hash
+// computation. The new values, _c_, _d_, _g_, and _h_, are equal to the input values for _a_, _b_, // _e_, _f_ respectively.
+
+// [NOTE]
+// .Note to software developers
+// ====
+// The MessageSchedplus constant input to this instruction is generated by Software
+// increment each message schedule word by the corresponding
+// round constant as defined in the NIST specification (see extlink:zvknha[]).
+// ====
+
+[NOTE]
+.软件开发者注意事项
+====
+NIST 标准（见 extlink:zvknha[]）要求最终杂凑值在 SEW 位宽的字内采用大端字节序。
+由于该指令将所有字视为小端序，在处理完所有消息分组后，软件需要对该指令的最终输出进行字节序交换。
+====
+
+[NOTE]
+====
+insn:vsha2ch[] 版本使用 _vs1_ 元素组中最高有效的 2 个消息调度字，而 insn:vsha2cl[] 版本使用最低有效的 2 个消息调度字。
+除此之外，这两个版本完全相同。
+在交错执行相互独立的杂凑运算时（即同时对多个文件进行杂凑运算），提供该指令的高位和低位版本通常能提高性能。
+====
+
+// [NOTE]
+// .Note to software developers
+// ====
+// These instructions take in two SEW words _W1_ and _W0_ which are the next two words of the message
+// schedule incremented by the appropriate constant,
+// and eight SEW word variables: _a_, _b_, _c_, _d_, _e_, _f_, _g,_ and _h_. The
+// output is the new values of _a, b, e_ and _f_ after performing 2 rounds of the hash
+// computation. The new values, _c_, _d_, _g_, and _h_, are equal to the input values for _a_, _b_, _e_, _f_ respectively.
+// ====
+
+// [NOTE]
+// ====
+// Between executions this instruction it is helpful to swap the register _specifiers_ for
+// `vd` and `vs2`. This is because the first instruction's `vd` next state output
+// (_a_, _b_, _e_, _f_)
+// becomes the second instruction's `vs2` current state input (_a_, _b_, _e_, _f_).
+// Likewise the first instruction's `vs2` input (_a_, _b_, _e_, _f_) "ages" to
+// becomes the second instruction's `vd` current state input of (_c_, _d_, _g_, _h_).
+// ====
+
+
+[NOTE]
+====
+禁止 _vd_ 与 _vs1_ 或 _vs2_ 重叠，可简化 VLEN<EGW 时的实现。
+此限制不会影响代码编写，因为正确实现该算法本就要求 _vd_、_vs1_ 和 _vs2_ 分别使用不同的寄存器。
+====
+
+
+
+// The number of element groups to be processed is `vl`/`EGS`.
+// `vl` must be set to the number of `SEW=32` elements to be processed and
+// therefore must be a multiple of `EGS=4`. +
+// Likewise, `vstart` must be a multiple of `EGS=4`.
+
+操作::
+[source,sail]
+--
+function clause execute (VSHA2c(vs2, vs1, vd)) = {
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  foreach (i from eg_start to eg_len-1) {
+   let {a @ b @ e @ f} : bits(4*SEW) = get_velem(vs2, 4*SEW, i);
+   let {c @ d @ g @ h} : bits(4*SEW) = get_velem(vd, 4*SEW, i);
+   let MessageSchedPlusC[3:0] : bits(4*SEW) = get_velem(vs1, 4*SEW, i);
+   let {W1, W0} == VSHA2cl ? MessageSchedPlusC[1:0] : MessageSchedPlusC[3:2]; // l vs h difference is the words selected
+
+   let T1 : bits(SEW) = h + sum1(e) + ch(e,f,g) + W0;
+   let T2 : bits(SEW) = sum0(a) + maj(a,b,c);
+   h  = g;
+   g  = f;
+   f  = e;
+   e  = d + T1;
+   d  = c;
+   c  = b;
+   b  = a;
+   a  = T1 + T2;
+
+
+   T1  = h + sum1(e) + ch(e,f,g) + W1;
+   T2  = sum0(a) + maj(a,b,c);
+   h = g;
+   g = f;
+   f = e;
+   e = d + T1;
+   d = c;
+   c = b;
+   b = a;
+   a = T1 + T2;
+   set_velem(vd, 4*SEW, i, {a @ b @ e @ f});
+  }
+  RETIRE_SUCCESS
+  }
+}
+
+function sum0(x) = {
+ match SEW {
+  32 => rotr(x,2)  XOR rotr(x,13) XOR rotr(x,22),
+  64 => rotr(x,28) XOR rotr(x,34) XOR rotr(x,39)
+ }
+}
+
+function sum1(x) = {
+ match SEW {
+  32 => rotr(x,6)  XOR rotr(x,11) XOR rotr(x,25),
+  64 => rotr(x,14) XOR rotr(x,18) XOR rotr(x,41)
+ }
+}
+
+function ch(x, y, z) = ((x & y) ^ ((~x) & z))
+
+
+function maj(x, y, z) =  ((x & y) ^ (x & z) ^ (y & z))
+
+function ROTR(x,n) = (x >> n) | (x << SEW - n)
+
+--
+
+包含于::
+extlink:zvkn[]、extlink:zvknc[]、extlink:zvkng[]、extlink:zvknha[]、extlink:zvknhb[]
+
+<<<
+
+[[insns-vsha2ms, Vector SHA-2 Message Schedule]]
+===== insn:vsha2ms.vv[]
+
+Synopsis::
+Vector SHA-2 message schedule.
+
+Mnemonic::
+insn:vsha2ms.vv[vd,vs2,vs1]
+
+Encoding (Vector-Vector)::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: 'vs1'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101101'},
+]}
+....
+保留编码::
+* [#norm:vsha2ms-vv_Zvknha_sewn32_rsv]##ext:zvknha[]：SEW 为 32 以外的任意值##
+* [#norm:vsha2ms-vv_Zvknhb_sewn32or64_rsv]##ext:zvknhb[]：SEW 为 32 和 64 以外的任意值##
+* [#norm:vsha2ms-vv_vdoverlapvs1vs2_rsv]##_vd_ 寄存器组与 _vs1_ 或 _vs2_ 重叠##
+参数::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|EEW
+|定义
+
+| _vd_  | 输入  | 4*SEW  | 4 | SEW | 消息字 {W[3],  W[2],  W[1],  W[0]}
+| _vs2_ | 输入  | 4*SEW  | 4 | SEW | 消息字 {W[11], W[10], W[9],  W[4]}
+| _vs1_ | 输入  | 4*SEW  | 4 | SEW | 消息字 {W[15], W[14], --, W[12]}
+| _vd_  | 输出 | 4*SEW  | 4 | SEW | 消息字 {W[19], W[18], W[17], W[16]}
+|===
+
+描述::
+- [#norm:vsha2ms-vv_op_sew32]##SEW=32：执行 4 轮 SHA-256 消息调度扩展（ext:zvknha[] 和 ext:zvknhb[]）##
+- [#norm:vsha2ms-vv_op_sew64]##SEW=64：执行 4 轮 SHA-512 消息调度扩展（ext:zvknhb[]）##
+
+[#norm:vsha2ms-vv_op]##对来自 _vd_（最旧）、_vs2_ 和 _vs1_（最新）的最近 16 个 SEW 位宽消息调度字中的 11 个进行处理，生成接下来的 4 个消息调度字。##
+
+[NOTE]
+.软件开发者注意事项
+====
+消息调度的前 16 个 SEW 位宽的字来自大端字节序的__消息分组__。
+由于该指令将所有字视为小端序，软件需要对这些字进行字节序交换。
+
+后续所有消息调度字均由该指令生成，因此无须进行字节序交换。
+====
+
+[NOTE]
+.软件开发者注意事项
+====
+软件需要按上文参数表所示将字打包到元素组中。
+索引表示字的新旧关系，索引越小，字越旧。
+====
+// [NOTE]
+// ====
+// W~13~ is not used by the instruction.
+// ====
+
+// Four `SEW` message schedule words are packed into each element group of the
+// source and destination registers. From a vector register point of view,
+// the message schedule words are packed into the
+// element groups from the left to the right with the most significant word on the left
+// and the least significant word on the right.
+
+// `{W~3~, W~2~, W~1~, W~0~} +
+// {W~7~, W~6~, W~5~, W~4~} +
+// {W~11~, W~10~, W~9~, W~8~} +
+// {W~15~, W~14~, W~13~, W~12~}`
+
+// Since W~5~ through W~8~ are not needed in these calculations, we are able to compact these into
+// three element groups
+//
+// `{W~3~, W~2~, W~1~, W~0~} +
+// {W~11~, W~10~, W~9~, W~4~} +
+// {W~15~, W~14~, W~13~, W~12~}`
+
+[NOTE]
+.软件开发者注意事项
+====
+使用带有合适掩码的向量 vmerge 指令（例如 csr:vl[]=4，并将 `4b0001` 作为 4 个掩码位），即可轻松构成 {W~11~, W~10~, W~9~, W~4~} 元素组
+
+`vmerge.vvm {W~11~, W~10~, W~9~, W~4~}, {W~11~, W~10~, W~9~, W~8~}, {W~7~, W~6~, W~5~, W~4~}, V0`
+====
+
+// The number of words to be processed is `vl`/`EGS`.
+// `vl` must be set to the number of `SEW` elements to be processed and
+// therefore must be a multiple of `EGS=4`. +
+// Likewise, `vstart` must be a multiple of `EGS=4`
+
+[NOTE]
+====
+禁止 _vd_ 与 _vs1_ 或 _vs2_ 重叠，可简化 VLEN<EGW 时的实现。
+此限制不会影响代码编写，因为正确实现该算法本就要求 _vd_、_vs1_ 和 _vs2_ 分别包含消息调度的不同部分。
+====
+
+// This instruction is not masked. If any element groups are not to be processed, the _vl_
+// must be set accordingly. It is not possible to skip an intermediary element group.
+// `VLMUL` must be at least 1. In typical usage it is expected to be 1.
+// There are three source operands: `vd`, `vs1` and `vs2`. The result
+// is written to `vd`.
+
+// NB:: for implementations with `VLEN < EGW`, the minimal `VLMUL` is `EGW / VLEN`.
+
+// In this code the input elements are numbered from 0 (16 words ago) to 15 (most recent message-schedule word).
+// The outputs are numbered from 16 to 19.
+
+// The number of element groups to be processed is `vl`/`EGS`.
+// `vl` must be set to the number of `SEW=32` elements to be processed and
+// therefore must be a multiple of `EGS=4`. +
+// Likewise, `vstart` must be a multiple of `EGS=4`.
+
+操作::
+[source,sail]
+--
+function clause execute (VSHA2ms(vs2, vs1, vd)) = {
+  // SEW32 = SHA-256
+  // SEW64 =  SHA-512
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  foreach (i from eg_start to eg_len-1) {
+    {W[3] @  W[2] @  W[1] @  W[0]}  : bits(EGW) = get_velem(vd, EGW, i);
+    {W[11] @ W[10] @ W[9] @  W[4]}  : bits(EGW) = get_velem(vs2, EGW, i);
+    {W[15] @ W[14] @ W[13] @ W[12]} : bits(EGW) = get_velem(vs1, EGW, i);
+
+    W[16] = sig1(W[14]) + W[9]  + sig0(W[1]) + W[0];
+    W[17] = sig1(W[15]) + W[10] + sig0(W[2]) + W[1];
+    W[18] = sig1(W[16]) + W[11] + sig0(W[3]) + W[2];
+    W[19] = sig1(W[17]) + W[12] + sig0(W[4]) + W[3];
+
+    set_velem(vd, EGW, i, {W[19] @ W[18] @ W[17] @ W[16]});
+  }
+  RETIRE_SUCCESS
+  }
+}
+
+function sig0(x) = {
+ match SEW {
+  32 => (ROTR(x,7) XOR ROTR(x,18) XOR SHR(x,3)),
+  64 => (ROTR(x,1) XOR ROTR(x,8) XOR SHR(x,7)));
+ }
+}
+
+function sig1(x) = {
+ match SEW {
+  32 => (ROTR(x,17) XOR ROTR(x,19) XOR SHR(x,10),
+  64 => ROTR(x,19) XOR ROTR(x,61) XOR SHR(x,6));
+ }
+}
+
+function ROTR(x,n) = (x >> n) | (x << SEW - n)
+function SHR (x,n) = x >> n
+
+--
+
+包含于::
+ extlink:zvkn[]、extlink:zvknc[]、extlink:zvkng[]、extlink:zvknha[]、extlink:zvknhb[]
+
+<<<
+
+[[insns-vsm3c, SM3 Compression]]
+===== insn:vsm3c.vi[]
+
+Synopsis::
+Vector SM3 Compression
+
+Mnemonic::
+insn:vsm3c.vi[vd,vs2,uimm]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: 'uimm'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101011'},
+]}
+....
+Reserved Encodings::
+* [#norm:vsm3c-vi_sewn32_rsv]#SEW is any value other than 32#
+* [#norm:vsm3c-vi_vdoverlapvs2_rsv]#The _vd_ register group overlaps with the _vs2_ register group#
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|EEW
+|定义
+
+| _vd_   | 输入  | 256  | 8 | 32 | 当前状态 {H,G.F,E,D,C,B,A}
+| _uimm_ | 输入  | -    | - | -  | 轮编号
+| _vs2_  | 输入  | 256  | 8 | 32 | 消息字 {-,-,w[5],w[4],-,-,w[1],w[0]}
+| _vd_   | 输出 | 256  | 8 | 32 | 下一状态 {H,G.F,E,D,C,B,A}
+|===
+
+描述::
+[#norm:vsm3c-vi_op]##执行 2 轮 SM3 压缩。##
+
+[#norm:vsm3c-vi_op_sm3]##从 _vd_ 中以一个元素组的形式读入由 8 个 32 位字组成的当前状态。
+从 _vs2_ 中以一个元素组的形式读入 8 个 32 位消息字，但仅使用其中 4 个。
+所有 32 位输入字都经过字节交换，由大端序转为小端序。
+根据轮组（由 _uimm_ 指定）的不同，对这些输入的处理略有差异，并生成由 8 个 32 位字组成的下一状态元素组。
+所生成的下一状态包含 8 个 32 位字；这些字经过从小端序到大端序的字节交换后，以一个 8 元素组返回。##
+
+[#norm:vsm3c-vi_op_rnd]##轮编号由 5 位无符号立即数 _uimm_ 提供。
+合法值为 0{endash}31，表示当前执行的是哪一组连续 2 轮。
+例如，若 _uimm_=1，则执行第 2 轮和第 3 轮。##
+
+[NOTE]
+====
+轮编号既用于确定常数的循环移位量，也用于区分第 0{endash}15 轮和第 16{endash}63 轮的不同处理方式。
+====
+
+[NOTE]
+====
+对输入和输出字进行字节序交换，可在无须软件执行这些交换的情况下与 SM3 规范保持一致。
+====
+
+[NOTE]
+====
+禁止 _vd_ 与 _vs2_ 重叠，可简化 VLEN<EGW 时的实现。
+此限制不会影响代码编写，因为正确实现该算法本就要求 _vd_ 和 _vs2_ 分别使用不同的寄存器。
+====
+
+// The elements are listed here in the order they appear in the register, with the most significant
+// element on the left, and the least significant on the right.
+
+// vs2 = {w[7], w[6], w[5], w[4], w[3], w[2], w[1], w[0]}
+
+// The values consumed by the instruction are
+
+// vs2 = {- , - , w[5], w[4], -, -, w[1], w[0]}
+
+// Where the "-" characters are not consumed and are therefore don't cares.
+
+// This instruction consumes the "W" message schedule inputs and internally generates the "W'" values as needed
+
+// The number of element groups to be processed is `vl`/`EGS`.
+// `vl` must be set to the number of `SEW=32` elements to be processed and
+// therefore must be a multiple of `EGS=8`. +
+// Likewise, `vstart` must be a multiple of `EGS=8`.
+
+操作::
+[source,sail]
+--
+function clause execute (VSM3C(rnds, vs2, vd)) = {
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  foreach (i from eg_start to eg_len-1) {
+
+  // load state
+  let {Hi @ Gi @ Fi @ Ei @ Di @ Ci @ Bi @ Ai} : bits(256) : bits(256) = (get_velem(vd, 256, i));
+  //load message schedule
+  let {u_w7 @ u_w6 @ w5i @ w4i @ u_w3 @ u_w2 @ w1i @ w0i} : bits(256) = (get_velem(vs2, 256, i));
+  // u_w inputs are unused
+
+// perform endian swap
+let H : bits(32) = rev8(Hi);
+let G : bits(32) = rev8(Gi);
+let F : bits(32) = rev8(Fi);
+let E : bits(32) = rev8(Ei);
+let D : bits(32) = rev8(Di);
+let C : bits(32) = rev8(Ci);
+let B : bits(32) = rev8(Bi);
+let A : bits(32) = rev8(Ai);
+
+let w5 = : bits(32) rev8(w5i);
+let w4 = : bits(32) rev8(w4i);
+let w1 = : bits(32) rev8(w1i);
+let w0 = : bits(32) rev8(w0i);
+
+let x0 :bits(32) = w0 ^ w4;  // W'[0]
+let x1 :bits(32) = w1 ^ w5;  // W'[1]
+
+let j = 2 * rnds;
+let ss1 : bits(32) = ROL32(ROL32(A, 12) + E + ROL32(T_j(j), j % 32), 7);
+let ss2 : bits(32) = ss1 ^ ROL32(A, 12);
+let tt1 : bits(32) = FF_j(A, B, C, j) + D + ss2 + x0;
+let tt2 : bits(32) = GG_j(E, F, G, j) + H + ss1 + w0;
+D = C;
+let : bits(32) C1 = ROL32(B, 9);
+B = A;
+let A1 : bits(32) = tt1;
+H = G;
+let G1 : bits(32) = ROL32(F, 19);
+F = E;
+let E1 : bits(32) = P_0(tt2);
+
+j = 2 * rnds + 1;
+ss1 = ROL32(ROL32(A1, 12) + E1 + ROL32(T_j(j), j % 32), 7);
+ss2 = ss1 ^ ROL32(A1, 12);
+tt1 = FF_j(A1, B, C1, j) + D + ss2 + x1;
+tt2 = GG_j(E1, F, G1, j) + H + ss1 + w1;
+D = C1;
+let C2 : bits(32) = ROL32(B, 9);
+B = A1;
+let A2 : bits(32) = tt1;
+H = G1;
+let G2 = : bits(32) ROL32(F, 19);
+F = E1;
+let E2 = : bits(32) P_0(tt2);
+
+// Update the destination register - swap back to big endian
+let result : bits(256) = {rev8(G1) @ rev8(G2) @ rev8(E1) @ rev8(E2) @ rev8(C1) @ rev8(C2) @ rev8(A1) @ rev8(A2)};
+set_velem(vd, 256, i, result);
+      }
+
+RETIRE_SUCCESS
+  }
+}
+
+function FF1(X, Y, Z) = ((X) ^ (Y) ^ (Z))
+function FF2(X, Y, Z) = (((X) & (Y)) | ((X) & (Z)) | ((Y) & (Z)))
+
+function FF_j(X, Y, Z, J) = (((J) <= 15) ? FF1(X, Y, Z) : FF2(X, Y, Z))
+
+function GG1(X, Y, Z) = ((X) ^ (Y) ^ (Z))
+function GG2(X, Y, Z) = (((X) & (Y)) | ((~(X)) & (Z)))
+.
+function GG_j(X, Y, Z, J) = (((J) <= 15) ? GG1(X, Y, Z) : GG2(X, Y, Z))
+
+function T_j(J) = (((J) <= 15) ? (0x79CC4519) : (0x7A879D8A))
+
+function P_0(X) = ((X) ^ ROL32((X),  9) ^ ROL32((X), 17))
+
+--
+
+包含于::
+extlink:zvks[]、extlink:zvksc[]、extlink:zvksg[]、extlink:zvksh[]
+
+<<<
+
+[[insns-vsm3me, SM3 Message Expansion]]
+===== insn:vsm3me.vv[]
+
+Synopsis::
+Vector SM3 Message Expansion
+
+Mnemonic::
+insn:vsm3me.vv[vd,vs2,vs1]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: 'vs1'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '100000'},
+]}
+....
+Reserved Encodings::
+* [#norm:vsm3me-vv_sewn32_rsv]#SEW is any value other than 32#
+* [#norm:vsm3me-vv_vdoverlapvs2_rsv]#The _vd_ register group overlaps with the _vs2_ register group.#
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|EEW
+|定义
+
+| _vs1_ | 输入  | 256  | 8 | 32 | 消息字 W[7:0]
+| _vs2_ | 输入  | 256  | 8 | 32 | 消息字 W[15:8]
+| _vd_  | 输出 | 256  | 8 | 32 | 消息字 W[23:16]
+|===
+
+描述::
+[#norm:vsm3me-vv_op]##执行 8 轮 SM3 消息扩展。##
+
+
+[#norm:vsm3me-vv_op_sm3]##从 _vs1_ 和 _vs2_ 中以两个 8 元素组的形式读入最近的 16 个 32 位消息字。
+每个字都经过字节交换，由大端序转为小端序。
+生成接下来的 8 个 32 位消息字，将其经过字节交换由小端序转为大端序，并以一个 8 元素组返回。##
+
+[NOTE]
+====
+对输入和输出字进行字节序交换，可在无须软件执行这些交换的情况下与 SM3 规范保持一致。
+====
+
+// NOTE
+// ====
+// For the best performance, it is recommended that implementations have VLEN{ge}256.
+// When VLEN<EGW, an appropriate LMUL needs to be used by software so that elements from the
+// specified register groups can be combined to form the full element group.
+// ====
+
+// The number of element groups to be processed is `vl`/`EGS`.
+// `vl` must be set to the number of `SEW=32` elements to be processed and
+// therefore must be a multiple of `EGS=8`. +
+// Likewise, `vstart` must be a multiple of `EGS=8`.
+
+[NOTE]
+====
+禁止 `vd` 与 `vs2` 重叠，可简化 `VLEN < EGW` 时的实现。
+由于算法要求保留这些值以生成后续 8 个字，此限制通常不会影响代码编写。
+====
+
+操作::
+[source,sail]
+--
+function clause execute (VSM3ME(vs2, vs1)) = {
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  foreach (i from eg_start to eg_len-1) {
+    let w[7:0]  : bits(256) = get_velem(vs1, 256, i);
+    let w[15:8] : bits(256) = get_velem(vs2, 256, i);
+
+    // Byte Swap inputs from big-endian to little-endian
+    let w15 = rev8(w[15]);
+    let w14 = rev8(w[14]);
+    let w13 = rev8(w[13]);
+    let w12 = rev8(w[12]);
+    let w11 = rev8(w[11]);
+    let w10 = rev8(w[10]);
+    let w9  = rev8(w[9]);
+    let w8  = rev8(w[8]);
+    let w7  = rev8(w[7]);
+    let w6  = rev8(w[6]);
+    let w5  = rev8(w[5]);
+    let w4  = rev8(w[4]);
+    let w3  = rev8(w[3]);
+    let w2  = rev8(w[2]);
+    let w1  = rev8(w[1]);
+    let w0  = rev8(w[0]);
+
+    // Note that some of the newly computed words are used in later invocations.
+    let w16 = ZVKSH_W(w0 @  w7 @  w13 @   w3 @  w10);
+    let w17 = ZVKSH_W(w1 @  w8 @  w14 @   w4 @  w11);
+    let w18 = ZVKSH_W(w2 @  w9 @  w15 @   w5 @  w12);
+    let w19 = ZVKSH_W(w3 @ w10 @  w16 @   w6 @  w13);
+    let w20 = ZVKSH_W(w4 @ w11 @  w17 @   w7 @  w14);
+    let w21 = ZVKSH_W(w5 @ w12 @  w18 @   w8 @  w15);
+    let w22 = ZVKSH_W(w6 @ w13 @  w19 @   w9 @  w16);
+    let w23 = ZVKSH_W(w7 @ w14 @  w20 @  w10 @  w17);
+
+  // Byte swap outputs from little-endian back to big-endian
+    let w[16] : bits(32) = rev8(w16);
+    let w[17] : bits(32) = rev8(w17);
+    let w[18] : bits(32) = rev8(w18);
+    let w[19] : bits(32) = rev8(w19);
+    let w[20] : bits(32) = rev8(w20);
+    let w[21] : bits(32) = rev8(w21);
+    let w[22] : bits(32) = rev8(w22);
+    let w[23] : bits(32) = rev8(w23);
+
+    // Update the destination register.
+    set_velem(vd, 256, i, w[23:16]);
+  }
+  RETIRE_SUCCESS
+  }
+}
+
+  function P_1(X) ((X) ^ ROL32((X), 15) ^ ROL32((X), 23))
+
+  function ZVKSH_W(M16, M9, M3, M13, M6) = \
+  (P1( (M16) ^  (M9) ^ ROL32((M3), 15) ) ^ ROL32((M13), 7) ^ (M6))
+--
+
+包含于::
+extlink:zvks[]、extlink:zvksc[]、extlink:zvksg[]、extlink:zvksh[]
+
+<<<
+
+[[insns-vsm4k, Vector SM4 Key Expansion]]
+===== vsm4k.vi
+
+Synopsis::
+Vector SM4 KeyExpansion
+
+Mnemonic::
+insn:vsm4k.vi[vd,vs2,uimm]
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: 'uimm'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '100001'},
+]}
+....
+Reserved Encodings::
+* [#norm:vsm4k-vi_sewn32_rsv]#SEW is any value other than 32#
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|EEW
+|定义
+
+| _uimm_ | 输入  | -    | - | -  | 轮组
+| _vs2_  | 输入  | 128  | 4 | 32 | 当前 4 个轮密钥 rK[0:3]
+| _vd_   | 输出 | 128  | 4 | 32 | 接下来 4 个轮密钥 rK'[0:3]
+|===
+
+描述::
+[#norm:vsm4k-vi_op]##执行 4 轮 SM4 密钥扩展。##
+
+[#norm:vsm4k-vi_op_sm4k]##从 _vs2_ 中以 4 元素组的形式读入 4 个轮密钥。
+通过以下迭代过程生成接下来的 4 个轮密钥：将最近 3 个轮密钥与由轮组编号索引的常数进行异或，执行逐字节替换，然后将该值的各个循环移位版本与对应的当前轮密钥进行异或。##
+
+[#norm:vsm4k-vi_op_rnd]##轮组编号来自 _uimm[2:0]_；硬件忽略 _uimm[4:3]_ 中的位。
+轮组编号范围为 0 至 7，表示正在生成哪一组 4 个轮密钥。
+轮密钥编号范围为 0{endash}31。
+例如，若 _uimm_=1，则生成轮密钥 4、5、6 和 7。##
+
+//  vs2 = {rK[i-4], rK[i-3],rK[i-2], rK[i-1]} // last 4 round keys
+//  rnd = 0 to 7; // group of 4 rounds
+//  vd (out) = {rK[i], rK[i+1],rK[i+2], rK[i+3]} // next 4 rounds keys
+
+// Each of the 32 rounds consumes the last 4 32-bit keys along with a round constant and
+// produces the next 32-bit key.
+
+
+[NOTE]
+====
+软件需要生成初始轮密钥。
+为此，将 128 位加密密钥与系统参数 FK[0:3] 进行异或。
+====
+
+.系统参数
+[%autowidth]
+[%header,cols="^2,^2"]
+|===
+|FK
+|常数
+
+| 0 | A3B1BAC6
+| 1 | 56AA3350
+| 2 | 677D9197
+| 3 | B27022DC
+|===
+
+
+////
+.System Parameters
+[%autowidth]
+[%header,cols="^2,^2"]
+|===
+|FK
+|constant
+
+| 0 | A3B1BAC6
+| 1 | 56AA3350
+| 2 | 677D9197
+| 3 | B27022DC
+|===
+////
+
+//  MK = {MK[0], MK[1], MK[2], MK[3]} // Encryption Key
+//  rK[-4,-1] = K[0:3] = MK[0:3] ^ FK[0:3]
+
+
+// The round keys are rK[0] to rK[31]
+//  B = (rK[i-3] XOR rK[i-2] XOR rK[i-1] XOR CK[round]); +
+//  S = subBytes(B); +
+//  rK[i]= rK[i-4] XOR S XOR ROTL13(S) XOR ROTR23(S); +
+//
+// The round constants and the S-box are described below and can be found at https://datatracker.ietf.org/doc/id/// draft-crypto-sm4-00
+
+[NOTE]
+====
+实现提示
+
+轮常数（CK）可以较低的开销即时生成。
+若将常数的各字节按 0 至 127 的递增顺序编号，则每个字节的值等于其索引乘以 7 后对 256 取模。
+由于结果均限制在 8 位内，取模运算无须额外开销：
+
+ B[n] = n + 2n + 4n;
+       = 8n + ~n + 1;
+====
+
+// This instruction only returns the generated keys to the same element group as the source.
+// If it is desired to have the same key in all vector groups, either the input vector groups
+// need to contain the same values, or the output from a particular group needs to be "broadcast"
+// to the other groups using an instruction such as vrgather.
+
+// The number of element groups to be processed is `vl`/`EGS`.
+// `vl` must be set to the number of `SEW=32` elements to be processed and
+// therefore must be a multiple of `EGS=4`. +
+// Likewise, `vstart` must be a multiple of `EGS=4`.
+
+////
+.System Parameters
+[%autowidth]
+[%header,cols="^2,^2"]
+|===
+|FK
+|constant
+
+| 0 | A3B1BAC6
+| 1 | 56AA3350
+| 2 | 677D9197
+| 3 | B27022DC
+|===
+////
+
+操作::
+[source,sail]
+--
+
+function clause execute (vsm4k(uimm, vs2)) = {
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+  let B : bits(32) = 0;
+  let S : bits(32) = 0;
+  let rk4 : bits(32) = 0;
+  let rk5 : bits(32) = 0;
+  let rk6 : bits(32) = 0;
+  let rk7 : bits(32) = 0;
+  let rnd : bits(3) = uimm[2:0]; // Lower 3 bits
+
+  foreach (i from eg_start to eg_len-1) {
+    let (rk3 @ rk2 @ rk1 @ rk0) : bits(128) = get_velem(vs2, 128, i);
+
+    B = rk1 ^ rk2 ^ rk3 ^ ck(4 * rnd);
+    S = sm4_subword(B);
+    rk4 = ROUND_KEY(rk0, S);
+
+    B = rk2 ^ rk3 ^ rk4 ^ ck(4 * rnd + 1);
+    S = sm4_subword(B);
+    rk5 = ROUND_KEY(rk1, S);
+
+    B = rk3 ^ rk4 ^ rk5 ^ ck(4 * rnd + 2);
+    S = sm4_subword(B);
+    rk6 = ROUND_KEY(rk2, S);
+
+    B = rk4 ^ rk5 ^ rk6 ^ ck(4 * rnd + 3);
+    S = sm4_subword(B);
+    rk7 = ROUND_KEY(rk3, S);
+
+    // Update the destination register.
+   set_velem(vd, EGW=128, i, (rk7 @ rk6 @ rk5 @ rk4));
+  }
+  RETIRE_SUCCESS
+  }
+}
+
+val round_key : bits(32) -> bits(32)
+function ROUND_KEY(X, S) = ((X) ^ ((S) ^ ROL32((S), 13) ^ ROL32((S), 23)))
+
+// SM4 Constant Key (CK)
+let ck : list(bits(32)) = [|
+ 0x00070E15, 0x1C232A31, 0x383F464D, 0x545B6269,
+ 0x70777E85, 0x8C939AA1, 0xA8AFB6BD, 0xC4CBD2D9,
+ 0xE0E7EEF5, 0xFC030A11, 0x181F262D, 0x343B4249,
+ 0x50575E65, 0x6C737A81, 0x888F969D, 0xA4ABB2B9,
+ 0xC0C7CED5, 0xDCE3EAF1, 0xF8FF060D, 0x141B2229,
+ 0x30373E45, 0x4C535A61, 0x686F767D, 0x848B9299,
+ 0xA0A7AEB5, 0xBCC3CAD1, 0xD8DFE6ED, 0xF4FB0209,
+ 0x10171E25, 0x2C333A41, 0x484F565D, 0x646B7279
+  |]
+};
+
+
+--
+
+包含于::
+extlink:zvks[]、extlink:zvksc[]、extlink:zvksed[]、extlink:zvksg[]
+
+<<<
+
+[[insns-vsm4r, SM4 Block Cipher Rounds]]
+===== insn:vsm4r.vv[] 和 insn:vsm4r.vs[]
+
+Synopsis::
+Vector SM4 Rounds
+
+Mnemonic::
+insn:vsm4r.vv[vd,vs2] +
+insn:vsm4r.vs[vd,vs2]
+
+Encoding (Vector-Vector)::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: '10000'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101000'},
+]}
+....
+
+编码（向量-标量）::
+[wavedrom, , svg]
+....
+{reg:[
+{bits: 7, name: 'OP-VE'},
+{bits: 5, name: 'vd'},
+{bits: 3, name: 'OPMVV'},
+{bits: 5, name: '10000'},
+{bits: 5, name: 'vs2'},
+{bits: 1, name: '1'},
+{bits: 6, name: '101001'},
+]}
+....
+Reserved Encodings::
+* [#norm:vsm4r_sewn32_rsv]#SEW is any value other than 32#
+* [#norm:vsm4r-vs_vdoverlapvs2_rsv]#Only for the insn:*.vs[] form: the _vd_ register group overlaps the _vs2_ register#
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2,2,2,2"]
+|===
+|寄存器
+|方向
+|EGW
+|EGS
+|EEW
+|定义
+
+| _vd_   | 输入  | 128  | 4 | 32 | 当前状态 X[0:3]
+| _vs2_  | 输入  | 128  | 4 | 32 | 轮密钥 rk[0:3]
+| _vd_   | 输出 | 128  | 4 | 32 | 下一状态 X'[0:3]
+|===
+
+描述::
+[#norm:vsm4r_op]##执行 4 轮 SM4 加密/解密。##
+
+[#norm:vsm4r_op_sm4encdec]##从 _vd_ 中以 4 元素组的形式读入当前状态的 4 个字；轮密钥则从 _vs2_ 中对应的 4 元素组（向量-向量形式）或标量元素组（向量-标量形式）读入。
+通过以下迭代过程生成下一状态的 4 个字：将当前状态的最后 3 个字与对应的轮密钥进行异或，执行逐字节替换，然后将该值的各个循环移位版本与对应的当前状态进行异或。##
+
+[NOTE]
+====
+在 SM4 中，加密与解密的过程相同，唯一区别是解密按相反顺序使用轮密钥。
+====
+
+[NOTE]
+====
+在加密的前 4 轮中，__当前状态__为明文。
+在解密的前 4 轮中，__当前状态__为密文。
+在后续所有轮次中，__当前状态__均为此前 4 轮生成的__下一状态__。
+====
+
+// The number of element groups to be processed is `vl`/`EGS`.
+// `vl` must be set to the number of `SEW=32` elements to be processed and
+// therefore must be a multiple of `EGS=4`. +
+// Likewise, `vstart` must be a multiple of `EGS=4`.
+
+操作::
+[source,pseudocode]
+--
+function clause execute (VSM4R(vd, vs2)) = {
+  if(LMUL*VLEN < EGW)  then {
+    handle_illegal();  // illegal-instruction exception
+    RETIRE_FAIL
+  } else {
+
+  eg_len = (vl/EGS)
+  eg_start = (vstart/EGS)
+
+ let B  : bits(32) = 0;
+ let S  : bits(32) = 0;
+ let rk0 : bits(32) = 0;
+ let rk1 : bits(32) = 0;
+ let rk2 : bits(32) = 0;
+ let rk3 : bits(32) = 0;
+ let x0 : bits(32) = 0;
+ let x1 : bits(32) = 0;
+ let x2 : bits(32) = 0;
+ let x3 : bits(32) = 0;
+ let x4 : bits(32) = 0;
+ let x5 : bits(32) = 0;
+ let x6 : bits(32) = 0;
+ let x7 : bits(32) = 0;
+
+ let keyelem : bits(32) = 0;
+
+  foreach (i from eg_start to eg_len-1) {
+    keyelem = if suffix == "vv" then i else 0;
+    {rk3 @ rk2 @ rk1 @ rk0} : bits(128) = get_velem(vs2, EGW=128, keyelem);
+    {x3 @ x2 @ x1 @ x0} : bits(128) = get_velem(vd, EGW=128, i);
+
+    B  = x1 ^ x2 ^ x3 ^ rk0;
+    S = sm4_subword(B);
+    x4 = sm4_round(x0, S);
+
+    B = x2 ^ x3 ^ x4 ^ rk1;
+    S = sm4_subword(B);
+    x5= sm4_round(x1, S);
+
+    B = x3 ^ x4 ^ x5 ^ rk2;
+    S = sm4_subword(B);
+    x6 = sm4_round(x2, S);
+
+    B = x4 ^ x5 ^ x6 ^ rk3;
+    S = sm4_subword(B);
+    x7 = sm4_round(x3, S);
+
+    set_velem(vd, EGW=128, i, (x7 @ x6 @ x5 @ x4));
+
+  }
+  RETIRE_SUCCESS
+  }
+}
+
+val sm4_round : bits(32) -> bits(32)
+function sm4_round(X, S) = \
+  ((X) ^ ((S) ^ ROL32((S), 2) ^ ROL32((S), 10) ^ ROL32((S), 18) ^ ROL32((S), 24)))
+
+--
+
+包含于::
+extlink:zvks[]、extlink:zvksc[]、extlink:zvksed[]、extlink:zvksg[]
+
+<<<
+
+
+[[crypto_vector_instructions]]
+==== Crypto Vector 密码学指令
+
+OP-VE (0x77)
+Crypto Vector 指令
+
+// [cols="4,1,1,1,8,4,1,1,8,4,1,1,8"]
+[cols="4,1,1,1,1,4,1,1,1,4,1,1,1"]
+|===
+5+^|整数 4+^|整数 4+^| 浮点
+
+| funct3 | | | |            | funct3 | | |             | funct3 | | |
+| OPIVV  |V| | |            | OPMVV  |V| |             | OPFVV  |V| |
+| OPIVX  | |X| |            | OPMVX  | |X|             | OPFVF  | |F|
+| OPIVI  | | |I|            |        | | |             |        | | |
+|===
+
+// [cols="4,1,1,1,8,4,1,1,8,4,1,1,8"]
+[cols="6,1,1,1,1,6,1,1,6,6,1,1,1"]
+
+|===
+5+^| funct6                  4+^| funct6                 4+^| funct6
+
+|100000||||| 100000 |V| | vsm3me      | 100000 | | |
+| 100001 | | | |            | 100001 |V| | vsm4k.vi    | 100001 | | |
+| 100010 | | | |            | 100010 |V| | vaeskf1.vi  | 100010 | | |
+| 100011 | | | |            | 100011 | | |             | 100011 | | |
+| 100100 | | | |            | 100100 | | |             | 100100 | | |
+| 100101 | | | |            | 100101 | | |             | 100101 | | |
+| 100110 | | | |            | 100110 | | |             | 100110 | | |
+| 100111 | | | |            | 100111 | | |             | 100111 | | |
+|        | | | |            |        | | |             |        | | |
+| 101000 | | | |            | 101000 |V| | *VAES.vv*   | 101000 | | |
+| 101001 | | | |            | 101001 |V| | *VAES.vs*   | 101001 | | |
+| 101010 | | | |            | 101010 |V| | vaeskf2.vi  | 101010 | | |
+| 101011 | | | |            | 101011 |V| | vsm3c.vi    | 101011 | | |
+| 101100 | | | |            | 101100 |V| | vghsh      | 101100 | | |
+| 101101 | | | |            | 101101 |V| | vsha2ms     | 101101 | | |
+| 101110 | | | |            | 101110 |V| | vsha2ch     | 101110 | | |
+| 101111 | | | |            | 101111 |V| | vsha2cl     | 101111 | | |
+|===
+
+<<<
+
+.VAES.vv 和 VAES.vs 编码空间
+[cols="2,14"]
+|===
+|vs1|
+
+| 00000 | vaesdm
+| 00001 | vaesdf
+| 00010 | vaesem
+| 00011 | vaesef
+| 00111 | vaesz
+| 10000 | vsm4r
+| 10001 | vgmul
+|===
+
+[[crypto_vector_appx_sail]]
+==== 辅助 Sail 代码
+
+本节包含规范中各指令说明所引用的辅助 Sail 代码。为更好地理解这些辅助代码，建议阅读 link:https://alasdair.github.io/manual.html[Sail 手册]。
+
+[source,sail]
+----
+/* Auxiliary function for performing GF multiplication */
+val xt2 : bits(8) -> bits(8)
+function xt2(x) = {
+  (x << 1) ^ (if bit_to_bool(x[7]) then 0x1b else 0x00)
+}
+
+val xt3 : bits(8) -> bits(8)
+function xt3(x) = x ^ xt2(x)
+
+/* Multiply 8-bit field element by 4-bit value for AES MixCols step */
+val gfmul : (bits(8), bits(4)) -> bits(8)
+function gfmul( x, y) = {
+  (if bit_to_bool(y[0]) then             x    else 0x00) ^
+  (if bit_to_bool(y[1]) then xt2(        x)   else 0x00) ^
+  (if bit_to_bool(y[2]) then xt2(xt2(    x))  else 0x00) ^
+  (if bit_to_bool(y[3]) then xt2(xt2(xt2(x))) else 0x00)
+}
+
+/* 8-bit to 32-bit partial AES Mix Column - forwards */
+val aes_mixcolumn_byte_fwd : bits(8) -> bits(32)
+function aes_mixcolumn_byte_fwd(so) = {
+  gfmul(so, 0x3) @ so @ so @ gfmul(so, 0x2)
+}
+
+/* 8-bit to 32-bit partial AES Mix Column - inverse*/
+val aes_mixcolumn_byte_inv : bits(8) -> bits(32)
+function aes_mixcolumn_byte_inv(so) = {
+  gfmul(so, 0xb) @ gfmul(so, 0xd) @ gfmul(so, 0x9) @ gfmul(so, 0xe)
+}
+
+/* 32-bit to 32-bit AES forward MixColumn */
+val aes_mixcolumn_fwd : bits(32) -> bits(32)
+function aes_mixcolumn_fwd(x) = {
+  let s0 : bits (8) = x[ 7.. 0];
+  let s1 : bits (8) = x[15.. 8];
+  let s2 : bits (8) = x[23..16];
+  let s3 : bits (8) = x[31..24];
+  let b0 : bits (8) = xt2(s0) ^ xt3(s1) ^    (s2) ^    (s3);
+  let b1 : bits (8) =    (s0) ^ xt2(s1) ^ xt3(s2) ^    (s3);
+  let b2 : bits (8) =    (s0) ^    (s1) ^ xt2(s2) ^ xt3(s3);
+  let b3 : bits (8) = xt3(s0) ^    (s1) ^    (s2) ^ xt2(s3);
+  b3 @ b2 @ b1 @ b0 /* Return value */
+}
+
+/* 32-bit to 32-bit AES inverse MixColumn */
+val aes_mixcolumn_inv : bits(32) -> bits(32)
+function aes_mixcolumn_inv(x) = {
+  let s0 : bits (8) = x[ 7.. 0];
+  let s1 : bits (8) = x[15.. 8];
+  let s2 : bits (8) = x[23..16];
+  let s3 : bits (8) = x[31..24];
+  let b0 : bits (8) = gfmul(s0, 0xE) ^ gfmul(s1, 0xB) ^ gfmul(s2, 0xD) ^ gfmul(s3, 0x9);
+  let b1 : bits (8) = gfmul(s0, 0x9) ^ gfmul(s1, 0xE) ^ gfmul(s2, 0xB) ^ gfmul(s3, 0xD);
+  let b2 : bits (8) = gfmul(s0, 0xD) ^ gfmul(s1, 0x9) ^ gfmul(s2, 0xE) ^ gfmul(s3, 0xB);
+  let b3 : bits (8) = gfmul(s0, 0xB) ^ gfmul(s1, 0xD) ^ gfmul(s2, 0x9) ^ gfmul(s3, 0xE);
+  b3 @ b2 @ b1 @ b0 /* Return value */
+}
+
+val aes_decode_rcon : bits(4) -> bits(32)
+function aes_decode_rcon(r) = {
+  match r {
+    0x0 => 0x00000001,
+    0x1 => 0x00000002,
+    0x2 => 0x00000004,
+    0x3 => 0x00000008,
+    0x4 => 0x00000010,
+    0x5 => 0x00000020,
+    0x6 => 0x00000040,
+    0x7 => 0x00000080,
+    0x8 => 0x0000001b,
+    0x9 => 0x00000036,
+    0xA => 0x00000000,
+    0xB => 0x00000000,
+    0xC => 0x00000000,
+    0xD => 0x00000000,
+    0xE => 0x00000000,
+    0xF => 0x00000000
+  }
+}
+
+/* SM4 SBox - only one sbox for forwards and inverse */
+let sm4_sbox_table : list(bits(8)) = [|
+0xD6, 0x90, 0xE9, 0xFE, 0xCC, 0xE1, 0x3D, 0xB7, 0x16, 0xB6, 0x14, 0xC2, 0x28,
+0xFB, 0x2C, 0x05, 0x2B, 0x67, 0x9A, 0x76, 0x2A, 0xBE, 0x04, 0xC3, 0xAA, 0x44,
+0x13, 0x26, 0x49, 0x86, 0x06, 0x99, 0x9C, 0x42, 0x50, 0xF4, 0x91, 0xEF, 0x98,
+0x7A, 0x33, 0x54, 0x0B, 0x43, 0xED, 0xCF, 0xAC, 0x62, 0xE4, 0xB3, 0x1C, 0xA9,
+0xC9, 0x08, 0xE8, 0x95, 0x80, 0xDF, 0x94, 0xFA, 0x75, 0x8F, 0x3F, 0xA6, 0x47,
+0x07, 0xA7, 0xFC, 0xF3, 0x73, 0x17, 0xBA, 0x83, 0x59, 0x3C, 0x19, 0xE6, 0x85,
+0x4F, 0xA8, 0x68, 0x6B, 0x81, 0xB2, 0x71, 0x64, 0xDA, 0x8B, 0xF8, 0xEB, 0x0F,
+0x4B, 0x70, 0x56, 0x9D, 0x35, 0x1E, 0x24, 0x0E, 0x5E, 0x63, 0x58, 0xD1, 0xA2,
+0x25, 0x22, 0x7C, 0x3B, 0x01, 0x21, 0x78, 0x87, 0xD4, 0x00, 0x46, 0x57, 0x9F,
+0xD3, 0x27, 0x52, 0x4C, 0x36, 0x02, 0xE7, 0xA0, 0xC4, 0xC8, 0x9E, 0xEA, 0xBF,
+0x8A, 0xD2, 0x40, 0xC7, 0x38, 0xB5, 0xA3, 0xF7, 0xF2, 0xCE, 0xF9, 0x61, 0x15,
+0xA1, 0xE0, 0xAE, 0x5D, 0xA4, 0x9B, 0x34, 0x1A, 0x55, 0xAD, 0x93, 0x32, 0x30,
+0xF5, 0x8C, 0xB1, 0xE3, 0x1D, 0xF6, 0xE2, 0x2E, 0x82, 0x66, 0xCA, 0x60, 0xC0,
+0x29, 0x23, 0xAB, 0x0D, 0x53, 0x4E, 0x6F, 0xD5, 0xDB, 0x37, 0x45, 0xDE, 0xFD,
+0x8E, 0x2F, 0x03, 0xFF, 0x6A, 0x72, 0x6D, 0x6C, 0x5B, 0x51, 0x8D, 0x1B, 0xAF,
+0x92, 0xBB, 0xDD, 0xBC, 0x7F, 0x11, 0xD9, 0x5C, 0x41, 0x1F, 0x10, 0x5A, 0xD8,
+0x0A, 0xC1, 0x31, 0x88, 0xA5, 0xCD, 0x7B, 0xBD, 0x2D, 0x74, 0xD0, 0x12, 0xB8,
+0xE5, 0xB4, 0xB0, 0x89, 0x69, 0x97, 0x4A, 0x0C, 0x96, 0x77, 0x7E, 0x65, 0xB9,
+0xF1, 0x09, 0xC5, 0x6E, 0xC6, 0x84, 0x18, 0xF0, 0x7D, 0xEC, 0x3A, 0xDC, 0x4D,
+0x20, 0x79, 0xEE, 0x5F, 0x3E, 0xD7, 0xCB, 0x39, 0x48
+|]
+
+let aes_sbox_fwd_table : list(bits(8)) = [|
+0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe,
+0xd7, 0xab, 0x76, 0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4,
+0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0, 0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7,
+0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15, 0x04, 0xc7, 0x23, 0xc3,
+0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75, 0x09,
+0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3,
+0x2f, 0x84, 0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe,
+0x39, 0x4a, 0x4c, 0x58, 0xcf, 0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85,
+0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8, 0x51, 0xa3, 0x40, 0x8f, 0x92,
+0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2, 0xcd, 0x0c,
+0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19,
+0x73, 0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14,
+0xde, 0x5e, 0x0b, 0xdb, 0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2,
+0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79, 0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5,
+0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08, 0xba, 0x78, 0x25,
+0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
+0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86,
+0xc1, 0x1d, 0x9e, 0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e,
+0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf, 0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42,
+0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16
+|]
+
+let aes_sbox_inv_table : list(bits(8)) = [|
+0x52, 0x09, 0x6a, 0xd5, 0x30, 0x36, 0xa5, 0x38, 0xbf, 0x40, 0xa3, 0x9e, 0x81,
+0xf3, 0xd7, 0xfb, 0x7c, 0xe3, 0x39, 0x82, 0x9b, 0x2f, 0xff, 0x87, 0x34, 0x8e,
+0x43, 0x44, 0xc4, 0xde, 0xe9, 0xcb, 0x54, 0x7b, 0x94, 0x32, 0xa6, 0xc2, 0x23,
+0x3d, 0xee, 0x4c, 0x95, 0x0b, 0x42, 0xfa, 0xc3, 0x4e, 0x08, 0x2e, 0xa1, 0x66,
+0x28, 0xd9, 0x24, 0xb2, 0x76, 0x5b, 0xa2, 0x49, 0x6d, 0x8b, 0xd1, 0x25, 0x72,
+0xf8, 0xf6, 0x64, 0x86, 0x68, 0x98, 0x16, 0xd4, 0xa4, 0x5c, 0xcc, 0x5d, 0x65,
+0xb6, 0x92, 0x6c, 0x70, 0x48, 0x50, 0xfd, 0xed, 0xb9, 0xda, 0x5e, 0x15, 0x46,
+0x57, 0xa7, 0x8d, 0x9d, 0x84, 0x90, 0xd8, 0xab, 0x00, 0x8c, 0xbc, 0xd3, 0x0a,
+0xf7, 0xe4, 0x58, 0x05, 0xb8, 0xb3, 0x45, 0x06, 0xd0, 0x2c, 0x1e, 0x8f, 0xca,
+0x3f, 0x0f, 0x02, 0xc1, 0xaf, 0xbd, 0x03, 0x01, 0x13, 0x8a, 0x6b, 0x3a, 0x91,
+0x11, 0x41, 0x4f, 0x67, 0xdc, 0xea, 0x97, 0xf2, 0xcf, 0xce, 0xf0, 0xb4, 0xe6,
+0x73, 0x96, 0xac, 0x74, 0x22, 0xe7, 0xad, 0x35, 0x85, 0xe2, 0xf9, 0x37, 0xe8,
+0x1c, 0x75, 0xdf, 0x6e, 0x47, 0xf1, 0x1a, 0x71, 0x1d, 0x29, 0xc5, 0x89, 0x6f,
+0xb7, 0x62, 0x0e, 0xaa, 0x18, 0xbe, 0x1b, 0xfc, 0x56, 0x3e, 0x4b, 0xc6, 0xd2,
+0x79, 0x20, 0x9a, 0xdb, 0xc0, 0xfe, 0x78, 0xcd, 0x5a, 0xf4, 0x1f, 0xdd, 0xa8,
+0x33, 0x88, 0x07, 0xc7, 0x31, 0xb1, 0x12, 0x10, 0x59, 0x27, 0x80, 0xec, 0x5f,
+0x60, 0x51, 0x7f, 0xa9, 0x19, 0xb5, 0x4a, 0x0d, 0x2d, 0xe5, 0x7a, 0x9f, 0x93,
+0xc9, 0x9c, 0xef, 0xa0, 0xe0, 0x3b, 0x4d, 0xae, 0x2a, 0xf5, 0xb0, 0xc8, 0xeb,
+0xbb, 0x3c, 0x83, 0x53, 0x99, 0x61, 0x17, 0x2b, 0x04, 0x7e, 0xba, 0x77, 0xd6,
+0x26, 0xe1, 0x69, 0x14, 0x63, 0x55, 0x21, 0x0c, 0x7d
+|]
+
+/* Lookup function - takes an index and a list, and retrieves the
+ * x'th element of that list.
+ */
+val sbox_lookup : (bits(8), list(bits(8))) -> bits(8)
+function sbox_lookup(x, table) = {
+  match (x, table) {
+    (0x00, t0::tn) => t0,
+    (   y, t0::tn) => sbox_lookup(x - 0x01, tn)
+  }
+}
+
+/* Easy function to perform a forward AES SBox operation on 1 byte. */
+val aes_sbox_fwd : bits(8) -> bits(8)
+function aes_sbox_fwd(x) = sbox_lookup(x, aes_sbox_fwd_table)
+
+/* Easy function to perform an inverse AES SBox operation on 1 byte. */
+val aes_sbox_inv : bits(8) -> bits(8)
+function aes_sbox_inv(x) = sbox_lookup(x, aes_sbox_inv_table)
+
+/* AES SubWord function used in the key expansion
+ * - Applies the forward sbox to each byte in the input word.
+ */
+val aes_subword_fwd : bits(32) -> bits(32)
+function aes_subword_fwd(x) = {
+  aes_sbox_fwd(x[31..24]) @
+  aes_sbox_fwd(x[23..16]) @
+  aes_sbox_fwd(x[15.. 8]) @
+  aes_sbox_fwd(x[ 7.. 0])
+}
+
+/* AES Inverse SubWord function.
+ * - Applies the inverse sbox to each byte in the input word.
+ */
+val aes_subword_inv : bits(32) -> bits(32)
+function aes_subword_inv(x) = {
+  aes_sbox_inv(x[31..24]) @
+  aes_sbox_inv(x[23..16]) @
+  aes_sbox_inv(x[15.. 8]) @
+  aes_sbox_inv(x[ 7.. 0])
+}
+
+/* Easy function to perform an SM4 SBox operation on 1 byte. */
+val sm4_sbox : bits(8) -> bits(8)
+function sm4_sbox(x) = sbox_lookup(x, sm4_sbox_table)
+
+val aes_get_column : (bits(128), nat) -> bits(32)
+function aes_get_column(state,c) = (state >> (to_bits(7, 32 * c)))[31..0]
+
+/* 64-bit to 64-bit function which applies the AES forward sbox to each byte
+ * in a 64-bit word.
+ */
+val aes_apply_fwd_sbox_to_each_byte : bits(64) -> bits(64)
+function aes_apply_fwd_sbox_to_each_byte(x) = {
+  aes_sbox_fwd(x[63..56]) @
+  aes_sbox_fwd(x[55..48]) @
+  aes_sbox_fwd(x[47..40]) @
+  aes_sbox_fwd(x[39..32]) @
+  aes_sbox_fwd(x[31..24]) @
+  aes_sbox_fwd(x[23..16]) @
+  aes_sbox_fwd(x[15.. 8]) @
+  aes_sbox_fwd(x[ 7.. 0])
+}
+
+/* 64-bit to 64-bit function which applies the AES inverse sbox to each byte
+ * in a 64-bit word.
+ */
+val aes_apply_inv_sbox_to_each_byte : bits(64) -> bits(64)
+function aes_apply_inv_sbox_to_each_byte(x) = {
+  aes_sbox_inv(x[63..56]) @
+  aes_sbox_inv(x[55..48]) @
+  aes_sbox_inv(x[47..40]) @
+  aes_sbox_inv(x[39..32]) @
+  aes_sbox_inv(x[31..24]) @
+  aes_sbox_inv(x[23..16]) @
+  aes_sbox_inv(x[15.. 8]) @
+  aes_sbox_inv(x[ 7.. 0])
+}
+
+/*
+ * AES full-round transformation functions.
+ */
+
+val getbyte : (bits(64), int) -> bits(8)
+function getbyte(x, i) = (x >> to_bits(6, i * 8))[7..0]
+
+val aes_rv64_shiftrows_fwd : (bits(64), bits(64)) -> bits(64)
+function aes_rv64_shiftrows_fwd(rs2, rs1) = {
+  getbyte(rs1, 3) @
+  getbyte(rs2, 6) @
+  getbyte(rs2, 1) @
+  getbyte(rs1, 4) @
+  getbyte(rs2, 7) @
+  getbyte(rs2, 2) @
+  getbyte(rs1, 5) @
+  getbyte(rs1, 0)
+}
+
+val aes_rv64_shiftrows_inv : (bits(64), bits(64)) -> bits(64)
+function aes_rv64_shiftrows_inv(rs2, rs1) = {
+  getbyte(rs2, 3) @
+  getbyte(rs2, 6) @
+  getbyte(rs1, 1) @
+  getbyte(rs1, 4) @
+  getbyte(rs1, 7) @
+  getbyte(rs2, 2) @
+  getbyte(rs2, 5) @
+  getbyte(rs1, 0)
+}
+
+/* 128-bit to 128-bit implementation of the forward AES ShiftRows transform.
+ * Byte 0 of state is input column 0, bits  7..0.
+ * Byte 5 of state is input column 1, bits 15..8.
+ */
+val aes_shift_rows_fwd : bits(128) -> bits(128)
+function aes_shift_rows_fwd(x) = {
+  let ic3 : bits(32) = aes_get_column(x, 3);
+  let ic2 : bits(32) = aes_get_column(x, 2);
+  let ic1 : bits(32) = aes_get_column(x, 1);
+  let ic0 : bits(32) = aes_get_column(x, 0);
+  let oc0 : bits(32) = ic3[31..24] @ ic2[23..16] @ ic1[15.. 8] @ ic0[ 7.. 0];
+  let oc1 : bits(32) = ic0[31..24] @ ic3[23..16] @ ic2[15.. 8] @ ic1[ 7.. 0];
+  let oc2 : bits(32) = ic1[31..24] @ ic0[23..16] @ ic3[15.. 8] @ ic2[ 7.. 0];
+  let oc3 : bits(32) = ic2[31..24] @ ic1[23..16] @ ic0[15.. 8] @ ic3[ 7.. 0];
+  (oc3 @ oc2 @ oc1 @ oc0) /* Return value */
+}
+
+/* 128-bit to 128-bit implementation of the inverse AES ShiftRows transform.
+ * Byte 0 of state is input column 0, bits  7..0.
+ * Byte 5 of state is input column 1, bits 15..8.
+ */
+val aes_shift_rows_inv : bits(128) -> bits(128)
+function aes_shift_rows_inv(x) = {
+  let ic3 : bits(32) = aes_get_column(x, 3); /* In column 3 */
+  let ic2 : bits(32) = aes_get_column(x, 2);
+  let ic1 : bits(32) = aes_get_column(x, 1);
+  let ic0 : bits(32) = aes_get_column(x, 0);
+  let oc0 : bits(32) = ic1[31..24] @ ic2[23..16] @ ic3[15.. 8] @ ic0[ 7.. 0];
+  let oc1 : bits(32) = ic2[31..24] @ ic3[23..16] @ ic0[15.. 8] @ ic1[ 7.. 0];
+  let oc2 : bits(32) = ic3[31..24] @ ic0[23..16] @ ic1[15.. 8] @ ic2[ 7.. 0];
+  let oc3 : bits(32) = ic0[31..24] @ ic1[23..16] @ ic2[15.. 8] @ ic3[ 7.. 0];
+  (oc3 @ oc2 @ oc1 @ oc0) /* Return value */
+}
+
+/* Applies the forward sub-bytes step of AES to a 128-bit vector
+ * representation of its state.
+ */
+val aes_subbytes_fwd : bits(128) -> bits(128)
+function aes_subbytes_fwd(x) = {
+  let oc0 : bits(32) = aes_subword_fwd(aes_get_column(x, 0));
+  let oc1 : bits(32) = aes_subword_fwd(aes_get_column(x, 1));
+  let oc2 : bits(32) = aes_subword_fwd(aes_get_column(x, 2));
+  let oc3 : bits(32) = aes_subword_fwd(aes_get_column(x, 3));
+  (oc3 @ oc2 @ oc1 @ oc0) /* Return value */
+}
+
+/* Applies the inverse sub-bytes step of AES to a 128-bit vector
+ * representation of its state.
+ */
+val aes_subbytes_inv : bits(128) -> bits(128)
+function aes_subbytes_inv(x) = {
+  let oc0 : bits(32) = aes_subword_inv(aes_get_column(x, 0));
+  let oc1 : bits(32) = aes_subword_inv(aes_get_column(x, 1));
+  let oc2 : bits(32) = aes_subword_inv(aes_get_column(x, 2));
+  let oc3 : bits(32) = aes_subword_inv(aes_get_column(x, 3));
+  (oc3 @ oc2 @ oc1 @ oc0) /* Return value */
+}
+
+/* Applies the forward MixColumns step of AES to a 128-bit vector
+ * representation of its state.
+ */
+val aes_mixcolumns_fwd : bits(128) -> bits(128)
+function aes_mixcolumns_fwd(x) = {
+  let oc0 : bits(32) = aes_mixcolumn_fwd(aes_get_column(x, 0));
+  let oc1 : bits(32) = aes_mixcolumn_fwd(aes_get_column(x, 1));
+  let oc2 : bits(32) = aes_mixcolumn_fwd(aes_get_column(x, 2));
+  let oc3 : bits(32) = aes_mixcolumn_fwd(aes_get_column(x, 3));
+  (oc3 @ oc2 @ oc1 @ oc0) /* Return value */
+}
+
+/* Applies the inverse MixColumns step of AES to a 128-bit vector
+ * representation of its state.
+ */
+val aes_mixcolumns_inv : bits(128) -> bits(128)
+function aes_mixcolumns_inv(x) = {
+  let oc0 : bits(32) = aes_mixcolumn_inv(aes_get_column(x, 0));
+  let oc1 : bits(32) = aes_mixcolumn_inv(aes_get_column(x, 1));
+  let oc2 : bits(32) = aes_mixcolumn_inv(aes_get_column(x, 2));
+  let oc3 : bits(32) = aes_mixcolumn_inv(aes_get_column(x, 3));
+  (oc3 @ oc2 @ oc1 @ oc0) /* Return value */
+}
+
+/* Performs the word rotation for AES key schedule
+*/
+
+val aes_rotword : bits(32) -> bits(32)
+function aes_rotword(x) = {
+  let a0 : bits (8) = x[ 7.. 0];
+  let a1 : bits (8) = x[15.. 8];
+  let a2 : bits (8) = x[23..16];
+  let a3 : bits (8) = x[31..24];
+  (a0 @ a3 @ a2 @ a1) /* Return Value */
+}
+
+val brev : bits(SEW) -> bits(SEW)
+function brev(x) = {
+  let output : bits(SEW) = 0;
+  foreach (i from 0 to SEW-8 by 8)
+    output[i+7..i] = reverse_bits_in_byte(input[i+7..i]);
+  output /* Return Value */
+}
+
+val reverse_bits_in_byte : bits(8) -> bits(8)
+function reverse_bits_in_byte(x) = {
+  let output : bits(8) = 0;
+  foreach (i from 0 to 7)
+    output[i] = x[7-i]);
+  output /* Return Value */
+}
+
+val rev8 : bits(SEW) -> bits(SEW)
+function rev8(x) = {     // endian swap
+  let output : bits(SEW) = 0;
+    let j = SEW - 1;
+    foreach (k from 0 to (SEW - 8) by 8) {
+      output[k..(k + 7)] = x[(j - 7)..j];
+      j = j - 8;
+  output /* Return Value */
+  }
+  RETIRE_SUCCESS
+
+
+val rol32 : bits(32) -> bits(32)
+function ROL32(x,n) = (X << N) | (X >> (32 - N))
+
+val sm4_subword : bits(32) -> bits(32)
+function sm4_subword(x) = {
+  sm4_sbox(x[31..24]) @
+  sm4_sbox(x[23..16]) @
+  sm4_sbox(x[15.. 8]) @
+  sm4_sbox(x[ 7.. 0])
+}
+----
+
+//
